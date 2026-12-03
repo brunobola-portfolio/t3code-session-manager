@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-03
+
 From 0.8.0 the npm package is called `t3sm`, like the command, and this release prepares installs under the old name
 for it: once a release under the new name exists, `t3sm update` switches to it with one yes. One unreadable session
 file no longer stops discovery.
