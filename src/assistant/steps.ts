@@ -1307,7 +1307,7 @@ export const cloud: Step = async (ctx) => {
   if (base === null) {
     say(ctx, t(ctx, "cloudBaseExplain"));
     const a = (await askText(ctx, t(ctx, "cloudBaseAsk", { suggestion: shown(ctx, ov.suggestion, 60) }), { help: t(ctx, "cloudBaseHelp") })).trim();
-    base = a === "" ? ov.suggestion : a;
+    base = a === "" ? ov.suggestion : normalizeFolder(a, process.platform, ctx.d.home);
   }
 
   const todoWord = (r: CloudOverviewRow): string => t(ctx, r.todo === "pull" ? "cloudTodoPull" : r.todo === "join" ? "cloudTodoJoin" : "cloudTodoUpdate");

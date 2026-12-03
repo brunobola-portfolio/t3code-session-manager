@@ -20,6 +20,7 @@ import { Journal, newRunId, recoverPendingMtimes } from "../../core/journal.ts";
 import { acquireLock } from "../../core/lock.ts";
 import { resolveAccounts } from "../../ops/discoverAccounts.ts";
 import { findOnPath } from "../../ops/doctorDeps.ts";
+import { normalizeFolder } from "../../ops/projects.ts";
 import { defaultRunner } from "../../t3/auth.ts";
 import { applyPlan, type ApplyResult, type SignalSource } from "../../apply/apply.ts";
 import { connectT3, type T3Api, type T3Thread } from "../../t3/api.ts";
@@ -296,7 +297,7 @@ async function pullCommand(c: Ctx, p: Parsed, bin: string): Promise<number> {
       base = a === "" ? suggestion : a;
       saveBase = true;
     }
-    base = expandHome(base, home);
+    base = normalizeFolder(base, platform, home); // ~ expanded, a relative folder made full (as `projects set` does)
     if (platform === "win32") base = base.replaceAll("/", "\\");
 
     const r = await listAll(c, pool, true);

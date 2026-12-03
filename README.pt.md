@@ -419,7 +419,7 @@ T3 Code nunca as vê. O `t3sm cloud` lista-as por conta, com o estado de cada um
 ```text
 t3sm cloud                       # só leitura: as sessões na cloud de todas as contas
 t3sm cloud pull 01AbCdEfGhIj     # traz uma para aqui (pergunta primeiro; --dry-run mostra o que faria)
-t3sm cloud pull --all            # todas as que ainda não estão neste PC, ou são mais recentes na cloud
+t3sm cloud pull --all            # todas as que ainda não estão neste PC, ou com turnos novos na cloud
 ```
 
 O pull põe o código no teu checkout do repositório (encontrado pela `origin`) ou clona-o para

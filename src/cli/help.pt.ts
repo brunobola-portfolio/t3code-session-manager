@@ -235,7 +235,7 @@ t3sm cloud pull <id>...
 
 Opções:
   --account <id>     Só esta conta
-  --all              Listar: também as arquivadas. Trazer: todas as que não estão neste PC ou são mais recentes na cloud
+  --all              Listar: também as arquivadas. Trazer: todas as que não estão neste PC, ou com turnos novos na cloud
   --json             A lista em JSON
   --base <pasta>     Onde os repositórios são clonados, nesta execução (por omissão: cloud.baseDir no config.json, perguntado uma vez)
   --yes              Não pergunta (obrigatório quando não há terminal)

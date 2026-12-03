@@ -232,7 +232,7 @@ t3sm cloud pull <id>...
 
 Options:
   --account <id>     Only this account
-  --all              List: archived sessions too. Pull: every session not on this PC or newer in the cloud
+  --all              List: archived sessions too. Pull: every session not on this PC, or with new turns in the cloud
   --json             The list as JSON
   --base <folder>    Where repositories are cloned, for this run (default: cloud.baseDir in config.json, asked once)
   --yes              Skip the confirmation (required when not on a terminal)

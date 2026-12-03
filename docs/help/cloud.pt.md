@@ -18,7 +18,8 @@ chamado: listar e trazer não gastam tokens.
   cloud, continuada aqui ou continuada nos dois lados.
 - O `t3sm start` tem o mesmo no passo da cloud: lista, escolhes, e um sim traz as escolhidas.
 - `t3sm cloud pull <id>` mostra o que vai fazer e pergunta uma vez. `--dry-run` só mostra. `--all` leva todas as
-  sessões que ainda não estão aqui ou que são mais recentes na cloud.
+  sessões que ainda não estão aqui ou que têm turnos novos na cloud (mais recentes lá, ou continuadas nos dois
+  lados).
 - A primeira vez pergunta uma pasta base para os repositórios (`<pasta>/<dono>/<repositório>`) e guarda-a no
   config.json como `cloud.baseDir`. `--base <pasta>` usa outra só nessa execução.
 

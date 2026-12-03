@@ -2,6 +2,7 @@
 // archived threads out, asks the base folder once (saved only with the yes), and pulls through the `cloud pull` child.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { isAbsolute } from "node:path";
 import { harness } from "./helpers.ts";
 import type { CloudOverview } from "../../src/assistant/core.ts";
 import type { RunSummary } from "../../src/ops/rollback.ts";
@@ -69,4 +70,14 @@ test("cloud step in Portuguese", async () => {
   assert.equal(await h.run(), 0);
   assert.match(h.flat(), /Passo 11 de 12 · Sessões na cloud/);
   assert.match(h.flat(), /Continuadas nos dois lados \(a juntar\)/);
+});
+
+test("cloud step: a folder typed as a relative path is saved and passed as a full path", async () => {
+  const h = at11(["y", "work/cloud", "", "y"], ok());
+  assert.equal(await h.run(), 0);
+  const [save, pull] = h.writes();
+  const saved = save!.replace(/^saveCloudBase /, "");
+  assert.ok(isAbsolute(saved), `saved ${saved}`);
+  assert.match(saved, /work[\/]cloud$/);
+  assert.ok(pull!.endsWith(`--base ${saved} --yes`), pull);
 });

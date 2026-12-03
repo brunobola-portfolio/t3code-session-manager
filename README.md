@@ -451,7 +451,7 @@ T3 Code never sees them. `t3sm cloud` lists them per account, with where each on
 ```text
 t3sm cloud                       # read-only: every account's cloud sessions
 t3sm cloud pull 01AbCdEfGhIj     # bring one here (asks first; --dry-run shows what it would do)
-t3sm cloud pull --all            # every session not on this PC yet, or newer in the cloud
+t3sm cloud pull --all            # every session not on this PC yet, or with new turns in the cloud
 ```
 
 A pull puts the code in your checkout of the repository (found by its `origin`) or clones it into

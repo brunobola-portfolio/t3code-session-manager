@@ -18,7 +18,7 @@ anything: listing and pulling cost no tokens.
   in the cloud, continued here, or continued on both sides.
 - `t3sm start` has the same in its cloud step: it lists, you pick, and one yes pulls them.
 - `t3sm cloud pull <id>` shows what it will do and asks once. `--dry-run` only shows it. `--all` takes every session
-  that is not here yet or is newer in the cloud.
+  that is not here yet or has new turns in the cloud (newer there, or continued on both sides).
 - The first pull asks for a base folder for the repositories (`<folder>/<owner>/<repository>`) and saves it in
   config.json as `cloud.baseDir`. `--base <folder>` uses another one for a single run.
 
