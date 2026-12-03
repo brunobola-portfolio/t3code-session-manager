@@ -411,7 +411,7 @@ export const check: Step = async (ctx) => {
 async function ensureConfig(ctx: Ctx): Promise<void> {
   if ((await ctx.d.config()).exists) return;
   say(ctx, t(ctx, "accConfigFirst"));
-  await write(ctx, ["accounts", "--init"], t(ctx, "accConfigFirst"));
+  await write(ctx, ["accounts", "--init", "--yes"], t(ctx, "accConfigFirst"));
   ctx.done.pop(); // part of the write the user just confirmed; the summary lists that write
 }
 

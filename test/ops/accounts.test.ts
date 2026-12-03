@@ -138,7 +138,7 @@ test("drift without a ~/.claude account: the IMPLICIT default instance reading a
 
 test("accounts --apply re-pins an explicit claudeAgent entry that reads another home (as its message advises), journaled", async () => {
   const s = setup();
-  await accountsCommand(["--init"], s.io, { home: s.home });
+  await accountsCommand(["--init", "--yes"], s.io, { home: s.home });
   const org = join(s.home, ".claude-org");
   const f = fake([inst("claudeAgent", org), inst("claude-org", org)], ["claude-org"]);
   let entry: Record<string, unknown> = { driver: "claudeAgent", config: { homePath: org } };
@@ -205,21 +205,21 @@ test("accounts --show-emails prints the signed-in emails in full", async () => {
   assert.match(o, /SAME@x\.com/);
   assert.match(o, /share the same email \(same@x\.com\)/);
   const bad = setup();
-  assert.equal(await accountsCommand(["--init", "--show-emails"], bad.io, { home: bad.home }), 2);
+  assert.equal(await accountsCommand(["--init", "--yes", "--show-emails"], bad.io, { home: bad.home }), 2);
 });
 
 test("accounts --init writes config from detected accounts, refuses to overwrite without --force; no email on disk", async () => {
   const s = setup();
-  assert.equal(await accountsCommand(["--init"], s.io, { home: s.home }), 0);
+  assert.equal(await accountsCommand(["--init", "--yes"], s.io, { home: s.home }), 0);
   const raw = readFileSync(join(s.state, "config.json"), "utf8");
   const cfg = JSON.parse(raw);
   assert.deepEqual(cfg.accounts.map((a: any) => a.id), ["claudeAgent", "claude-org"]);
   assert.ok(!raw.includes("@"));
   writeFileSync(join(s.state, "config.json"), raw.replace('"everyMinutes": 15', '"everyMinutes": 30'));
-  assert.equal(await accountsCommand(["--init"], s.io, { home: s.home }), 2);
+  assert.equal(await accountsCommand(["--init", "--yes"], s.io, { home: s.home }), 2);
   assert.match(s.err(), /--force/);
   assert.match(readFileSync(join(s.state, "config.json"), "utf8"), /30/);
-  assert.equal(await accountsCommand(["--init", "--force"], s.io, { home: s.home }), 0);
+  assert.equal(await accountsCommand(["--init", "--yes", "--force"], s.io, { home: s.home }), 0);
   assert.match(readFileSync(join(s.state, "config.json"), "utf8"), /15/);
 });
 
@@ -233,7 +233,7 @@ test("accounts --apply without --yes on a non-TTY exits 2 before connecting", as
 
 test("accounts --apply --yes creates the missing instance, journals it, second run does nothing", async () => {
   const s = setup();
-  await accountsCommand(["--init"], s.io, { home: s.home });
+  await accountsCommand(["--init", "--yes"], s.io, { home: s.home });
   const f = fake([inst("claudeAgent", join(s.home, ".claude"))], ["claudeAgent"]);
   assert.equal(await accountsCommand(["--apply", "--yes"], s.io, deps(s, f)), 0);
   assert.equal(f.calls.filter((c) => c.startsWith("add:")).length, 1);
@@ -248,7 +248,7 @@ test("accounts --apply --yes creates the missing instance, journals it, second r
 
 test("accounts --apply interactive: shows the list first; 'no' changes nothing", async () => {
   const s = setup({ tty: true, answer: "no" });
-  await accountsCommand(["--init"], s.io, { home: s.home });
+  await accountsCommand(["--init", "--yes"], s.io, { home: s.home });
   const f = fake([inst("claudeAgent", join(s.home, ".claude"))], ["claudeAgent"]);
   assert.equal(await accountsCommand(["--apply"], s.io, deps(s, f)), 0);
   assert.match(s.out(), /claude-org/);
@@ -258,7 +258,7 @@ test("accounts --apply interactive: shows the list first; 'no' changes nothing",
 
 test("accounts --apply on drift: InstanceHomeDrift (exit 2 via main), nothing written", async () => {
   const s = setup();
-  await accountsCommand(["--init"], s.io, { home: s.home });
+  await accountsCommand(["--init", "--yes"], s.io, { home: s.home });
   const f = fake([inst("claudeAgent", join(s.home, ".claude-org"))]);
   await assert.rejects(accountsCommand(["--apply", "--yes"], s.io, deps(s, f)), InstanceHomeDrift);
   assert.deepEqual(f.calls, []);
@@ -268,10 +268,10 @@ test("accounts --apply on drift: InstanceHomeDrift (exit 2 via main), nothing wr
 
 test("accounts --rename updates T3 and config, journals instance-updated; bad color exits 2", async () => {
   const s = setup();
-  await accountsCommand(["--init"], s.io, { home: s.home });
+  await accountsCommand(["--init", "--yes"], s.io, { home: s.home });
   const calls: any[] = [];
   const api = { ...fake([inst("claude-org", join(s.home, ".claude-org"))]).api, updateInstanceAppearance: async (id: string, a: any) => { calls.push([id, a]); return { previous: { driver: "claudeAgent", displayName: "old" }, changed: true }; } } as unknown as T3Api;
-  assert.equal(await accountsCommand(["--rename", "claude-org", "Claude · Work", "--color", "#7C3AED"], s.io, { home: s.home, connect: async () => api }), 0);
+  assert.equal(await accountsCommand(["--yes", "--rename", "claude-org", "Claude · Work", "--color", "#7C3AED"], s.io, { home: s.home, connect: async () => api }), 0);
   assert.deepEqual(calls, [["claude-org", { displayName: "Claude · Work", accentColor: "#7C3AED" }]]);
   const cfg = JSON.parse(readFileSync(join(s.state, "config.json"), "utf8"));
   const a = cfg.accounts.find((x: any) => x.id === "claude-org");
@@ -279,14 +279,14 @@ test("accounts --rename updates T3 and config, journals instance-updated; bad co
   assert.equal(a.accentColor, "#7C3AED");
   const lines = readFileSync(join(s.state, "journal.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.equal(lines[0].t, "instance-updated");
-  assert.equal(await accountsCommand(["--rename", "claude-org", "X", "--color", "red"], s.io, { home: s.home, connect: async () => api }), 2);
+  assert.equal(await accountsCommand(["--yes", "--rename", "claude-org", "X", "--color", "red"], s.io, { home: s.home, connect: async () => api }), 2);
   assert.equal(calls.length, 1);
 });
 
 test("--apply and --rename with the lock held: exit 0, 'in progress', and NO T3 connection", async () => {
-  for (const argv of [["--apply", "--yes"], ["--rename", "claude-org", "X"]]) {
+  for (const argv of [["--apply", "--yes"], ["--yes", "--rename", "claude-org", "X"]]) {
     const s = setup();
-    await accountsCommand(["--init"], s.io, { home: s.home });
+    await accountsCommand(["--init", "--yes"], s.io, { home: s.home });
     const { acquireLock } = await import("../../src/core/lock.ts");
     const held = await acquireLock(s.state);
     assert.ok(held);
@@ -301,30 +301,30 @@ test("--apply and --rename with the lock held: exit 0, 'in progress', and NO T3 
 
 test("--rename of an id T3 does not know: exit-2 style ConfigError, nothing written", async () => {
   const s = setup();
-  await accountsCommand(["--init"], s.io, { home: s.home });
+  await accountsCommand(["--init", "--yes"], s.io, { home: s.home });
   const calls: any[] = [];
   const api = { ...fake([inst("claudeAgent", join(s.home, ".claude"))]).api, updateInstanceAppearance: async (...a: any[]) => { calls.push(a); return { previous: null, changed: true }; } } as unknown as T3Api;
   const io2 = { ...s.io };
   const { ConfigError } = await import("../../src/core/config.ts");
-  await assert.rejects(accountsCommand(["--rename", "claude-org", "X"], io2, { home: s.home, connect: async () => api }), (e: Error) => e instanceof ConfigError && /No T3 Code instance named claude-org\. Run `t3sm accounts` to list them\./.test(e.message));
+  await assert.rejects(accountsCommand(["--yes", "--rename", "claude-org", "X"], io2, { home: s.home, connect: async () => api }), (e: Error) => e instanceof ConfigError && /No T3 Code instance named claude-org\. Run `t3sm accounts` to list them\./.test(e.message));
   assert.equal(calls.length, 0);
   assert.equal(existsSync(join(s.state, "lock")), false);
 });
 
 test("--rename never pins a drifted home: claudeAgent implicit+drifted -> InstanceHomeDrift; other implicit id with another home -> refused; no write", async () => {
   const s = setup();
-  await accountsCommand(["--init"], s.io, { home: s.home });
+  await accountsCommand(["--init", "--yes"], s.io, { home: s.home });
   const calls: any[] = [];
   const mk = (instances: ProviderInstanceInfo[]) => ({ ...fake(instances).api, updateInstanceAppearance: async (...a: any[]) => { calls.push(a); return { previous: null, changed: true }; } }) as unknown as T3Api;
   const drifted = mk([inst("claudeAgent", join(s.home, ".claude-org"))]);
-  await assert.rejects(accountsCommand(["--rename", "claudeAgent", "Claude · Pessoal"], s.io, { home: s.home, connect: async () => drifted }), InstanceHomeDrift);
+  await assert.rejects(accountsCommand(["--yes", "--rename", "claudeAgent", "Claude · Pessoal"], s.io, { home: s.home, connect: async () => drifted }), InstanceHomeDrift);
   const other = mk([inst("claude-org", join(s.home, ".claude-elsewhere"))]);
-  await assert.rejects(accountsCommand(["--rename", "claude-org", "X"], s.io, { home: s.home, connect: async () => other }), /Refusing to rename claude-org/);
+  await assert.rejects(accountsCommand(["--yes", "--rename", "claude-org", "X"], s.io, { home: s.home, connect: async () => other }), /Refusing to rename claude-org/);
   assert.equal(calls.length, 0);
   assert.equal(existsSync(join(s.state, "lock")), false);
   // implicit with the right home is allowed
   const ok = mk([inst("claudeAgent", join(s.home, ".claude"))]);
-  assert.equal(await accountsCommand(["--rename", "claudeAgent", "Claude · Pessoal"], s.io, { home: s.home, connect: async () => ok }), 0);
+  assert.equal(await accountsCommand(["--yes", "--rename", "claudeAgent", "Claude · Pessoal"], s.io, { home: s.home, connect: async () => ok }), 0);
   assert.equal(calls.length, 1);
 });
 
@@ -337,9 +337,9 @@ test("journal never stores environment or other config keys: pin and rename of e
   assert.deepEqual((await entries())[0], { t: "instance-pinned", runId: "r1", instanceId: "claudeAgent", previous: { homePath: O }, next: { homePath: P } });
 
   const s = setup();
-  await accountsCommand(["--init"], s.io, { home: s.home });
+  await accountsCommand(["--init", "--yes"], s.io, { home: s.home });
   const api = { ...fake([inst("claude-org", join(s.home, ".claude-org"))], ["claude-org"]).api, updateInstanceAppearance: async () => ({ previous: secretEntry, changed: true }) } as unknown as T3Api;
-  assert.equal(await accountsCommand(["--rename", "claude-org", "New", "--color", "#7C3AED"], s.io, { home: s.home, connect: async () => api }), 0);
+  assert.equal(await accountsCommand(["--yes", "--rename", "claude-org", "New", "--color", "#7C3AED"], s.io, { home: s.home, connect: async () => api }), 0);
   const raw = readFileSync(join(s.state, "journal.jsonl"), "utf8");
   assert.ok(!raw.includes("sekret") && !raw.includes("API_KEY") && !raw.includes("binaryPath"));
   const e = JSON.parse(raw.trim().split("\n")[0]!);
@@ -383,7 +383,7 @@ test("accounts --init writes every discovered account (alias ids), never emails"
   mkdirSync(join(s.home, "accts", "work", "projects"), { recursive: true });
   mkdirSync(join(s.home, "Documents", "PowerShell"), { recursive: true });
   writeFileSync(join(s.home, "Documents", "PowerShell", "Microsoft.PowerShell_profile.ps1"), "function claude-work {\n  $env:CLAUDE_CONFIG_DIR = \"$HOME\\accts\\work\"\n  claude $args\n}\n");
-  assert.equal(await accountsCommand(["--init"], { ...s.io, env: { ...s.io.env, CLAUDE_CONFIG_DIR: join(s.home, ".claude-org") } }, { home: s.home }), 0);
+  assert.equal(await accountsCommand(["--init", "--yes"], { ...s.io, env: { ...s.io.env, CLAUDE_CONFIG_DIR: join(s.home, ".claude-org") } }, { home: s.home }), 0);
   const raw = readFileSync(join(s.state, "config.json"), "utf8");
   assert.deepEqual(JSON.parse(raw).accounts.map((a: any) => a.id), ["claudeAgent", "claude-org", "claude-work"]);
   assert.ok(!raw.includes("@"));
@@ -416,11 +416,44 @@ test("B2: drift with a custom id for ~/.claude -> InstanceHomeDrift before any w
 
 test("accounts --apply asks T3 Code for providers:manage, never settings:write (an instance change needs no settings scope)", async () => {
   const s = setup();
-  await accountsCommand(["--init"], s.io, { home: s.home });
+  await accountsCommand(["--init", "--yes"], s.io, { home: s.home });
   const f = fake([inst("claudeAgent", join(s.home, ".claude"))], ["claudeAgent"]);
   const seen: { manageProviders: boolean; writeSettings: boolean }[] = [];
   const connect = async (_h: string, o: { manageProviders: boolean; writeSettings?: boolean }) => { seen.push({ manageProviders: o.manageProviders, writeSettings: o.writeSettings === true }); return f.api; };
   assert.equal(await accountsCommand(["--apply", "--yes"], s.io, { home: s.home, connect }), 0);
   assert.ok(seen.length > 0 && seen.some((x) => x.manageProviders));
   assert.ok(seen.every((x) => !x.writeSettings), JSON.stringify(seen));
+});
+
+test("accounts --init and --rename write only with --yes off a terminal (exit 2, nothing written); a terminal asks before --force or a rename", async () => {
+  const s = setup();
+  assert.equal(await accountsCommand(["--init"], s.io, { home: s.home }), 2);
+  assert.ok(!existsSync(join(s.state, "config.json")), "nothing written");
+  assert.match(s.err(), /--yes/);
+  assert.equal(await accountsCommand(["--init", "--yes"], s.io, { home: s.home }), 0);
+  assert.ok(existsSync(join(s.state, "config.json")));
+  const f = fake([inst("claudeAgent", join(s.home, ".claude")), inst("claude-org", join(s.home, ".claude-org"))], ["claudeAgent", "claude-org"]);
+  let renamed = 0;
+  (f.api as unknown as { updateInstanceAppearance: unknown }).updateInstanceAppearance = async () => { renamed++; return { previous: null, changed: true }; };
+  assert.equal(await accountsCommand(["--rename", "claude-org", "Work"], s.io, deps(s, f)), 2);
+  assert.equal(renamed, 0, "T3 Code untouched");
+  // On a terminal, a "no" to the question changes nothing.
+  const t = setup({ tty: true, answer: "n" });
+  assert.equal(await accountsCommand(["--init", "--yes"], t.io, { home: t.home }), 0);
+  const before = readFileSync(join(t.state, "config.json"), "utf8");
+  assert.equal(await accountsCommand(["--init", "--force"], t.io, { home: t.home }), 0);
+  assert.equal(t.prompts.length, 1, "--force asks first");
+  assert.equal(readFileSync(join(t.state, "config.json"), "utf8"), before);
+  assert.equal(await accountsCommand(["--rename", "claude-org", "Work"], t.io, deps(t, f)), 0);
+  assert.equal(t.prompts.length, 2, "a rename asks first");
+  assert.equal(renamed, 0);
+});
+
+test("accounts --init with no Claude account found writes nothing and says what to do (exit 2)", async () => {
+  const s = setup();
+  const empty = join(s.home, "..", "empty-home");
+  mkdirSync(empty, { recursive: true });
+  assert.equal(await accountsCommand(["--init", "--yes"], s.io, { home: empty }), 2);
+  assert.ok(!existsSync(join(s.state, "config.json")), "no config.json t3sm would then reject");
+  assert.match(s.err(), /No Claude account found/);
 });

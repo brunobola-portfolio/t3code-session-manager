@@ -75,9 +75,9 @@ Opções:
              que o doctor alguma vez escreve)
 `,
   accounts: `Uso: t3sm accounts [--show-emails] [--allow-untested]
-     t3sm accounts --init [--force]
+     t3sm accounts --init [--force] [--yes]
      t3sm accounts --apply [--yes] [--allow-untested]
-     t3sm accounts --rename <id> "<Nome a mostrar>" [--color "#RRGGBB"]
+     t3sm accounts --rename <id> "<Nome a mostrar>" [--color "#RRGGBB"] [--yes]
 
 Sem opções: uma tabela, só de leitura, das contas do config.json ao lado das instâncias do T3 Code (o email com
 sessão iniciada, mascarado como b***@example.com; sessão, disponibilidade, onde cada conta foi encontrada), com um
