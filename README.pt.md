@@ -279,11 +279,17 @@ sozinha, num processo separado e escondido, e o vigilante reinicia-se nela. Uma 
   atualização recente ("Updated to 0.3.1 yesterday", ou em português) e o `t3sm changelog` o que há de novo.
 - **Desligar.** `t3sm update --auto off` (e `on`). Um clone git ou o `npx` nunca são atualizados sozinhos.
 
-**A única ligação à rede.** Fora o T3 Code na tua própria máquina (só loopback), o t3sm contacta uma coisa: a procura
-de versões (`npm view` no registo do npm, ou `git ls-remote` no GitHub para uma instalação a partir do GitHub), uma vez por dia pelo
-vigilante e quando corres `t3sm update` ou `t3sm update --check`. Instalar uma versão corre o npm (e o git), que a
-descarregam. A única outra vez em que algo vai à rede é a instalação opcional do plugin `/t3sm` no `t3sm start`,
-depois do teu sim (comandos `claude plugin`). Nada sobre as tuas sessões é alguma vez enviado.
+**Quando o t3sm vai à rede.** Fora o T3 Code na tua própria máquina (só loopback), o t3sm só vai à rede para:
+
+- a procura de versões (`npm view` no registo do npm, ou `git ls-remote` no GitHub para uma instalação a partir do
+  GitHub), uma vez por dia pelo vigilante e quando corres `t3sm update` ou `t3sm update --check`;
+- instalar uma versão: o npm (e o git) descarregam-na;
+- o `t3sm cloud`, quando o corres: o teu próprio `claude` lista e lê as tuas sessões na cloud, e um pull corre
+  `git clone` e `git fetch`;
+- a instalação opcional do plugin `/t3sm` no `t3sm start`, depois do teu sim (comandos `claude plugin`).
+
+Nada sobre as tuas sessões locais é alguma vez enviado. O t3sm nunca chama um modelo; só o `organize --ai-titles`,
+quando o pedes, põe o T3 Code a escrever títulos com o seu próprio modelo.
 
 ```bash
 t3sm update --check            # instalada, mais recente, correção/menor/maior, origem, atualizações automáticas
@@ -539,9 +545,10 @@ O que o t3sm lê e escreve, e onde: [SECURITY.md](SECURITY.md) (em inglês).
 | **Pi** | 🟡 verificado com fixtures | importador do T3 Code | Mais a descoberta em ficheiros reais; só é importado quando o T3 Code tem uma instância Pi (ativa o Pi nas definições do T3 Code, nos fornecedores; vê a [documentação do T3 Code](https://github.com/pingdotgg/t3code/tree/main/docs/user)); não corrido ao vivo |
 | Gemini CLI, Cursor, Copilot CLI, Cline, Crush, goose, Amp, Grok Build, Qwen Code, Kilo, Antigravity | ⏳ planeado | conversão | [Ajuda a acrescentar um](docs/adding-a-harness.md) |
 
-Testado ao vivo: T3 Code `0.1.9-nightly.20261110`, `.20261111`, `0.1.10-nightly.20261113`, `0.1.12-nightly.20261122` e `0.1.14-nightly.20261203` no Windows 11; a `0.1.8` é suportada a partir da
-leitura do código-fonte; as versões estáveis ainda não foram testadas. Qualquer outra build
-corre com um aviso (`--allow-untested` esconde-o); uma resposta com formato alterado pára com o código 4. O macOS e o Linux estão cobertos apenas pelos
+Testado: T3 Code `0.1.8-nightly.20261105.4218` (a partir da leitura do código-fonte) e, ao vivo no Windows 11,
+`0.1.9-nightly.20261110.4465`, `0.1.10-nightly.20261113.4630`, `0.1.12-nightly.20261122.5111` e
+`0.1.14-nightly.20261203.5651`; as versões estáveis ainda não foram testadas. Qualquer outra build
+corre com um aviso (`--allow-untested` esconde-o); uma resposta com formato alterado para com o código 4. O macOS e o Linux estão cobertos apenas pelos
 testes unitários da CI. Versões, formatos de armazenamento e ressalvas por agente:
 [docs/harnesses.md](docs/harnesses.md) (em inglês).
 
@@ -585,7 +592,8 @@ corres o `dedupe` ou o `quarantine`, ambos reversíveis.
 importadas são listadas, não apagadas; o `--archive-threads` arquiva-as, e podes apagá-las no T3 Code.
 
 **Precisa do meu login do Claude ou de uma chave de API?** Não. Não lê credenciais do Claude nem chaves de API e nunca
-chama um modelo. As instâncias do T3 Code usam os logins que já tens em cada pasta de conta.
+chama um modelo (só o `organize --ai-titles`, quando o pedes, põe o T3 Code a escrever títulos com o seu próprio
+modelo). As instâncias do T3 Code usam os logins que já tens em cada pasta de conta.
 
 **Quanto tempo demora?** Planear é rápido: numa execução real no Windows 11, um plano com cerca de 3800 importações em
 duas contas demorou 24 segundos (uma ilustração, não um benchmark). O `apply` trabalha em vagas de no máximo 5
@@ -602,10 +610,11 @@ sozinha.
 uma para o projeto em que trabalhou, ou para o **Geral**. O `plan.md` lista-as. O trabalho que continuares no original,
 fora do T3 Code, é trazido pelo `t3sm sync`.
 
-**O t3sm vai à internet?** Só para procurar a sua própria versão mais recente, uma vez por dia e quando corres
-`t3sm update` ([detalhes](#atualizações-automáticas)); instalar uma versão descarrega-a com o npm, e a instalação
+**O t3sm vai à internet?** Para procurar a sua própria versão mais recente, uma vez por dia e quando corres
+`t3sm update` ([detalhes](#atualizações-automáticas)); instalar uma versão descarrega-a com o npm. O `t3sm cloud`,
+quando o corres, vai à rede pelo teu próprio `claude` (e um pull corre `git clone`/`git fetch`), e a instalação
 opcional do plugin `/t3sm` no `t3sm start` passa pelo `claude plugin`, depois do teu sim. Nada sobre as tuas sessões
-sai da tua máquina. O `t3sm update --auto off` desliga a procura diária.
+locais sai da tua máquina. O `t3sm update --auto off` desliga a procura diária.
 
 **O t3sm muda as definições do T3 Code?** Por omissão, não. O `organize` deixa o auto-settle como está, a não ser que
 passes `--auto-settle <1..90|off>` (fica no journal, e o `--undo` desfaz). Fixar é a única coisa que faz a projetos que criaste

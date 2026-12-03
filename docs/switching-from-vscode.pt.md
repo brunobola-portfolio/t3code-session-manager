@@ -58,7 +58,7 @@ Edita aí `displayName` e `accentColor`, ou usa `t3sm accounts --rename` depois 
 t3sm plan
 ```
 
-Abre o `plan.md` indicado. Lê três coisas:
+Abre o `plan.md` indicado. Lê quatro coisas:
 
 - **Project accounts**: cada projeto, a conta com que vai abrir e porquê (`route`, `vscode-pin`, `recent-activity`,
   `default`). Se um projeto estiver errado, acrescenta uma entrada em `routes` no `config.json`
@@ -166,9 +166,9 @@ de ti (código de saída 10 quando precisa).
 
 O vigilante também mantém o t3sm atualizado: uma vez por dia instala sozinho uma versão de correção ou menor mais
 recente e reinicia-se nela; uma versão maior só é anunciada. O `t3sm update --check` mostra onde estás e o
-`t3sm update --auto off` desliga isto. Essa procura de versões é a única ligação à rede do próprio t3sm; instalar
-descarrega a versão com o npm, e a instalação opcional do plugin `/t3sm` no `t3sm start` passa pelo `claude plugin`,
-depois do teu sim
+`t3sm update --auto off` desliga isto. Essa procura de versões é a única ligação à rede do vigilante; instalar
+descarrega a versão com o npm. O t3sm também vai à rede no `t3sm cloud`, quando o corres (pelo teu próprio `claude`, e
+`git clone`/`git fetch` num pull), e na instalação opcional do plugin `/t3sm` no `t3sm start`, depois do teu sim
 ([README](../README.pt.md#atualizações-automáticas)).
 
 ## No dia a dia

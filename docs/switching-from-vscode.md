@@ -56,7 +56,7 @@ Edit `displayName` and `accentColor` there, or use `t3sm accounts --rename` afte
 t3sm plan
 ```
 
-Open the `plan.md` it names. Read three things:
+Open the `plan.md` it names. Read four things:
 
 - **Project accounts**: every project and the account it will open with, and why (`route`, `vscode-pin`,
   `recent-activity`, `default`). If a project is wrong, add a `routes` entry to `config.json`
@@ -159,8 +159,9 @@ minutes). `t3sm schedule status` shows what is installed, and `t3sm schedule res
 
 The watcher also keeps t3sm up to date: once a day it installs a newer patch or minor release by itself and restarts
 into it; a major release is only announced. `t3sm update --check` shows where you are, `t3sm update --auto off` turns
-it off. That release lookup is t3sm's only network call; installing downloads the release with npm, and the optional
-`/t3sm` plugin install in `t3sm start` goes through `claude plugin` after your yes
+it off. That release lookup is the watcher's only network call; installing downloads the release with npm. t3sm also
+goes online for `t3sm cloud`, when you run it (through your own `claude`, and `git clone`/`git fetch` for a pull), and
+for the optional `/t3sm` plugin install in `t3sm start`, after your yes
 ([README](../README.md#automatic-updates)).
 
 ## Daily use

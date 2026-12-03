@@ -316,7 +316,7 @@ is shorter than the rule and puts one away, the next pass shows it again. A mark
 `unsettledAt`, which moves the conversation in its working-shelf sort; it cannot be undone (an undo reports it as kept).
 At most 200 history changes per cycle (`HISTORY_PER_CYCLE`): the first pass after an upgrade continues over the next
 cycles. All of it in the cycle's run and under the same lock, so
-`t3sm rollback <run>` undoes the import and the organize changes together. It writes a copy of a conversation from a folder T3 Code refuses **only to a destination that
+`t3sm rollback --run <run>` undoes the import and the organize changes together. It writes a copy of a conversation from a folder T3 Code refuses **only to a destination that
 already exists in T3 Code**; it never creates the General folder or a project for such a copy (those sessions wait as
 `rehome-target-missing` until `t3sm start` or `t3sm organize` creates it). It never pins or unpins a project, never
 deletes a project and never changes a T3 Code setting. If T3 Code refuses an organize change the import stands, the
@@ -380,7 +380,8 @@ engine:
 - **Source.** The npm registry (`npm view <name> versions --json`; the default for the package published there: the Release workflow
   builds it with `channel: "npm"` in `dist/build.json`), GitHub (`git ls-remote --tags --refs
   https://github.com/<repo>.git`, `npm view` when git fails; with the registry, t3sm's only network calls besides the
-  npm install itself and the optional plugin install through `claude plugin`) or a checkout on this computer (`git tag --merged main --list "v*"`, `master` when there
+  npm install itself, `t3sm cloud` (the user's `claude`, and `git clone`/`git fetch` for a pull) and the optional
+  plugin install through `claude plugin`) or a checkout on this computer (`git tag --merged main --list "v*"`, `master` when there
   is no `main`; a network path is refused). The source is remembered in `<state>/update.json` once an install from it
   went through; `update --from` / `--source npm|github` choose it.
 - **Which release.** The newest `vX.Y.Z` strictly newer than the installed version: never a downgrade. The daily check

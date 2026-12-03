@@ -504,7 +504,7 @@ Uma vez por dia o vigilante também procura (update.auto, ligado por omissão): 
 recente (incluindo as menores 0.x) é instalada sozinha, uma versão maior só é anunciada; uma atualização que falhou ou
 voltou atrás aparece no \`t3sm status\` (\`t3sm help updates\`), e a procura automática salta uma versão desfeita (o
 t3sm update ainda a pode instalar). Procurar as versões (npm view, ou git ls-remote para o GitHub) é a única ligação
-à rede do próprio t3sm; instalar uma versão descarrega-a com o npm.
+à rede do t3sm update e do vigilante; instalar uma versão descarrega-a com o npm.
 
 Opções:
   --check            Só vê: a versão instalada, a mais recente e o tipo dela

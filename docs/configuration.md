@@ -229,9 +229,18 @@ Optional; `{ "auto": true }` when absent.
 
 Set it with `t3sm update --auto on|off`; `t3sm update --check` shows it, the newest release and the last check (no
 checkout or npx install is ever updated by itself). Looking up the newest release (`npm view` on the npm registry, or
-`git ls-remote` for an install from GitHub) is t3sm's only network call; installing a release downloads it with npm, and the optional
-`/t3sm` plugin install in `t3sm start` goes through `claude plugin` after your yes. Every update is journaled (`update` entries in `journal.jsonl`); the source and the previous version are
+`git ls-remote` for an install from GitHub) is the only network call of the background watcher; installing a release downloads it with npm.
+`t3sm cloud`, when you run it, also goes online (your own `claude` lists and reads your cloud sessions, and a pull runs `git clone`/`git fetch`), and so does the optional `/t3sm` plugin install in `t3sm start` (`claude plugin`, after your yes). Every update is journaled (`update` entries in `journal.jsonl`); the source and the previous version are
 kept in `<state>/update.json`.
+
+### `cloud`
+
+Optional; `{ "baseDir": "<folder>" }`. `baseDir` is the folder `t3sm cloud pull` puts the code of your cloud sessions
+in: a repository is cloned into `<baseDir>/<owner>/<repository>` (an existing checkout of it elsewhere is reused), the
+session's branch goes into a linked worktree under `<baseDir>/.worktrees/`, and a session without a repository gets
+`<baseDir>/cloud-sessions/<short id>`. When it is absent, the first pull asks for it on a terminal (with a suggestion)
+and saves the answer here, but only when `config.json` already exists. Off a terminal (a script, an agent), pass
+`--base <folder>`; it also overrides `baseDir` for one run. `~` is expanded. See `t3sm help cloud`.
 
 ## Environment variables
 

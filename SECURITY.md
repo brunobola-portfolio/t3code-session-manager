@@ -16,13 +16,16 @@ You will get an answer within seven days.
 ## What t3sm does on your machine
 
 t3sm runs locally, as you, and sends nothing about your sessions anywhere: it talks to T3 Code on your own machine
-(loopback only). There is no telemetry, no model call, and no runtime dependency. Its only network call is the release
-lookup for updates: `npm view` on the npm registry (an install from GitHub: `git ls-remote --tags` on its repository), once a day from
+(loopback only). There is no telemetry and no runtime dependency, and t3sm never calls a model itself: only
+`t3sm organize --ai-titles`, when you ask for it, has T3 Code write titles with its own model. It goes online only for
+the four things below. The first is the release lookup for updates: `npm view` on the npm registry (an install from GitHub: `git ls-remote --tags` on its repository), once a day from
 the background watcher (`update.auto`, on by default; `t3sm update --auto off` turns it off) and when you run
 `t3sm update` or `t3sm update --check`. Installing a release runs `npm install -g` of that exact version (from the
 registry, the `vX.Y.Z` tag from GitHub, or `git clone` of a local checkout first), so npm downloads it: by hand after you confirm, or by itself
 for a patch or minor release when automatic updates are on. Only `t3sm update` and its automatic child start npm.
-The optional `/t3sm` plugin install in `t3sm start` runs `claude plugin` commands, after your yes.
+`t3sm cloud`, only when you run it (or say yes to the cloud step of `t3sm start`), runs your own `claude`, which lists
+and reads your claude.ai/code sessions, and a pull runs `git clone` and `git fetch`. The optional `/t3sm` plugin install
+in `t3sm start` runs `claude plugin` commands, after your yes. Nothing about your local sessions is sent.
 
 ### T3 Code
 
@@ -46,11 +49,13 @@ The optional `/t3sm` plugin install in `t3sm start` runs `claude plugin` command
 
 | Where | What |
 | :-- | :-- |
-| `~/.t3code-session-manager/` (or `T3SM_HOME`) | `config.json`, `journal.jsonl`, `lock`, `runs/<id>/plan.json` and `plan.md`, `cache/`, `logs/sync.log`, `sync-status.json`, `schedule/` |
-| `<account home>/projects/<folder>/<uuid>.jsonl` | Only converted sessions (OpenCode, compressed Codex sessions) and `t3sm merge` revisions: new files, journaled with their hash, never over an existing file |
+| `~/.t3code-session-manager/` (or `T3SM_HOME`) | `config.json`, `journal.jsonl`, `journal.<run>.bak.jsonl` (the journal before a compaction), `lock`, `runs/<id>/plan.json`, `plan.md` and (with `--html`) `plan.html`, `cache/`, `logs/sync.log`, `sync-status.json`, `watcher.token`, `update.json`, `update.pending.json`, `schedule/` |
+| `<account home>/projects/<folder>/<uuid>.jsonl` | Only files t3sm writes itself: converted sessions (OpenCode, compressed Codex sessions), copies of conversations run from a folder T3 Code refuses (rehome copies) and the revisions that follow their original, `t3sm recover` copies, `t3sm merge` revisions and transcripts pulled by `t3sm cloud pull`. All new files, journaled with their hash, never over an existing file |
+| New project folders | The General folder and the destination folders of rehome copies that `t3sm apply` creates, journaled |
+| `cloud.baseDir` (asked on the first `t3sm cloud pull`) | Clones and linked worktrees of your cloud sessions' repositories, only when you run `t3sm cloud pull`. In a checkout t3sm itself created, still on the session's branch and with nothing uncommitted, it may fast-forward that branch (journaled first). Your own checkouts are never changed |
 | `<account home>/session-manager-quarantine/` | What `t3sm dedupe` and `t3sm quarantine` moved there, when you ran them |
 | File times of transcripts | Moved for the length of an import wave, journaled first, restored afterwards |
-| T3 Code, through its own API | What `t3sm organize` changes: archived or reopened conversations, titles, pinned projects, deleted empty projects that t3sm created, and (only with `--auto-settle off`) one T3 Code setting. Only imported conversations and projects t3sm created, pinning aside; each change journaled |
+| T3 Code, through its own API | Imports, projects, instances and default accounts from `t3sm apply`, `merge`, `cloud pull`, `recover`, `accounts --apply`, `accounts --rename` and `projects set`; and what `t3sm organize` changes: archived or reopened conversations, titles, pinned projects, deleted empty projects that t3sm created, and (only with `--auto-settle <1..90\|off>`) T3 Code's auto-settle setting. Only imported conversations and projects t3sm created, pinning aside; each change journaled |
 | Your scheduler | A task (Windows), a LaunchAgent (macOS) or a tagged crontab line, only with `t3sm schedule install` |
 
 Native transcripts (Claude Code, Codex, Pi) are never edited, and nothing is written into another agent's folder.
