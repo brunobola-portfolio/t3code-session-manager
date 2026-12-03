@@ -21,6 +21,7 @@ import { open } from "node:fs/promises";
 import type { CanonicalMessage, CanonicalTranscript, HarnessId } from "../core/types.ts";
 import { isUuid, uuidV5 } from "../core/uuid.ts";
 import { hasConverter } from "../sources/registry.ts";
+import { cutAt } from "../sources/flatten.ts";
 
 /** Default history budget: the size above which a native transcript is flagged `over-32mib` (truncated-over-32mib). */
 export const DEFAULT_MAX_HISTORY_BYTES = 32 * 1024 * 1024;
@@ -117,13 +118,13 @@ export function toClaudeJsonl(t: CanonicalTranscript, o: ClaudeJsonlOptions): { 
   if (head.length > 0 && size(head[0]!, 0) > budget) {
     // The first user message alone does not fit: keep the longest prefix that does, marked as clipped.
     const full = head[0]!.text;
-    const fits = (k: number): boolean => size({ ...head[0]!, text: full.slice(0, k) + CLIP_MARKER }, 0) <= budget;
+    const fits = (k: number): boolean => size({ ...head[0]!, text: cutAt(full, k) + CLIP_MARKER }, 0) <= budget;
     let lo = 0, hi = full.length;
     while (lo < hi) {
       const mid = Math.ceil((lo + hi) / 2);
       if (fits(mid)) lo = mid; else hi = mid - 1;
     }
-    head[0]!.text = full.slice(0, lo) + CLIP_MARKER;
+    head[0]!.text = cutAt(full, lo) + CLIP_MARKER;
   }
   budget -= head.reduce((n, m) => n + size(m, 0), 0);
   const tail: Turn[] = [];

@@ -7,7 +7,7 @@ import type { CanonicalMessage, CanonicalTranscript, DiscoveredSession, SessionF
 import { isActive } from "../core/activity.ts";
 import { createNativeAdapter, type NativeAdapter, type NativeAdapterOptions, type NativeScan } from "./native.ts";
 import { LineTooLongError, entryKind, extractText, isoOrNull, listDir, obj, scanJsonlChunks, str, type ReadOptions } from "./jsonl.ts";
-import { TOOL_TEXT_MAX, toolInput, toolLine } from "./flatten.ts";
+import { TOOL_TEXT_MAX, cutAt, toolInput, toolLine } from "./flatten.ts";
 import { CWD_SCAN_MAX_BYTES, CWD_SCAN_MAX_RECORDS, SessionActiveError, type Env } from "./types.ts";
 
 /** Codex home: `CODEX_HOME` from the host environment, else `~/.codex` (T3 AgentSessionScanner.ts:1416-1447). */
@@ -210,7 +210,7 @@ type Out = { role: "user" | "assistant"; text: string; ts: string } | { role: "a
 export interface RolloutRead extends NativeScan { messages: CanonicalMessage[] }
 
 /** At most this much of a tool input or output is kept: TOOL_TEXT_MAX of the joined text is all that is shown. */
-const keep = (s: string): string => (s.length > TOOL_TEXT_MAX + 1 ? s.slice(0, TOOL_TEXT_MAX + 1) : s);
+const keep = (s: string): string => cutAt(s, TOOL_TEXT_MAX + 1);
 
 function toolOutput(v: unknown): string {
   if (typeof v === "string") return v;
