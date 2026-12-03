@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-03
+
+Imported threads now keep the date the conversation really happened, and a cloud session continued both here and in
+the cloud becomes one thread. `t3sm start` can bring cloud sessions too, and T3 Code 0.1.14 is tested.
+
 ### Added
 
 - **A cloud session continued both here and in the cloud becomes one thread.** `t3sm cloud pull` joins your turns
