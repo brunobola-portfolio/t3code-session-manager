@@ -84,7 +84,8 @@ test("live apply: 3 old Claude transcripts are imported through one wave, mtimes
     for (let n = 1; n <= 3; n++) {
       const sid = randomUUID();
       const p = join(encodedDir, `${sid}.jsonl`);
-      const m = now - (61 - n) * DAY; // 60, 59, 58 days old
+      // 60 and 59 days old (dated just under the 20-day floor), then 6 days old (dated by its own file time).
+      const m = now - (n < 3 ? 61 - n : 6) * DAY;
       transcript(p, root, sid, m - 60_000, n);
       utimesSync(p, m / 1000, m / 1000);
       files.push(p);
@@ -159,9 +160,21 @@ test("live apply: 3 old Claude transcripts are imported through one wave, mtimes
     const check = await connectT3(home, { allowUntested: false });
     let extraImported: boolean;
     try {
-      const have = new Set((await check.listThreads()).map((t) => t.id));
+      const listed = await check.listThreads();
+      const have = new Set(listed.map((t) => t.id));
       for (const id of ids) assert.ok(have.has(id), `thread ${id} exists in T3`);
       extraImported = have.has(extraThread);
+      // The date T3 gives an imported thread is the file time at import (bumpTargets): the two old files sit just under
+      // the 20-day floor, the 6-day-old one keeps its own time; none is dated "now", and the order is kept.
+      const dated = ids.map((id) => Date.parse(listed.find((t) => t.id === id)?.settledAt ?? ""));
+      console.log(`live: imported threads dated ${dated.map((d) => `${((t0 - d) / DAY).toFixed(2)} d`).join(", ")} ago`);
+      dated.forEach((d, i) => {
+        assert.ok(Number.isFinite(d), "the imported thread has a settledAt");
+        if (i < 2) assert.ok(t0 - d > 19.9 * DAY && t0 - d < 20.2 * DAY, `dated about 20 days back, not today (${new Date(d).toISOString()})`);
+        else assert.ok(Math.abs(d - originals[i]!.mtimeMs) <= 2000, `dated by its own file time (${new Date(d).toISOString()})`);
+      });
+      const byAge = sessions.map((s, i) => ({ start: s.file.mtimeMs, d: dated[i]! })).sort((a, b) => a.start - b.start);
+      for (let i = 1; i < byAge.length; i++) assert.ok(byAge[i - 1]!.d < byAge[i]!.d, "the original order is kept");
     } finally { await check.close(); }
     console.log(`live: extra transcript parked=${parkedEntry ? `target-${parkedEntry.targetMtimeMs > t0 ? "future" : "PAST"} (+${Math.round((parkedEntry.targetMtimeMs - t0) / 3_600_000)} h)` : "NO"} imported=${extraImported} mtimeRestored=${Math.abs(extraNow - extraOrig) <= 2}`);
     if (parkedEntry && parkedEntry.targetMtimeMs > t0 && extraImported) {
