@@ -51,14 +51,12 @@ export function byOriginalMtime(a: PlanItem, b: PlanItem): number {
 /**
  * Files of one project per wave: min(filesPerProject, 90), at least 1.
  *
- * S2 §5 derives the capacity as min(filesPerProject, 90, 100 - R), R = the project's not-yet-imported in-window
- * transcripts outside the wave. T3 spends its 100-per-call cap in mtime-DESCENDING order, so only transcripts newer
- * than the wave's bump base (now - 2 s) can take a slot ahead of the bumped files. With parking (every other
- * not-imported, in-window transcript of the wave's projects is moved to now + 7 days for the wave, where T3 skips it;
- * a project with one in use is held instead), what
- * remains in the window is older than the bump base (active files are >= 2 s old in practice; skipped and
- * already-imported transcripts are older still), so R = 0 here. The hard max 90 keeps 10 slots of slack for files
- * written within the last 2 s.
+ * S2 §5 derives the capacity as min(filesPerProject, 90, 100 - R), R = the project's transcripts that take a slot of
+ * T3's 100-per-call cap (spent in mtime-DESCENDING order) ahead of the wave's files. Parking moves every other
+ * not-imported, in-window transcript of the wave's projects to now + 7 days, where T3 skips it (a project with one in
+ * use is held instead), so those never count. What can still count: a transcript already in T3 Code that changed since
+ * (continued there or in a terminal), newer than a wave file that keeps its own date (bumpTargets). The hard max 90
+ * keeps 10 slots for those; a file that still misses the cap is retried just before now, ahead of all of them.
  */
 export function projectCapacity(filesPerProject: number): number {
   return Math.max(1, Math.min(filesPerProject, HARD_FILES_PER_PROJECT));

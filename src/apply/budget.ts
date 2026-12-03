@@ -1,5 +1,7 @@
 // T3's metadata budget (S2 §4): per source, the bytes its scanner reads to find each transcript's cwd. A wave takes
-// roots while every source's bumped + parked cost stays within WAVE_COST_CAP.
+// roots while every source's bumped + parked cost stays within WAVE_COST_CAP. A lower bound: T3 reads newest first,
+// so natural transcripts newer than a file that keeps its own date (waves.ts bumpTargets) are read before it too. A
+// file the budget does not reach is retried just before now, where it is read right after the parked ones.
 
 import type { HarnessId, PlanItem } from "../core/types.ts";
 import { CWD_SCAN_MAX_BYTES } from "../sources/types.ts";
