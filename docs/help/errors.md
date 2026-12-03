@@ -11,7 +11,8 @@ made so far is journaled and can be undone with `t3sm rollback --run <id>`.
 - Lost contact with T3 Code (exit 3): it closed or stopped answering; open it and run the command again.
 - T3 Code answered in a way t3sm does not know (exit 4): nothing was changed; update t3sm with `t3sm update`.
 - A usage or configuration problem (exit 2): do what the message says. A command that writes needs `--yes` when it
-  does not run in a terminal.
+  does not run in a terminal. Four take no `--yes` and write as soon as they run: `t3sm sync`, `t3sm doctor --repair`,
+  `t3sm projects unset` and `t3sm update --auto on|off`.
 - Another t3sm run is in progress (exit 0): wait for it; `t3sm status` shows what runs.
 
 ## What to do
