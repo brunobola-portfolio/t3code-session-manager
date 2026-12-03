@@ -264,3 +264,22 @@ test("live S8: thread.settle with an optional settledAt, record the settledAt T3
     record({ case: "S8", outcome, sent: target, stored, exit: exit?._tag ?? null, exitDetail: ok ? undefined : JSON.stringify(exit).slice(0, 400) });
   });
 });
+
+test("live S8b: re-date an imported thread that is already settled: settle again with an older settledAt (T3_E2E=1)", { skip: !live, timeout: 300_000 }, async () => {
+  await withSyntheticThread("followup-e2e-s8b", async (c) => {
+    const target = "2026-01-02T00:00:00.000Z";
+    const row = async () => (await c.api.listThreads()).find((t) => t.id === c.threadId);
+    const before = await row();
+    // No unsettle: the imported thread is settled at its import-time file mtime; only its date is changed.
+    const exit = (await c.raw("orchestration.dispatchCommand", { type: "thread.settle", commandId: randomUUID(), threadId: c.threadId, settledAt: target })) as { _tag?: string } | null;
+    const ok = exit?._tag === "Success";
+    const after = ok ? ((await eventually(row, (t) => t?.settledAt === target)) ?? (await row())) : await row();
+    const outcome = !ok ? "rejected" : after?.settledAt === target ? "honoured" : "ignored";
+    record({
+      case: "S8b", outcome, sent: target,
+      before: { settledOverride: before?.settledOverride ?? null, settledAt: before?.settledAt ?? null, unsettledAt: before?.unsettledAt ?? null },
+      after: { settledOverride: after?.settledOverride ?? null, settledAt: after?.settledAt ?? null, unsettledAt: after?.unsettledAt ?? null },
+      exit: exit?._tag ?? null, exitDetail: ok ? undefined : JSON.stringify(exit).slice(0, 400),
+    });
+  });
+});
