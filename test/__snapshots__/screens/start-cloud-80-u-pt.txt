@@ -1,0 +1,60 @@
+● ● ● ● ● ● ● ● ● ● ◉ ○  Passo 11 de 12 · Sessões na cloud
+As sessões que correste na cloud (claude.ai/code, a app do Claude) também podem
+vir para este PC: a conversa para o T3 Code, o código para uma pasta tua. Só o
+teu próprio claude fala com a cloud; não se gastam tokens.
+Procurar as tuas sessões na cloud? [S/n/?/v/q] s
+
+╭─ As tuas sessões na cloud ───────────────╮
+│ Ainda não estão neste PC               1 │
+│ Continuadas nos dois lados (a juntar)  1 │
+│ Arquivadas no T3 Code (ficam de fora)  1 │
+│ Já estão cá                            1 │
+╰──────────────────────────────────────────╯
+O código de cada sessão na cloud vai para uma pasta tua: os repositórios são
+clonados lá (ou é usado um checkout que já exista) e o branch de cada sessão
+fica numa worktree própria. As tuas próprias árvores de trabalho nunca são
+alteradas.
+Pasta para o código (Enter: ~/code) 
+Sessões na cloud a trazer
+Todas as sessões estão marcadas. Desmarca as que ficam na cloud e confirma.
+
+1. [x] Sketch the release notes  (Claude Personal)
+   trazer · demo/app
+2. [x] Fix the login form  (Claude Personal)
+   juntar os dois lados numa conversa · demo/app
+
+a = tudo, n = nada, q = cancelar
+Alterna números (ex.: 2 5-7), e<número> para editar, Enter para confirmar: 
+
+╭─ Isto é o que vou fazer ──────────────────────────────────────────╮
+│ Trazer                1                                           │
+│ Juntar os dois lados  1                                           │
+│ Código em             ~/code                                      │
+│ Desfazer              t3sm rollback --run <run> --archive-threads │
+╰───────────────────────────────────────────────────────────────────╯
+Trazer 2 sessões agora? [s/N/?/v/q] s
+ran cloud
+✓ Sessões na cloud trazidas.
+
+● ● ● ● ● ● ● ● ● ● ● ◉  Passo 12 de 12 · Concluído
+
+╭─ ✓ Concluído ────────────────────────────────────────────────────────────────╮
+│ O que mudou                                                                  │
+│ ✓ Pasta para o código das sessões na cloud: ~/code                           │
+│ ✓ 2 sessões trazidas da cloud (execução R1)                                  │
+│                                                                              │
+│ Como desfazer                                                                │
+│ · tira "cloud" do config.json (o t3sm volta a perguntar a pasta)             │
+│ · t3sm rollback --run R1 --archive-threads (o código fica)                   │
+│ t3sm runs lista todas as execuções; as threads são arquivadas, nunca         │
+│ apagadas.                                                                    │
+│                                                                              │
+│ O que acontece a seguir                                                      │
+│ As sessões novas esperam até correres t3sm sync (ou instala a sincronização: │
+│ t3sm schedule install --watch).                                              │
+│ t3sm status    está tudo bem? o que precisa de ti?                           │
+│ t3sm projects  que conta usa cada projeto                                    │
+│ t3sm merge     traz o trabalho continuado num terminal                       │
+│ t3sm cloud     traz as sessões da cloud (claude.ai/code, app)                │
+╰──────────────────────────────────────────────────────────────────────────────╯
+É tudo. Corre t3sm outra vez quando quiseres.

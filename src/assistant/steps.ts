@@ -1,4 +1,4 @@
-// The eleven steps of the guided assistant. Each step starts with its header (the rail of the 11 steps), says what will
+// The twelve steps of the guided assistant. Each step starts with its header (the rail of the 12 steps), says what will
 // happen in a few short lines, then asks; the long explanation is behind "?". A step never writes by itself: every write
 // is one of t3sm's own commands, run through ctx.d.run only after an explicit "y" in the question right before it (write
 // questions default to No). The exceptions, saving the assistant's language and the decisions / organize choices (the
@@ -26,7 +26,7 @@ import type { Term } from "../ui/terminal.ts";
 import type { RunSummary } from "../ops/rollback.ts";
 import {
   Back, Quit, Stop, TOTAL_STEPS, ask, askText, blank, glyphs, heading, lines, say, t, width,
-  type AccountRow, type Ctx, type OrganizePreview, type PlanView, type Resume, type RunOutcome,
+  type AccountRow, type CloudOverviewRow, type Ctx, type OrganizePreview, type PlanView, type Resume, type RunOutcome,
 } from "./core.ts";
 import type { Key } from "./i18n.ts";
 import { LOCK_BUSY_LINE } from "../cli/locked.ts";
@@ -130,6 +130,7 @@ export function ownsRun(argv: string[], command: string | null): boolean {
     case "projects": return c === "projects set";
     case "organize": return c === "organize";
     case "accounts": return command === null;
+    case "cloud": return /^cloud pull\b/.test(c);
     default: return false;
   }
 }
@@ -1265,7 +1266,80 @@ export const sync: Step = async (ctx) => {
   return NEXT;
 };
 
-// ---------------- 11 done ----------------
+// ---------------- 11 cloud sessions ----------------
+
+/**
+ * Optional, user-started, network-bound (like the plugin offer): asks before listing and before pulling. The listing
+ * runs in process (the user's own `claude`; no tokens). The pull is `t3sm cloud pull <ids> --base <dir> --yes`, a
+ * child like every other write, recorded with its run and undo. Sessions whose thread is archived in T3 Code are left
+ * out; the base folder is asked once and saved.
+ */
+export const cloud: Step = async (ctx) => {
+  if (!ctx.d.cloudOverview) return { to: "skip" };
+  heading(ctx, 11);
+  say(ctx, t(ctx, "cloudIntro"));
+  if (!(await ask(ctx, t(ctx, "cloudAsk"), { def: "y", help: t(ctx, "cloudHelp") }))) { say(ctx, t(ctx, "cloudSkipped")); return NEXT; }
+  const ov = await ctx.d.cloudOverview(ctx.allowUntested);
+  if (ov.status === "no-claude") { say(ctx, t(ctx, "cloudNoClaude")); return NEXT; }
+  if (ov.status === "t3-down") { say(ctx, t(ctx, "cloudNoT3")); return NEXT; }
+  for (const a of ov.failedAccounts) say(ctx, t(ctx, "cloudAccountFailed", { name: accountOf(ctx, a, 60) }));
+  const all = ov.rows;
+  const count = (f: (r: CloudOverviewRow) => boolean): number => all.filter(f).length;
+  const counts: [Key, number][] = [
+    ["cloudRowRemote", count((r) => r.todo === "pull" && !r.archived)],
+    ["cloudRowNewer", count((r) => r.todo === "update" && !r.archived)],
+    ["cloudRowBoth", count((r) => r.todo === "join" && !r.archived)],
+    ["cloudRowArchived", count((r) => r.todo !== "nothing" && r.archived)],
+    ["cloudRowHere", count((r) => r.todo === "nothing")],
+  ];
+  const shownCounts = counts.filter(([, n]) => n > 0);
+  if (shownCounts.length > 0) {
+    const nw = Math.max(...shownCounts.map(([, n]) => num(ctx, n).length));
+    blank(ctx);
+    lines(ctx, box(ctx, { title: t(ctx, "cloudHead"), body: rows(ctx, shownCounts.map(([k, n]): [string, string] => [t(ctx, k), ctx.s("num", padStart(num(ctx, n), nw))])) }));
+  }
+  const work = all.filter((r) => r.todo !== "nothing" && !r.archived);
+  if (work.length === 0) { okLine(ctx, t(ctx, all.length === 0 ? "cloudNone" : "cloudAllHere")); return NEXT; }
+
+  // The base folder: the saved one, else asked once (with the suggestion); saved only with the yes to the pull.
+  let base = ov.base;
+  const askedBase = base === null;
+  if (base === null) {
+    say(ctx, t(ctx, "cloudBaseExplain"));
+    const a = (await askText(ctx, t(ctx, "cloudBaseAsk", { suggestion: shown(ctx, ov.suggestion, 60) }), { help: t(ctx, "cloudBaseHelp") })).trim();
+    base = a === "" ? ov.suggestion : a;
+  }
+
+  const todoWord = (r: CloudOverviewRow): string => t(ctx, r.todo === "pull" ? "cloudTodoPull" : r.todo === "join" ? "cloudTodoJoin" : "cloudTodoUpdate");
+  const items = work.map((r): ListItem => ({
+    id: r.id, label: nameOf(ctx, r.title || t(ctx, "cloudUntitled"), 60), checked: true,
+    detail: `${todoWord(r)}${r.repo ? `${glyphs(ctx, " · ")}${nameOf(ctx, r.repo, 60)}` : ""}`, meta: accountOf(ctx, r.account, 30),
+  }));
+  const picked = await reviewList(listTerm(ctx), { title: t(ctx, "cloudListTitle"), help: t(ctx, "cloudListHelp"), items, lang: ctx.lang });
+  const ids = picked.confirmed ? picked.items.filter((i) => i.checked).map((i) => i.id) : [];
+  if (ids.length === 0) { say(ctx, t(ctx, "cloudNoneChosen")); return NEXT; }
+  const chosen = work.filter((r) => ids.includes(r.id));
+  const will: [string, string][] = [
+    [t(ctx, "cloudWillPull"), num(ctx, chosen.filter((r) => r.todo === "pull").length)],
+    [t(ctx, "cloudWillUpdate"), num(ctx, chosen.filter((r) => r.todo === "update").length)],
+    [t(ctx, "cloudWillJoin"), num(ctx, chosen.filter((r) => r.todo === "join").length)],
+  ].filter(([, n]) => n !== num(ctx, 0)) as [string, string][];
+  blank(ctx);
+  lines(ctx, box(ctx, { title: t(ctx, "willHead"), body: rows(ctx, [...will, [t(ctx, "cloudWillWhere"), shown(ctx, base, 60)], [t(ctx, "willUndo"), ctx.s("key", "t3sm rollback --run <run> --archive-threads")]]) }));
+  if (!(await ask(ctx, t(ctx, "cloudApplyAsk", { n: chosen.length }), { def: "n", help: t(ctx, "cloudApplyHelp") }))) { say(ctx, t(ctx, "cloudDeclined")); return NEXT; }
+  if (askedBase && ctx.d.saveCloudBase) {
+    await guardLock(ctx);
+    if (!(await ctx.d.saveCloudBase(base))) { say(ctx, t(ctx, "lockedRace")); throw new Stop(0); }
+    ctx.done.push({ what: t(ctx, "didCloudBase", { path: shown(ctx, base, 60) }), runId: null, undo: t(ctx, "undoCloudBase") });
+  }
+  const { outcome } = await write(ctx, ["cloud", "pull", ...ids, "--base", base, "--yes", ...ut(ctx)], t(ctx, "didCloud", { n: chosen.length }),
+    { tolerate: [5], undo: (id) => (id ? t(ctx, "undoCloud", { runId: id }) : null) });
+  if (outcome.code === 5) say(ctx, t(ctx, "cloudPartly"));
+  else okLine(ctx, t(ctx, "cloudOk"));
+  return NEXT;
+};
+
+// ---------------- 12 done ----------------
 
 /**
  * Offers the t3sm plugin (the /t3sm commands inside T3 Code) in each configured Claude account that lacks it: what it adds,
@@ -1320,7 +1394,7 @@ function donePanel(ctx: Ctx): void {
 }
 
 export const done: Step = async (ctx) => {
-  heading(ctx, 11);
+  heading(ctx, 12);
   await offerLanguage(ctx); // config.json may exist only since the plan step
   await offerPlugin(ctx);
   donePanel(ctx);
@@ -1328,7 +1402,7 @@ export const done: Step = async (ctx) => {
   return NEXT;
 };
 
-export const STEPS: Step[] = [welcome, check, accounts, plan, decisions, cleanup, pilot, full, organize, sync, done];
+export const STEPS: Step[] = [welcome, check, accounts, plan, decisions, cleanup, pilot, full, organize, sync, cloud, done];
 
 /**
  * Where a returning user is, from real state only (journal runs not rolled back, config.json and a plan, the

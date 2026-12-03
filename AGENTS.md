@@ -51,7 +51,7 @@ and the other agents' folders from the home folder, so `T3SM_HOME` alone still r
   `dist/help/` when installed), `flags.ts` (the options each command accepts), `commands/*.ts` (one per command),
   `screen.ts` / `applyScreen.ts` / `failures.ts` / `ui.ts` (the command screens on the UI kit), `errors.ts` (error to
   exit code and user message, drawn as a panel).
-- `src/assistant/`: the guided set-up (`t3sm start`): `steps.ts` (the 11 steps, the decisions gate, `resumePoint`),
+- `src/assistant/`: the guided set-up (`t3sm start`): `steps.ts` (the 12 steps, the decisions gate, `resumePoint`),
   `core.ts` (context, questions, step header), `runner.ts`, `deps.ts` (the real dependencies), its own catalogues
   (`messages.en.ts`, `messages.pt.ts`).
 - `src/i18n/`: `lang.ts` (the language: English first, Portuguese by `--lang` or the locale; `resolveLang`, `fmt`), the
@@ -95,7 +95,7 @@ and the other agents' folders from the home folder, so `T3SM_HOME` alone still r
   install from git works).
 - `src/cloud/`: `t3sm cloud` (user guide: `docs/help/cloud.md`): `client.ts` (the user's `claude` child and its
   control requests), `decode.ts` (strict decoders), `transcript.ts` (cloud entries to a local transcript),
-  `checkout.ts` (clone, branch, worktree), `state.ts` (where each session stands), `pull.ts` (preview and the
+  `checkout.ts` (clone, branch, worktree), `state.ts` (where each session stands), `list.ts` (what `t3sm cloud` lists, as data: the assistant's cloud step reads it), `pull.ts` (preview and the
   journaled write), `join.ts` (both sides went on: one revision, or apart), `code.ts` (the fast-forward of a
   checkout t3sm created).
 - `src/organize/`: `t3sm organize`: `plan.ts` (pure), `history.ts` (the history rule), `sessions.ts`, `titles.ts`, `rename.ts`

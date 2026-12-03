@@ -85,7 +85,7 @@ test("on a terminal: start runs the assistant (with --no-color); plain t3sm star
   const h = harness({ answers: ["q"] });
   const a = io({ T3SM_HOME: t.state }, true);
   assert.equal(await startCommand(["--no-color"], a.io, { main: noMain, home: t.home, assistant: h.deps }), 0);
-  assert.match(h.text(), /Step 1 of 11 · Welcome/);
+  assert.match(h.text(), /Step 1 of 12 · Welcome/);
   assert.doesNotMatch(h.text(), /\x1b\[/);
   const saved = commands["start"]!;
   let started = 0;

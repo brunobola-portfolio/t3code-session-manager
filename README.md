@@ -54,7 +54,7 @@ t3sm speaks English, and European Portuguese on a Portuguese system (`--lang en|
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/screen-start-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="docs/assets/screen-start-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screen-start-dark.svg">
-  <img alt="t3sm start, step 5 of 11 (Decisions), on synthetic data: a rail of the 11 steps, then the first of 3 questions as a panel: 5 conversations were started in the home folder, which T3 Code does not accept; t3sm can copy each one into the project it worked in most. The default and where to change it later are shown; the answer is y." src="docs/assets/screen-start-light.svg" width="75%">
+  <img alt="t3sm start, step 5 of 12 (Decisions), on synthetic data: a rail of the 12 steps, then the first of 3 questions as a panel: 5 conversations were started in the home folder, which T3 Code does not accept; t3sm can copy each one into the project it worked in most. The default and where to change it later are shown; the answer is y." src="docs/assets/screen-start-light.svg" width="75%">
 </picture>
 
 **3. Updates come by themselves.** Once the background sync is installed, t3sm installs

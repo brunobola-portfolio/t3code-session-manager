@@ -1,4 +1,4 @@
-6/11 · Clean-up
+6/12 · Clean-up
 The plan found copies that should not
 reach T3 Code.
 
@@ -23,7 +23,7 @@ hides these copies from T3 Code for a
 moment, so they are not imported by
 mistake.
 
-7/11 · Pilot
+7/12 · Pilot
 First, try one project. A small one you
 know well, so you can check it in T3
 Code.

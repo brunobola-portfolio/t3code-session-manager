@@ -1,4 +1,4 @@
-* * * * * * * * @ o o  Step 9 of 11 - Organize
+* * * * * * * * @ o o o  Step 9 of 12 - Organize
 Imported conversations reach T3 Code as a pile. This step tidies only what t3sm
 imported; conversations you started in T3 Code are never touched. Each part is
 optional.
@@ -75,7 +75,7 @@ Apply these changes to T3 Code now? Undo: t3sm organize --undo. [y/N/?/b/q] y
 ran organize
 v Done. Open T3 Code: your projects now show their history.
 
-* * * * * * * * * @ o  Step 10 of 11 - Keep in sync
+* * * * * * * * * @ o o  Step 10 of 12 - Keep in sync
 New sessions keep appearing as you work. The background watcher imports them for
 you, carefully: it waits for sessions in use, and never moves files or creates
 instances.

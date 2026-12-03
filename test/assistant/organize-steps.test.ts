@@ -22,7 +22,7 @@ const flat = (h: { flat: () => string }): string => h.flat();
 
 test("the assistant has TOTAL_STEPS steps and a title for each, in both languages", () => {
   assert.equal(STEPS.length, TOTAL_STEPS);
-  assert.equal(TOTAL_STEPS, 11);
+  assert.equal(TOTAL_STEPS, 12);
   for (const lang of ["en", "pt"] as const) {
     for (let n = 1; n <= TOTAL_STEPS; n++) assert.ok(CATALOGUES[lang][`title${n}` as keyof (typeof CATALOGUES)["en"]], `${lang} title${n}`);
     assert.ok(!(`title${TOTAL_STEPS + 1}` in CATALOGUES[lang]));
@@ -44,7 +44,7 @@ test("decisions apply when answered: Enter on every question saves the defaults 
   assert.deepEqual(h.saved[0], { decided: ["home", "t3-refused", "automated"], folders: { home: "rehome", "t3-refused": "rehome" }, sessions: { automated: "skip" } });
   assert.doesNotMatch(t, /Save your answers|so they are not asked again/, "no separate save question");
   assert.match(t, /Saved your answers in config\.json; change them later under organize\./);
-  assert.equal(t.match(/Step 5 of 11 · Decisions/g)?.length, 1, "the plans after the save ask nothing");
+  assert.equal(t.match(/Step 5 of 12 · Decisions/g)?.length, 1, "the plans after the save ask nothing");
   const save = h.events.findIndex((e) => e.t === "call" && e.name.startsWith("saveOrganize"));
   const replan = h.events.findIndex((e, i) => i > save && e.t === "call" && e.name === "plan");
   assert.ok(save >= 0 && replan > save, "saved right after the last answer, then the plan is redone");
@@ -81,7 +81,7 @@ test("decisions: one question per pending key, with the real numbers, default an
   assert.equal(await h.run(), 0, h.text());
   assert.equal(h.left(), 0);
   const t = flat(h);
-  assert.match(t, /Step 5 of 11 · Decisions/);
+  assert.match(t, /Step 5 of 12 · Decisions/);
   assert.match(t, /5 conversations were started in your home folder/);
   assert.match(t, /1 conversation comes from 1 folder that T3 Code refuses as a project/);
   assert.match(t, /11 conversations ran in 5 temporary folders/);
@@ -100,7 +100,7 @@ test("decisions: one question per pending key, with the real numbers, default an
   assert.ok(h.calls().filter((c) => c === "plan").length >= 3, "re-planned after the answers were saved");
   assert.match(t, /Saved your answers in config\.json; change them later under organize\. Updating the plan with your answers/);
   assert.match(t, /New projects t3sm will create: "demo", "General"\. Their names come from the folder; rename them in T3 Code if you like\./);
-  assert.match(t, /Step 6 of 11 · Clean-up/);
+  assert.match(t, /Step 6 of 12 · Clean-up/);
   assert.match(t, /What changed ✓ Saved your answers about which conversations to bring .*How to undo · edit "organize" in config\.json/);
 });
 
@@ -109,7 +109,7 @@ test("decisions in Portuguese: the numbers, the General project is Geral, every 
   const h = harness({ answers, lang: "pt", pending: PENDING, moves: MOVES });
   assert.equal(await h.run(), 0, h.text());
   const t = flat(h);
-  assert.match(t, /Passo 5 de 11 · Decisões/);
+  assert.match(t, /Passo 5 de 12 · Decisões/);
   assert.match(t, /5 conversas começaram na tua pasta pessoal/);
   assert.match(t, /11 conversas correram em 5 pastas temporárias/);
   assert.match(t, /projeto "Geral"/);
@@ -130,7 +130,7 @@ test("decisions: only the keys in decisionsPending are asked; nothing pending me
   assert.deepEqual(h.writes().map((w) => w.split(" ")[0]), ["saveOrganize"]);
   const none = harness({ answers: [...PRE, ...SKIP_REST] });
   await none.run();
-  assert.doesNotMatch(flat(none), /Step 5 of 11|Decisions/);
+  assert.doesNotMatch(flat(none), /Step 5 of 12|Decisions/);
   assert.equal(none.calls().filter((c) => c.startsWith("saveOrganize")).length, 0);
 });
 
@@ -186,7 +186,7 @@ test("resume: unanswered questions in the newest plan bring the user back to the
   const h = harness({ answers: ["y", "q"], config: { exists: true, language: null, hasPlan: true }, configPending: true, pending: PENDING, runs: [run("a", "apply P0")] });
   assert.equal(await h.run(), 0, h.text());
   assert.match(flat(h), /Last time: some questions about your sessions were left unanswered\. Next: a quick check, then step 5 · Decisions\./);
-  assert.match(flat(h), /Step 5 of 11 · Decisions/);
+  assert.match(flat(h), /Step 5 of 12 · Decisions/);
 });
 
 // ---------------- organize ----------------
@@ -207,7 +207,7 @@ test("organize: the preview comes first (its exact header), then one question pe
   const t = flat(h);
   assert.match(t, /Project +Shown now → after +Settled +Retitled +Archived/);
   assert.match(t, /alpha-app/);
-  assert.match(t, /Step 9 of 11 · Organize/);
+  assert.match(t, /Step 9 of 12 · Organize/);
   assert.match(t, /History inside projects 4 conversations shown again, 0 settled, in 2 projects\. The rule: each project shows its last 90 days, and at least 10 even if older\./);
   assert.match(t, /Default +yes Undo +t3sm organize --undo/);
   assert.match(t, /Give these conversations clearer titles\? \[Y\/n/);
@@ -225,7 +225,7 @@ test("organize: the preview comes first (its exact header), then one question pe
   assert.deepEqual(writesFollowYes(h.events), []);
   assert.match(flat(h), /✓ Organized the imported history in T3 Code \(run R(\d)\) .*· t3sm organize --undo R\1/);
   assert.match(flat(h), /Done\. Open T3 Code: your projects now show their history\./);
-  assert.match(flat(h), /Step 10 of 11 · Keep in sync/);
+  assert.match(flat(h), /Step 10 of 12 · Keep in sync/);
 });
 
 test("organize after an upgrade from 0.2: a legacy organize.history (\"all\") asks the 0.3 question once, 90 days and 10 per project by default", async () => {
@@ -366,7 +366,7 @@ test("organize: a T3 Code that does not report auto-settle gets no such question
   const pt = harness({ answers: [...TO_ORGANIZE, "", "y", "y", "y", "", "y", "n", "n"].map((a) => (a === "y" ? "s" : a)), lang: "pt", preview: previewFixture() });
   assert.equal(await pt.run(), 0, pt.text());
   const t = flat(pt);
-  assert.match(t, /Passo 9 de 11 · Arrumar/);
+  assert.match(t, /Passo 9 de 12 · Arrumar/);
   assert.match(t, new RegExp(CATALOGUES.pt.organizePreviewHead.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.match(t, /Deixar também o T3 Code arrumar as conversas começadas no T3 passados 90 dias\? Agora: passados 7 dias\. \[S\/n/);
   assert.match(t, /Agora: passados 7 dias\. O t3sm pode pô-la em 90 dias, como a regra acima\./);
@@ -380,7 +380,7 @@ test("organize: nothing to tidy says so; nothing imported shows no step; a comma
   assert.match(flat(empty), /Nothing to tidy: T3 Code already shows your history the way t3sm would leave it\./);
   const none = harness({ answers: [...TO_ORGANIZE], preview: null });
   await none.run();
-  assert.doesNotMatch(flat(none), /Step 9 of 11/);
+  assert.doesNotMatch(flat(none), /Step 9 of 12/);
   const part = harness({ answers: [...TO_ORGANIZE, ...ORGANIZE_ALL, "y", "n"], preview: previewFixture(), codes: (a) => (a[0] === "organize" ? 5 : 0) });
   assert.equal(await part.run(), 5, part.text());
   assert.match(flat(part), /Some changes could not be made \(listed above\)\./);
@@ -402,7 +402,7 @@ test("organize: Enter at every question, resuming after a full import, never wri
   const h = harness({ answers: Array.from({ length: 40 }, () => ""), config: { exists: true, language: null, hasPlan: true }, runs: [run], preview: previewFixture() });
   assert.equal(await h.run(), 0, h.text());
   assert.match(flat(h), /Next: a quick check, then step 9 · Organize\./);
-  assert.match(flat(h), /Step 9 of 11 · Organize/);
+  assert.match(flat(h), /Step 9 of 12 · Organize/);
   assert.deepEqual(h.writes(), []);
   assert.ok(!h.exhausted());
 });

@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 - **A cloud session continued both here and in the cloud becomes one thread.** `t3sm cloud pull` joins your turns
   and the cloud's, with a note between them for Claude; when a join could lose a turn, both threads stay instead.
+- **`t3sm start` brings your cloud sessions too.** A new step lists the sessions from claude.ai/code that are not
+  here yet, or that went on since, and pulls the ones you pick after one yes.
 
 ### Changed
 

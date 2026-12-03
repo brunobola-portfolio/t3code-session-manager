@@ -1,4 +1,4 @@
-8/11 - Full import
+8/12 - Full import
 Now the rest. Before you say yes:
 - Keep the computer awake until it ends.
 - Close the sessions you want imported:
@@ -38,7 +38,7 @@ v Done; 1 project waits until its
   conversation is idle (t3sm imports it
   then; t3sm help held)
 
-10/11 - Keep in sync
+10/12 - Keep in sync
 New sessions keep appearing as you work.
 The background watcher imports them for
 you, carefully: it waits for sessions in

@@ -1,4 +1,4 @@
-● ● ● ● ● ● ● ● ◉ ○ ○  Passo 9 de 11 · Arrumar
+● ● ● ● ● ● ● ● ◉ ○ ○ ○  Passo 9 de 12 · Arrumar
 As conversas importadas chegam ao T3 Code em monte. Este passo arruma só o que o
 t3sm importou; as conversas que começaste no T3 Code nunca são tocadas. Cada
 parte é opcional.
@@ -78,7 +78,7 @@ Aplicar estas alterações ao T3 Code agora? Desfazer: t3sm organize
 ran organize
 ✓ Pronto. Abre o T3 Code: os projetos mostram agora o histórico.
 
-● ● ● ● ● ● ● ● ● ◉ ○  Passo 10 de 11 · Manter sincronizado
+● ● ● ● ● ● ● ● ● ◉ ○ ○  Passo 10 de 12 · Manter sincronizado
 Vão aparecendo sessões novas enquanto trabalhas. O vigilante em segundo plano
 importa-as por ti, com cuidado: espera pelas sessões em uso e nunca move
 ficheiros nem cria instâncias.

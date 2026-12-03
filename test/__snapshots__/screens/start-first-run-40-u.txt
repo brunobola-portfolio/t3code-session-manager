@@ -2,14 +2,14 @@
 t3sm 0.3.0 · 2 Claude accounts
 ────────────────────────────────────────
 
-1/11 · Welcome
+1/12 · Welcome
 t3sm brings your old sessions into T3
 Code as threads you can continue.
 Each one stays on the Claude account it
 belongs to.
 
 ╭─ How this works ───────────────╮
-│ · 11 short steps. Stop at any  │
+│ · 12 short steps. Stop at any  │
 │   question.                    │
 │ · Nothing is written until you │
 │   answer y.                    │
@@ -21,7 +21,7 @@ q quit · Enter takes the capital letter
 In Portuguese: t3sm start --lang pt
 Ready to start? [Y/n/?/q] y
 
-2/11 · Check
+2/12 · Check
 A quick check of this computer and T3
 Code. It only reads.
 Checking…
@@ -30,7 +30,7 @@ Checking…
 Continue to the
 accounts? [Y/n/?/b/q] y
 
-3/11 · Accounts
+3/12 · Accounts
 2 Claude accounts on this computer. In
 T3 Code each one is an "instance": a
 Claude account inside T3 Code, with its

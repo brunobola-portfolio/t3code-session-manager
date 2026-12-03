@@ -2,12 +2,13 @@
 t3sm 0.3.0 · 2 contas Claude
 ────────────────────────────────────────
 
-1/11 · Boas-vindas
+1/12 · Boas-vindas
 Bem-vindo de volta. É aqui que estás:
   ✓ Contas  ✓ Plano  ✓ Decisões
   ✓ Limpeza  ✓ Piloto
   ◉ Importação completa  ○ Arrumar
-  ○ Manter sincronizado  ○ Concluído
+  ○ Manter sincronizado
+  ○ Sessões na cloud  ○ Concluído
 Da última vez: a importação completa
 terminou com 3 falhas.
 A seguir: uma verificação rápida, depois

@@ -25,6 +25,7 @@ import { applyPlan, type ApplyResult, type SignalSource } from "../../apply/appl
 import { connectT3, type T3Api, type T3Thread } from "../../t3/api.ts";
 import { appendOrStop, carryThreadState, swapThreads } from "../../ops/revision.ts";
 import type { ApartWhy } from "../../cloud/join.ts";
+import { archivedIn, cloudSessionsOf } from "../../cloud/list.ts";
 import type { CodeState } from "../../cloud/code.ts";
 import { IMPORT_THREAD } from "../../ops/merge.ts";
 import type { SourceAdapter } from "../../sources/types.ts";
@@ -142,8 +143,7 @@ async function listAll(c: Ctx, pool: ReturnType<typeof connPool>, all: boolean):
   for (const a of c.accounts) {
     c.io.stderr(`${c.ui.s("muted", c.ui.t("cloud.asking", { account: accountName(a) }))}\n`);
     try {
-      const rows = await listCloudSessions(await pool.get(a));
-      listed.push({ account: a, sessions: rows.filter((s) => isCloudOnly(s) && (all || !isArchived(s))).sort((x, y) => (y.lastEventAt ?? "").localeCompare(x.lastEventAt ?? "")) });
+      listed.push({ account: a, sessions: await cloudSessionsOf(await pool.get(a), all) });
     } catch (e) {
       if (e instanceof CloudSchemaError) throw e;
       failed.push({ account: a, error: e });
@@ -312,10 +312,7 @@ async function pullCommand(c: Ctx, p: Parsed, bin: string): Promise<number> {
     const ownCheckouts = logged.flatMap((e) => (e.t === "cloud-checkout" ? [e.cloned, e.worktree].filter((x): x is string => x !== null) : []));
     // A thread the user archived in T3 Code: --all leaves its session out; named, it is pulled and stays archived.
     const shell = await api.listThreads().catch(() => null);
-    const archivedOf = (localId: string): boolean => {
-      const mine = (shell ?? []).filter((t) => IMPORT_THREAD.exec(t.id)?.[2] === localId || t.nativeSessionId === localId);
-      return mine.length > 0 && mine.every((t) => t.archived);
-    };
+    const archivedOf = (localId: string): boolean => archivedIn(shell, localId);
     let items = await previewPull(picked.targets, { base, roots, writes, platform, archivedOf });
     const isWork = (i: PreviewItem): boolean => i.todo === "pull" || i.todo === "update" || i.todo === "join";
     let leftArchived = 0;

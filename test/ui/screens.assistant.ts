@@ -12,6 +12,7 @@ import type { ApplyResult } from "../../src/apply/apply.ts";
 import { makeCliUi } from "../../src/cli/ui.ts";
 import { renderApplyResult } from "../../src/cli/applyScreen.ts";
 import { stripAnsi } from "../../src/ui/text.ts";
+import { TOTAL_STEPS, type CloudOverview } from "../../src/assistant/core.ts";
 import { HOME, PENDING, harness, previewFixture, type HarnessOptions } from "../assistant/helpers.ts";
 import { FAILURES, NOW } from "./screens.commands.ts";
 import type { Screen } from "./screens.ts";
@@ -59,12 +60,22 @@ interface Scenario {
   options(caps: Caps, lang: Lang): HarnessOptions;
 }
 
-/** The transcript lines from the first header of step `n` on ("Step 8 of 11 · ..." or, narrow, "8/11 · ..."). */
+/** The transcript lines from the first header of step `n` on ("Step 8 of 12 · ..." or, narrow, "8/12 · ..."). */
 function fromStep(lines: string[], n: number | undefined): string[] {
   if (n === undefined) return lines;
-  const at = lines.findIndex((l) => new RegExp(`(?:^|\\s)(?:Step|Passo) ${n} (?:of|de) 11\\b|^${n}/11\\b`).test(stripAnsi(l).trim()));
+  const at = lines.findIndex((l) => new RegExp(`(?:^|\\s)(?:Step|Passo) ${n} (?:of|de) ${TOTAL_STEPS}\\b|^${n}/${TOTAL_STEPS}\\b`).test(stripAnsi(l).trim()));
   return at < 0 ? lines : lines.slice(at);
 }
+
+const CLOUD: CloudOverview = {
+  status: "ok", base: null, suggestion: `${HOME}/code`, failedAccounts: [],
+  rows: [
+    { id: "session_01Aaa", title: "Sketch the release notes", repo: "demo/app", account: "Claude Personal", todo: "pull", archived: false },
+    { id: "session_01Bbb", title: "Fix the login form", repo: "demo/app", account: "Claude Personal", todo: "join", archived: false },
+    { id: "session_01Ccc", title: "Old spike", repo: null, account: "Claude Org", todo: "update", archived: true },
+    { id: "session_01Ddd", title: "Already here", repo: null, account: "Claude Org", todo: "nothing", archived: false },
+  ],
+};
 
 const SCENARIOS: Scenario[] = [
   // 1-3: a first run, from the welcome to the accounts (q at "Are these names right?").
@@ -139,9 +150,14 @@ const SCENARIOS: Scenario[] = [
       answers: [yes(l), yes(l), "n", yes(l), "c", "n", "n", "n", yes(l), "", yes(l), yes(l), yes(l), "", yes(l), yes(l), yes(l), "q"], under: UNDER, preview: previewFixture(),
     }),
   },
-  // 11: the end of the happy path: the summary panel (what changed, how to undo, what happens next).
+  // 11: cloud sessions: the counts, the review list (an archived one left out), the folder, the pull; then Done.
   {
-    name: "start-done", from: 11,
+    name: "start-cloud", from: 11,
+    options: (_c, l) => ({ answers: [yes(l), yes(l), "", "", yes(l)], config: SET_UP, runs: [runOf("a", "apply P1")], schedule: true, cloud: CLOUD }),
+  },
+  // 12: the end of the happy path: the summary panel (what changed, how to undo, what happens next).
+  {
+    name: "start-done", from: 12,
     options: (_c, l) => ({ answers: [yes(l), yes(l), yes(l), yes(l), "c", yes(l), yes(l), "", yes(l), yes(l), yes(l), yes(l)], under: UNDER }),
   },
 ];

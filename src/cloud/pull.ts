@@ -31,7 +31,8 @@ import { cloudLeaf, joinCloud, uuidsOf, type ApartWhy } from "./join.ts";
 import { bringCodeForward, type CodeState } from "./code.ts";
 import { sameCwd } from "../core/paths.ts";
 import { readFile } from "node:fs/promises";
-import { grewInCloud, localState, type CloudLocalState, type CloudWrite } from "./state.ts";
+import { localState, type CloudLocalState, type CloudWrite } from "./state.ts";
+import { todoOf } from "./list.ts";
 
 export interface PullTarget { account: AccountConfig; session: CloudSession }
 
@@ -64,10 +65,7 @@ export async function previewPull(targets: PullTarget[], o: {
       if (!(e instanceof CheckoutRefused)) throw e;
       checkout = { ok: false, reason: e.reason, message: e.message };
     }
-    const todo: PreviewItem["todo"] = !checkout.ok ? "refused"
-      : state === "remote" ? "pull"
-      : state === "newer" ? (write?.cloudOf.joined === true ? "join" : "update")
-      : state === "continued" ? (grewInCloud(t.session, write) ? "join" : "nothing") : "nothing";
+    const todo: PreviewItem["todo"] = !checkout.ok ? "refused" : todoOf(state, write, t.session);
     const archived = write !== null && (o.archivedOf?.(path.basename(write.path, ".jsonl")) ?? false);
     out.push({ target: t, state, write, checkout, todo, archived });
   }

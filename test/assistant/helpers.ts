@@ -10,7 +10,7 @@ import type { OrganizePatch } from "../../src/core/config.ts";
 import type { OrganizePlan, OrganizeAction } from "../../src/organize/types.ts";
 import type { T3Project, T3Thread } from "../../src/t3/decode.ts";
 import type { Term } from "../../src/ui/terminal.ts";
-import type { AccountRow, AssistantDeps, OrganizePreview, PlanView, PluginRow } from "../../src/assistant/core.ts";
+import type { AccountRow, AssistantDeps, CloudOverview, OrganizePreview, PlanView, PluginRow } from "../../src/assistant/core.ts";
 import type { InstallResult } from "../../src/ops/plugin.ts";
 import { runAssistant } from "../../src/assistant/runner.ts";
 import type { Lang } from "../../src/assistant/i18n.ts";
@@ -166,6 +166,8 @@ export interface HarnessOptions {
   names?: Record<string, string>;
   /** What the organize dry run finds when asked with a history rule (the assistant re-plans with the numbers typed). */
   previewFor?: (rule: HistoryRule | null, autoSettle?: number | null) => OrganizePreview | null;
+  /** The cloud listing (absent: the deps have no cloudOverview, so the cloud step is left out). */
+  cloud?: CloudOverview;
 }
 
 export interface Harness {
@@ -220,6 +222,7 @@ export function harness(o: HarnessOptions): Harness {
     if (argv[0] === "dedupe") return "dedupe P1";
     if (argv[0] === "rollback") return `rollback ${argv[argv.indexOf("--run") + 1]}`;
     if (argv[0] === "organize") return "organize";
+    if (argv[0] === "cloud") return `cloud ${argv.slice(1).filter((a) => !a.startsWith("--") && a !== argv[argv.indexOf("--base") + 1]).join(" ")}`;
     return null;
   };
   const term: Term = {
@@ -276,6 +279,10 @@ export function harness(o: HarnessOptions): Harness {
       return rule !== undefined && o.previewFor ? o.previewFor(rule, autoSettle) : o.preview ?? null;
     },
     about: async () => ({ version: "0.3.0", accounts: accounts.length }),
+    ...(o.cloud ? {
+      cloudOverview: async (u: boolean) => { call(`cloudOverview${u ? ":untested" : ""}`, false); return o.cloud!; },
+      saveCloudBase: async (dir: string) => { call(`saveCloudBase ${dir}`, true); return !(o.lock && o.lock(lockN++)); },
+    } : {}),
     saveOrganize: async (patch) => {
       call(`saveOrganize ${JSON.stringify(patch)}`, true);
       if (o.saveLocked || (o.lock && o.lock(lockN++))) return false;

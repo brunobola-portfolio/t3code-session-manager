@@ -1,4 +1,4 @@
-● ● ● ● ● ● ◉ ○ ○ ○ ○  Passo 7 de 11 · Piloto
+● ● ● ● ● ● ◉ ○ ○ ○ ○ ○  Passo 7 de 12 · Piloto
 Primeiro, experimenta um projeto. Um pequeno que conheças bem, para o
 confirmares no T3 Code.
 
@@ -30,7 +30,7 @@ Agora confirma no T3 Code:
 Enviar uma mensagem continua essa sessão a sério, nessa conta.
 Parece-te bem? [S/n/?/q] s
 
-● ● ● ● ● ● ● ◉ ○ ○ ○  Passo 8 de 11 · Importação completa
+● ● ● ● ● ● ● ◉ ○ ○ ○ ○  Passo 8 de 12 · Importação completa
 Agora o resto. Antes de responderes s:
 - Não deixes o computador adormecer até terminar.
 - Fecha as sessões que queres importar: um projeto em uso espera por outra

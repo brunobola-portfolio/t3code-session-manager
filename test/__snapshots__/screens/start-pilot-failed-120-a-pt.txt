@@ -1,4 +1,4 @@
-* * * * * * @ o o o o  Passo 7 de 11 - Piloto
+* * * * * * @ o o o o o  Passo 7 de 12 - Piloto
 Primeiro, experimenta um projeto. Um pequeno que conheças bem, para o
 confirmares no T3 Code.
 

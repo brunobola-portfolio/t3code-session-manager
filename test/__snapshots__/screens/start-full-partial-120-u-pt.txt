@@ -1,4 +1,4 @@
-● ● ● ● ● ● ● ◉ ○ ○ ○  Passo 8 de 11 · Importação completa
+● ● ● ● ● ● ● ◉ ○ ○ ○ ○  Passo 8 de 12 · Importação completa
 Agora o resto. Antes de responderes s:
 - Não deixes o computador adormecer até terminar.
 - Fecha as sessões que queres importar: um projeto em uso espera por outra
@@ -37,7 +37,7 @@ demo             conversa sem título                               destino inut
 Algumas conversas não foram importadas: a lista acima diz porquê. O t3sm apply
 volta a tentar.
 
-● ● ● ● ● ● ● ● ● ◉ ○  Passo 10 de 11 · Manter sincronizado
+● ● ● ● ● ● ● ● ● ◉ ○ ○  Passo 10 de 12 · Manter sincronizado
 Vão aparecendo sessões novas enquanto trabalhas. O vigilante em segundo plano
 importa-as por ti, com cuidado: espera pelas sessões em uso e nunca move
 ficheiros nem cria instâncias.

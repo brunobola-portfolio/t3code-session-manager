@@ -1,4 +1,4 @@
-9/11 - Arrumar
+9/12 - Arrumar
 As conversas importadas chegam ao T3
 Code em monte. Este passo arruma só o
 que o t3sm importou; as conversas que
@@ -121,7 +121,7 @@ ran organize
 v Pronto. Abre o T3 Code: os projetos
   mostram agora o histórico.
 
-10/11 - Manter sincronizado
+10/12 - Manter sincronizado
 Vão aparecendo sessões novas enquanto
 trabalhas. O vigilante em segundo plano
 importa-as por ti, com cuidado: espera

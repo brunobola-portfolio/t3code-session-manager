@@ -1,4 +1,4 @@
-4/11 · Plan
+4/12 · Plan
 Now the plan: which sessions go into T3
 Code, and on which account. It only
 reads, and saves its report in t3sm's

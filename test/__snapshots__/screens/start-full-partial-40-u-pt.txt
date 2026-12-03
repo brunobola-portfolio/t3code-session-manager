@@ -1,4 +1,4 @@
-8/11 · Importação completa
+8/12 · Importação completa
 Agora o resto. Antes de responderes s:
 - Não deixes o computador adormecer até
   terminar.
@@ -58,7 +58,7 @@ Algumas conversas não foram importadas:
 a lista acima diz porquê. O t3sm apply
 volta a tentar.
 
-10/11 · Manter sincronizado
+10/12 · Manter sincronizado
 Vão aparecendo sessões novas enquanto
 trabalhas. O vigilante em segundo plano
 importa-as por ti, com cuidado: espera

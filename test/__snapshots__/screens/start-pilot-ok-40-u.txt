@@ -1,4 +1,4 @@
-7/11 · Pilot
+7/12 · Pilot
 First, try one project. A small one you
 know well, so you can check it in T3
 Code.
@@ -36,7 +36,7 @@ Sending a message continues that session
 for real, on that account.
 Does it look right? [Y/n/?/q] y
 
-8/11 · Full import
+8/12 · Full import
 Now the rest. Before you say yes:
 - Keep the computer awake until it ends.
 - Close the sessions you want imported:

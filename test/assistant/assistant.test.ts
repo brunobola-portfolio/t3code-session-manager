@@ -64,8 +64,8 @@ test("happy path in English: every step in order, each write right after a yes",
   ]);
   const text = h.flat();
   // Decisions (5) and Organize (9) say nothing when there is nothing to decide or to tidy.
-  for (const n of [1, 2, 3, 4, 6, 7, 8, 10, 11]) assert.ok(text.includes(`Step ${n} of 11`), `step ${n} shown`);
-  assert.doesNotMatch(text, /Step (5|9) of 11/);
+  for (const n of [1, 2, 3, 4, 6, 7, 8, 10, 12]) assert.ok(text.includes(`Step ${n} of 12`), `step ${n} shown`);
+  assert.doesNotMatch(text, /Step (5|9) of 12/);
   assert.match(text, /an "instance": a Claude account inside T3 Code/);
   assert.match(text, /b\*\*\*@example\.com/);
   assert.match(text, /To import\s+23/);
@@ -82,8 +82,8 @@ test("happy path in Portuguese: same calls, Portuguese text, s counts as yes", a
   assert.deepEqual(h.writes(), EXPECTED_WRITES);
   assert.deepEqual(writesFollowYes(h.events), []);
   const text = h.flat();
-  assert.match(text, /Passo 1 de 11 · Boas-vindas/);
-  assert.match(text, /Passo 11 de 11 · Concluído/);
+  assert.match(text, /Passo 1 de 12 · Boas-vindas/);
+  assert.match(text, /Passo 12 de 12 · Concluído/);
   assert.match(text, /Em inglês: t3sm start --lang en/);
   assert.match(h.prompts.join("\n"), /Pronto para começar\? \[S\/n\/\?\/q\]/);
 });
@@ -94,7 +94,7 @@ test("pressing Enter at every question never writes (write questions default to 
   assert.deepEqual(h.writes(), [], h.calls().join("\n"));
   assert.ok(h.calls().includes(`run apply --dry-run --only ${DEMO}`), "the dry run (read-only) still shows what would happen");
   assert.match(h.flat(), /During the import t3sm hides these copies/);
-  assert.match(h.flat(), /Step 11 of 11/);
+  assert.match(h.flat(), /Step 12 of 12/);
   for (const p of h.prompts.filter((q) => /T3 Code|config\.json|quarantine|scheduler/.test(q) && /\[/.test(q))) {
     assert.match(p, /\[y\/N/, `write question defaults to no: ${p}`);
   }
@@ -137,9 +137,9 @@ test("? prints the longer explanation and asks the same question again; an unkno
 test("b goes back a step; after a write it says going back undoes nothing, and nothing is redone without a new yes", async () => {
   const h = harness({ answers: ["y", "b", "y", "y", "n", "y", "c", "y", "n", "b", "n", "n", "q"] });
   assert.equal(await h.run(), 0, h.text());
-  assert.equal(h.text().split("Step 1 of 11").length - 1, 2, "b at the check returns to the welcome");
+  assert.equal(h.text().split("Step 1 of 12").length - 1, 2, "b at the check returns to the welcome");
   assert.match(h.flat(), /Going back does not undo what was already done/);
-  assert.equal(h.text().split("Step 6 of 11").length - 1, 2, "b at the pilot returns to the clean-up");
+  assert.equal(h.text().split("Step 6 of 12").length - 1, 2, "b at the pilot returns to the clean-up");
   assert.deepEqual(h.writes(), ["run quarantine --yes"]);
   assert.deepEqual(writesFollowYes(h.events), []);
   const first = harness({ answers: ["b", "q"] });
@@ -204,7 +204,7 @@ test("pilot looks wrong: offers to undo that run (archiving its threads) and sto
   assert.deepEqual(writesFollowYes(h.events), []);
   assert.match(h.flat(), /Undo the pilot \(run R1\)\?/);
   assert.match(h.flat(), /t3sm projects set "<folder>" <account>/);
-  assert.doesNotMatch(h.flat(), /Step 8 of 11/);
+  assert.doesNotMatch(h.flat(), /Step 8 of 12/);
 });
 
 test("another t3sm run holds the lock: explains and exits 0 without a single check", async () => {
@@ -260,14 +260,14 @@ test("resume after a pilot: asks to check it in T3 Code first (q there last time
   assert.match(h.flat(), /Last time: you imported a pilot project\. Next: a quick check, then step 7 · Pilot\./);
   assert.match(h.flat(), /Your pilot \(run R0\) is in T3 Code/);
   assert.doesNotMatch(h.flat(), /Project to try/);
-  assert.match(h.flat(), /Step 8 of 11/, "it looked right: on to the full import");
+  assert.match(h.flat(), /Step 8 of 12/, "it looked right: on to the full import");
   const wrong = harness({ answers: ["y", "n", "y"], runs, config: SET_UP });
   assert.equal(await wrong.run(), 0);
   assert.deepEqual(wrong.writes(), ["run rollback --run R0 --yes --archive-threads"]);
   assert.deepEqual(writesFollowYes(wrong.events), []);
   const over = harness({ answers: ["n", "y", "q"], runs, config: SET_UP });
   assert.equal(await over.run(), 0);
-  assert.match(over.flat(), /Step 3 of 11/);
+  assert.match(over.flat(), /Step 3 of 12/);
   assert.deepEqual(over.writes(), []);
 });
 
@@ -306,7 +306,7 @@ test("lock race: a command that found the lock taken (exit 0) is not reported as
   const h = harness({ answers: ["y", "y", "n", "y", "c", "n", "n", "n", "y"], output: (a) => (a[0] === "apply" && a.includes("--yes") ? "Another t3sm run is in progress.\n" : "ok\n") });
   assert.equal(await h.run(), 0);
   assert.match(h.flat(), /Another t3sm run started meanwhile/);
-  assert.doesNotMatch(h.flat(), /All done|Imported everything|Step 10 of 11/);
+  assert.doesNotMatch(h.flat(), /All done|Imported everything|Step 10 of 12/);
   const q = harness({ answers: ["y", "y", "n", "y", "c", "y"], output: (a) => (a[0] === "quarantine" ? "Another t3sm run is in progress.\n" : "ok\n") });
   assert.equal(await q.run(), 0);
   assert.match(q.flat(), /Another t3sm run started meanwhile/);
@@ -331,7 +331,7 @@ test("Ctrl+C during the import (exit 130) says it stopped at your request, not t
 test("input: y at the pilot's project question is not a folder; n on the last plan page means no change", async () => {
   const h = harness({ answers: ["y", "y", "n", "y", "n", "n", "n", "y", "n", "q"] });
   assert.equal(await h.run(), 0);
-  assert.match(h.flat(), /Step 6 of 11/, "n on the last page continues");
+  assert.match(h.flat(), /Step 6 of 12/, "n on the last page continues");
   assert.match(h.flat(), /Type a number from the list, a folder path, or n to skip the pilot\./);
   assert.match(h.flat(), /OK, no pilot\./);
   assert.deepEqual(h.writes(), []);
@@ -409,7 +409,7 @@ test("output fits 80 columns, never prints a full email, and has no colour codes
   }
   const c = harness({ answers: ["q"], color: true });
   await c.run();
-  assert.match(c.flat(), /\x1b\[1mStep 1 of 11/);
+  assert.match(c.flat(), /\x1b\[1mStep 1 of 12/);
 });
 
 test("the catalogues: same keys, same placeholders, nothing empty, every message wraps to 80 columns", () => {
@@ -578,14 +578,14 @@ test("resume at the full import with new pending decisions shows the decisions s
   });
   await h.run();
   const t = h.flat();
-  assert.match(t, /Step 8 of 11/);
+  assert.match(t, /Step 8 of 12/);
   assert.match(t, /3 new questions before the import They came up since last time\./);
-  assert.ok(t.indexOf("Step 5 of 11 · Decisions") > t.indexOf("Step 8 of 11"), "the detour starts from the full import");
+  assert.ok(t.indexOf("Step 5 of 12 · Decisions") > t.indexOf("Step 8 of 12"), "the detour starts from the full import");
   assert.match(t, /38 conversations were started in your home folder/);
   assert.deepEqual(h.saved[0], { decided: ["home", "t3-refused", "automated"], folders: { home: "rehome", "t3-refused": "rehome" }, sessions: { automated: "skip" } });
   const save = at(h, /^saveOrganize/), apply = at(h, /^run apply --yes$/);
   assert.ok(save >= 0 && apply > save, "the answers are saved before the import runs");
-  assert.ok(t.lastIndexOf("Step 8 of 11") > t.indexOf("Step 5 of 11 · Decisions"), "and the full import comes back after");
+  assert.ok(t.lastIndexOf("Step 8 of 12") > t.indexOf("Step 5 of 12 · Decisions"), "and the full import comes back after");
   assert.deepEqual(writesFollowYes(h.events), []);
 });
 
@@ -593,8 +593,8 @@ test("first run shows decisions before the pilot", async () => {
   const h = harness({ answers: ["y", "y", "n", "y", "c", "y", "y", "n", "y", "n", "n", "n", "n"], pending: GATE_PENDING });
   await h.run();
   const t = h.flat();
-  assert.ok(t.indexOf("Step 5 of 11 · Decisions") > 0 && t.indexOf("Step 5 of 11 · Decisions") < t.indexOf("Step 7 of 11"));
-  assert.equal(t.match(/Step 5 of 11/g)?.length, 1, "asked once: no loop through the gate");
+  assert.ok(t.indexOf("Step 5 of 12 · Decisions") > 0 && t.indexOf("Step 5 of 12 · Decisions") < t.indexOf("Step 7 of 12"));
+  assert.equal(t.match(/Step 5 of 12/g)?.length, 1, "asked once: no loop through the gate");
   assert.doesNotMatch(t, /new since last time/, "the normal order needs no detour message");
   assert.ok(at(h, /^saveOrganize/) >= 0);
 });
@@ -602,8 +602,8 @@ test("first run shows decisions before the pilot", async () => {
 test("no pending decisions: no detour", async () => {
   const h = harness({ answers: ["y", "y", "n"], config: { exists: true, language: null, hasPlan: true }, runs: [runOf("a", "apply P0", { status: "partial" })] });
   await h.run();
-  assert.doesNotMatch(h.flat(), /Step 5 of 11|new since last time/);
-  assert.match(h.flat(), /Step 8 of 11/);
+  assert.doesNotMatch(h.flat(), /Step 5 of 12|new since last time/);
+  assert.match(h.flat(), /Step 8 of 12/);
 });
 
 test("the decisions are asked once per session (no gate loop) and saved once answered", async () => {
@@ -612,7 +612,7 @@ test("the decisions are asked once per session (no gate loop) and saved once ans
     config: { exists: true, language: null, hasPlan: true }, runs: [runOf("a", "apply P0", { status: "partial" })], pending: GATE_PENDING,
   });
   await h.run();
-  assert.equal(h.flat().match(/Step 5 of 11 · Decisions/g)?.length, 1);
+  assert.equal(h.flat().match(/Step 5 of 12 · Decisions/g)?.length, 1);
   assert.equal(h.saved.length, 1);
   assert.doesNotMatch(h.flat(), /nothing saved/i);
 });
@@ -643,7 +643,7 @@ test("resume at the clean-up with new pending decisions: decisions first, then t
   await h.run();
   const t = h.flat();
   assert.match(t, /3 new questions before the import/);
-  assert.ok(t.indexOf("Step 5 of 11 · Decisions") > 0 && t.indexOf("Step 6 of 11") > t.indexOf("Step 5 of 11 · Decisions"), "the clean-up comes only after the decisions");
+  assert.ok(t.indexOf("Step 5 of 12 · Decisions") > 0 && t.indexOf("Step 6 of 12") > t.indexOf("Step 5 of 12 · Decisions"), "the clean-up comes only after the decisions");
   assert.deepEqual(writesFollowYes(h.events), []);
 });
 
@@ -657,8 +657,8 @@ test("Back from the decisions drops the gate's return point: a later normal visi
   await h.run();
   assert.deepEqual(h.saved, []);
   const t = h.flat();
-  assert.equal(t.match(/Step 5 of 11 · Decisions/g)?.length, 1, "not sent back to the decisions again");
-  assert.match(t.slice(t.indexOf("Step 5 of 11 · Decisions")), /Step 2 of 11 · Check/);
+  assert.equal(t.match(/Step 5 of 12 · Decisions/g)?.length, 1, "not sent back to the decisions again");
+  assert.match(t.slice(t.indexOf("Step 5 of 12 · Decisions")), /Step 2 of 12 · Check/);
 });
 
 test("Back out of the decisions step clears the gate's return point (a later visit goes on to step 6, not to the gated step)", async () => {
@@ -680,11 +680,11 @@ test("Back at the first decision after a gate goes to the step shown before, nev
   });
   await h.run();
   const t = h.flat();
-  const first = t.indexOf("Step 5 of 11 · Decisions");
+  const first = t.indexOf("Step 5 of 12 · Decisions");
   assert.ok(first > 0, t);
   const after = t.slice(first);
-  assert.equal(after.match(/Step 5 of 11 · Decisions/g)?.length, 1, "b did not bounce back into the decisions");
-  assert.match(after, /Step 2 of 11 · Check/, "back to the step shown before the gated one");
+  assert.equal(after.match(/Step 5 of 12 · Decisions/g)?.length, 1, "b did not bounce back into the decisions");
+  assert.match(after, /Step 2 of 12 · Check/, "back to the step shown before the gated one");
   assert.deepEqual(h.saved, []);
 });
 

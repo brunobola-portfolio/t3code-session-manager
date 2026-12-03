@@ -24,7 +24,10 @@ import { accountsOf } from "../cli/commands/quarantine.ts";
 import { latestPlan } from "../cli/commands/apply.ts";
 import type { SourceAdapter } from "../sources/types.ts";
 import type { Io } from "../cli/main.ts";
-import type { AccountRow, AssistantDeps, OrganizePreview, PluginRow, RunOutcome } from "./core.ts";
+import type { AccountRow, AssistantDeps, CloudOverview, OrganizePreview, PluginRow, RunOutcome } from "./core.ts";
+import { cloudChildEnv, openCloud, type CloudConn } from "../cloud/client.ts";
+import { cloudOverview } from "../cloud/list.ts";
+import { suggestBase } from "../cli/commands/cloud.ts";
 import { installPlugin, packageVersion, readPluginState, type PluginExec } from "../ops/plugin.ts";
 import { defaultRunner } from "../t3/auth.ts";
 import { isLang, resolveLang, wrap, type Lang } from "./i18n.ts";
@@ -228,6 +231,52 @@ export function realAssistantDeps(io: Io, o: RealDepsOptions): AssistantDeps {
         return true;
       } finally {
         await lock.release();
+      }
+    },
+
+    // config.json only, under the lock (see saveLanguage); never creates config.json for it.
+    async saveCloudBase(baseDir: string) {
+      const lock = await acquireLock(dir);
+      if (!lock) return false;
+      try {
+        const c = await readConfig();
+        if (c !== null) await saveConfig(dir, { ...c, cloud: { ...(c.cloud ?? {}), baseDir: tildePath(baseDir, home) } }, home);
+        return true;
+      } finally {
+        await lock.release();
+      }
+    },
+
+    // Read-only: the same listing as `t3sm cloud` (the user's own `claude`, one child per account), plus T3 Code's threads
+    // for the archived state and its project roots for the suggested base folder.
+    async cloudOverview(allowUntested): Promise<CloudOverview> {
+      const bin = (o.claudeBin ?? (() => defaultDoctorDeps({ home, env: io.env, repair: false }).findBin("claude")))();
+      if (bin === null) return { status: "no-claude" };
+      let api: T3Api;
+      try { api = await connect(home, { allowUntested, manageProviders: false, onNotice: () => {} }); } catch { return { status: "t3-down" }; }
+      const open = new Map<string, Promise<CloudConn>>();
+      try {
+        const threads = await api.listThreads().catch(() => null);
+        const roots = (await api.listProjects().catch(() => [])).map((p) => p.workspaceRoot);
+        const cfg = (await readConfig()) ?? defaultConfig(await resolveAccounts(home, [], io.env));
+        const accounts = cfg.accounts.map((a) => ({ ...a, home: expandHome(a.home, home) }));
+        const journal = await new Journal(join(dir, "journal.jsonl")).readAll().catch(() => []);
+        const conn = (a: { id: string; home: string }): Promise<CloudConn> => {
+          let p = open.get(a.id);
+          if (!p) { p = openCloud({ bin, env: cloudChildEnv(io.env, a.home, home, process.platform) }); open.set(a.id, p); }
+          return p;
+        };
+        const r = await cloudOverview({ accounts, conn, journal, threads });
+        return {
+          status: "ok",
+          rows: r.rows.map((x) => ({ id: x.session.id, title: x.session.title, repo: x.session.repo ? `${x.session.repo.owner}/${x.session.repo.name}` : null, account: x.account.displayName ?? x.account.id, todo: x.todo, archived: x.archived })),
+          failedAccounts: r.failed.map((f) => f.account.displayName ?? f.account.id),
+          base: cfg.cloud?.baseDir ? expandHome(cfg.cloud.baseDir, home) : null,
+          suggestion: suggestBase(roots, home, process.platform),
+        };
+      } finally {
+        for (const p of open.values()) await p.then((x) => x.close(), () => {});
+        await api.close().catch(() => undefined);
       }
     },
 

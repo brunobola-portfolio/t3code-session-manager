@@ -1,4 +1,4 @@
-9/11 · Organize
+9/12 · Organize
 Imported conversations reach T3 Code as
 a pile. This step tidies only what t3sm
 imported; conversations you started in
@@ -113,7 +113,7 @@ ran organize
 ✓ Done. Open T3 Code: your projects now
   show their history.
 
-10/11 · Keep in sync
+10/12 · Keep in sync
 New sessions keep appearing as you work.
 The background watcher imports them for
 you, carefully: it waits for sessions in

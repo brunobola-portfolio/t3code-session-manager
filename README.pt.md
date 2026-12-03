@@ -54,7 +54,7 @@ o t3sm já fala português sem o `--lang pt`; aceita guardar a língua e, daí e
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/screen-start-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="docs/assets/screen-start-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screen-start-dark.svg">
-  <img alt="O t3sm start, passo 5 de 11 (Decisões), com dados sintéticos e em inglês: uma barra com os 11 passos e depois a primeira de 3 perguntas num painel: 5 conversas começaram na pasta pessoal, que o T3 Code não aceita; o t3sm pode copiar cada uma para o projeto em que mais trabalhou. Mostra o valor por omissão e onde mudá-lo depois; a resposta é y." src="docs/assets/screen-start-light.svg" width="75%">
+  <img alt="O t3sm start, passo 5 de 12 (Decisões), com dados sintéticos e em inglês: uma barra com os 12 passos e depois a primeira de 3 perguntas num painel: 5 conversas começaram na pasta pessoal, que o T3 Code não aceita; o t3sm pode copiar cada uma para o projeto em que mais trabalhou. Mostra o valor por omissão e onde mudá-lo depois; a resposta é y." src="docs/assets/screen-start-light.svg" width="75%">
 </picture>
 
 **3. As atualizações chegam sozinhas.** Com a sincronização em segundo plano instalada, o t3sm instala uma vez por dia

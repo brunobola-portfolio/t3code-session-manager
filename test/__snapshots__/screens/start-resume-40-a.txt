@@ -2,11 +2,12 @@
 t3sm 0.3.0 - 2 Claude accounts
 ----------------------------------------
 
-1/11 - Welcome
+1/12 - Welcome
 Welcome back. Here is where you are:
   v Accounts  v Plan  v Decisions
   v Clean-up  v Pilot  @ Full import
-  o Organize  o Keep in sync  o Done
+  o Organize  o Keep in sync
+  o Cloud sessions  o Done
 Last time: the full import finished with
 3 failures.
 Next: a quick check, then step 8 - Full

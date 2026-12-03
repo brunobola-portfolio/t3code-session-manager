@@ -1,4 +1,4 @@
-8/11 - Full import
+8/12 - Full import
 Now the rest. Before you say yes:
 - Keep the computer awake until it ends.
 - Close the sessions you want imported:
@@ -60,7 +60,7 @@ Some conversations were not imported:
 the list above says why. t3sm apply
 tries them again.
 
-10/11 - Keep in sync
+10/12 - Keep in sync
 New sessions keep appearing as you work.
 The background watcher imports them for
 you, carefully: it waits for sessions in

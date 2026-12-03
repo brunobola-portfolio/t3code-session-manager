@@ -36,7 +36,18 @@ export interface AccountRow {
 export interface Resume { step: number; what: Key; n?: number; runId?: string }
 
 /** The steps of the assistant (steps.STEPS has exactly this many); `{total}` in a message is this number. */
-export const TOTAL_STEPS = 11;
+export const TOTAL_STEPS = 12;
+
+/** One cloud session as the assistant's cloud step shows it. */
+export interface CloudOverviewRow {
+  id: string; title: string; repo: string | null; account: string;
+  todo: "pull" | "update" | "join" | "nothing";
+  /** Its thread is archived in T3 Code: left out (a named `t3sm cloud pull <id>` still brings it). */
+  archived: boolean;
+}
+export type CloudOverview =
+  | { status: "no-claude" } | { status: "t3-down" }
+  | { status: "ok"; rows: CloudOverviewRow[]; failedAccounts: string[]; base: string | null; suggestion: string };
 
 /** What organize would change in T3 Code, read-only (the dry run behind `t3sm organize`), with what the preview draws. */
 export interface OrganizePreview {
@@ -107,6 +118,13 @@ export interface AssistantDeps {
   saveLanguage(lang: Lang): Promise<boolean>;
   /** config.json "organize" (the decisions and organize choices), under the lock; false when another run holds it (nothing written). */
   saveOrganize(patch: OrganizePatch): Promise<boolean>;
+  /**
+   * Read-only: every configured account's cloud sessions and what a pull would do with each (the user's own `claude`
+   * lists them; T3 Code says which threads are archived). Absent: the cloud step is left out.
+   */
+  cloudOverview?(allowUntested: boolean): Promise<CloudOverview>;
+  /** config.json "cloud.baseDir", under the lock; false when another run holds it (nothing written). */
+  saveCloudBase?(dir: string): Promise<boolean>;
   /**
    * The one terminal: the review lists read their lines from it, and (without a TTY) the assistant's own prompts must too,
    * so piped answers are never split between two readers.
@@ -227,7 +245,7 @@ export function blank(ctx: Ctx): void {
   ctx.d.print("\n");
 }
 
-/** The step header: the rail of the 11 steps (every step before this one marked as behind) and "Step 3 of 11 · Accounts". */
+/** The step header: the rail of the 12 steps (every step before this one marked as behind) and "Step 3 of 11 · Accounts". */
 export function heading(ctx: Ctx, n: number): void {
   const done = Array.from({ length: n - 1 }, (_, i) => i + 1);
   blank(ctx);

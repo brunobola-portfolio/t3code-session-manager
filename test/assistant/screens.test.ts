@@ -27,16 +27,16 @@ test("resume says which steps are done instead of jumping", async () => {
   const h = harness({ answers: ["y", "y", "q"], config: SET_UP, runs: [runOf("R0", "apply P0", "partial", 3)] });
   await h.run();
   const t = h.text();
-  // The checklist: steps 3-7 done, 8 next, 9-11 later; then what happened last time and where it continues.
+  // The checklist: steps 3-7 done, 8 next, 9-12 later; then what happened last time and where it continues.
   assert.match(t, /Welcome back\. Here is where you are:/);
   assert.match(t, /✓ Accounts +✓ Plan +✓ Decisions +✓ Clean-up +✓ Pilot/);
-  assert.match(t, /◉ Full import\s+○ Organize +○ Keep in sync +○ Done/);
+  assert.match(t, /◉ Full import\s+○ Organize +○ Keep in sync\s+○ Cloud sessions\s+○ Done/);
   assert.match(t, /Last time: the full import finished with 3 failures\./);
   assert.match(t, /Next: a quick check, then step 8 · Full import\./);
   assert.match(h.prompts.join("\n"), /Continue at step 8\? \[Y\/n\/\?\/q\]/);
   // The rail of step 8 shows the steps behind it as done (● after the welcome ◉ and the check).
-  const rail = t.split("\n").find((l) => /Step 8 of 11 · Full import/.test(l))!;
-  assert.match(rail, /^● ● ● ● ● ● ● ◉ ○ ○ ○  Step 8 of 11/);
+  const rail = t.split("\n").find((l) => /Step 8 of 12 · Full import/.test(l))!;
+  assert.match(rail, /^● ● ● ● ● ● ● ◉ ○ ○ ○ ○  Step 8 of 12/);
   // ASCII console: the same checklist with ASCII marks.
   const a = harness({ answers: ["q"], config: SET_UP, runs: [runOf("R0", "apply P0", "partial", 3)], caps: CAPS(80, false) });
   await a.run();
@@ -80,7 +80,7 @@ test("Pi warning hidden without Pi sessions", async () => {
   const some = harness({ answers: ["y", "y", "n", "y", "q"], checks, skipped: [{ harness: "pi", n: 4 }] });
   await some.run();
   assert.match(some.flat(), /! Pi: 4 sessions will be skipped T3 Code has no Pi instance\. To bring them, enable Pi in T3 Code settings \(Providers\), then run t3sm again\./);
-  assert.doesNotMatch(some.text().split("Step 4 of 11")[0]!, /Pi: 4/, "not at the check: only the plan knows the count");
+  assert.doesNotMatch(some.text().split("Step 4 of 12")[0]!, /Pi: 4/, "not at the check: only the plan knows the count");
 });
 
 test("\"continued in a terminal\" uses a relative date and the merge command", async () => {
@@ -235,7 +235,7 @@ test("names and folders are never rewritten, even on a console without Unicode",
   const t = h.text();
   assert.match(t, /Konto Łódź/);
   assert.match(t, /~\/code\/项目\/big/);
-  assert.match(t, /Step 4 of 11 - Plan/, "the kit's own glyphs and the catalogue's are ASCII");
+  assert.match(t, /Step 4 of 12 - Plan/, "the kit's own glyphs and the catalogue's are ASCII");
   assert.doesNotMatch(t, /[·…◉●○✓]/);
 });
 
@@ -255,7 +255,7 @@ test("a returning user is asked one question; the rail marks the steps behind as
   // A first run with nothing to decide: step 5 is skipped, and the rail of step 6 still shows it behind.
   const f = harness({ answers: ["y", "y", "n", "y", "c", "q"] });
   await f.run();
-  assert.match(f.text(), /\n● ● ● ● ● ◉ ○ ○ ○ ○ ○  Step 6 of 11 · Clean-up/);
+  assert.match(f.text(), /\n● ● ● ● ● ◉ ○ ○ ○ ○ ○ ○  Step 6 of 12 · Clean-up/);
 });
 
 test("ASCII screens: the key legend never starts a line with \"- \"; a bullet in a panel hangs under its text", async () => {

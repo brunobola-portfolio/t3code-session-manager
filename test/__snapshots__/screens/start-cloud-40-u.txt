@@ -1,0 +1,89 @@
+11/12 · Cloud sessions
+Sessions you ran in the cloud
+(claude.ai/code, the Claude app) can
+come to this PC too: the conversation
+into T3 Code, the code into a folder of
+yours. Only your own claude talks to the
+cloud; no tokens are spent.
+Look for your cloud
+sessions? [Y/n/?/b/q] y
+
+╭─ Your cloud sessions ──────────╮
+│ Not on this PC yet             │
+│   1                            │
+│ Continued in both (to join)    │
+│   1                            │
+│ Archived in T3 Code (left out) │
+│   1                            │
+│ Already here                   │
+│   1                            │
+╰────────────────────────────────╯
+The code of each cloud session goes into
+one folder of yours: repositories are
+cloned there (or an existing checkout is
+used), and each session's branch gets
+its own worktree. Your own working trees
+are never changed.
+Folder for the code (Enter: ~/code) 
+Cloud sessions to bring here
+Every session is marked. Unmark the ones
+to leave in the cloud, then confirm.
+
+1. [x] Sketch the release notes (Claude
+       Personal)
+   bring here · demo/app
+2. [x] Fix the login form (Claude
+       Personal)
+   join both sides in one thread ·
+   demo/app
+
+a = all, n = none, q = cancel
+Toggle numbers (e.g. 2 5-7),
+e<number> to edit, Enter to confirm: 
+
+╭─ Here is what I will do ─────────────╮
+│ Bring here       1                   │
+│ Join both sides  1                   │
+│ Code in          ~/code              │
+│ Undo             t3sm rollback --run │
+│                  <run>               │
+│                  --archive-threads   │
+╰──────────────────────────────────────╯
+Bring 2 sessions here
+now? [y/N/?/b/q] y
+ran cloud
+✓ Cloud sessions brought here.
+
+12/12 · Done
+
+╭─ ✓ Done ─────────────────────────────╮
+│ What changed                         │
+│ ✓ Folder for cloud sessions' code:   │
+│   ~/code                             │
+│ ✓ Brought 2 cloud sessions here (run │
+│   R1)                                │
+│                                      │
+│ How to undo                          │
+│ · remove "cloud" from config.json    │
+│   (t3sm asks for the folder again)   │
+│ · t3sm rollback --run R1             │
+│   --archive-threads (code stays)     │
+│ t3sm runs lists every run; threads   │
+│ are archived, never deleted.         │
+│                                      │
+│ What happens next                    │
+│ New sessions wait until you run t3sm │
+│ sync (or install background sync:    │
+│ t3sm schedule install --watch).      │
+│ t3sm status    is everything fine?   │
+│                what needs you?       │
+│ t3sm projects  which account each    │
+│                project uses          │
+│ t3sm merge     bring in work         │
+│                continued in a        │
+│                terminal              │
+│ t3sm cloud     bring cloud sessions  │
+│                here (claude.ai/code, │
+│                app)                  │
+╰──────────────────────────────────────╯
+That is all. Run t3sm again any time.

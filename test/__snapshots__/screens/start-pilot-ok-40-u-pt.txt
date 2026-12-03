@@ -1,4 +1,4 @@
-7/11 · Piloto
+7/12 · Piloto
 Primeiro, experimenta um projeto. Um
 pequeno que conheças bem, para o
 confirmares no T3 Code.
@@ -38,7 +38,7 @@ Enviar uma mensagem continua essa sessão
 a sério, nessa conta.
 Parece-te bem? [S/n/?/q] s
 
-8/11 · Importação completa
+8/12 · Importação completa
 Agora o resto. Antes de responderes s:
 - Não deixes o computador adormecer até
   terminar.

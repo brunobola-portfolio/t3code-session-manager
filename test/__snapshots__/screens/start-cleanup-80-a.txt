@@ -1,4 +1,4 @@
-* * * * * @ o o o o o  Step 6 of 11 - Clean-up
+* * * * * @ o o o o o o  Step 6 of 12 - Clean-up
 The plan found copies that should not reach T3 Code.
 
 +- Copies found --------------------------------------------------------+
@@ -15,7 +15,7 @@ Move the mirror copies to the quarantine? Undo: t3sm rollback --run
 That is fine. During the import t3sm hides these copies from T3 Code for a
 moment, so they are not imported by mistake.
 
-* * * * * * @ o o o o  Step 7 of 11 - Pilot
+* * * * * * @ o o o o o  Step 7 of 12 - Pilot
 First, try one project. A small one you know well, so you can check it in T3
 Code.
 
