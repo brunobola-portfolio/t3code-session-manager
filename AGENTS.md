@@ -157,7 +157,8 @@ Each names where it is enforced, then the test that pins it.
 11. Child processes never inherit `CLAUDE_CONFIG_DIR`. `src/t3/auth.ts` (`childEnv`), `src/ops/doctorDeps.ts`;
     `test/t3/auth.test.ts`. Two children get it set on purpose to one account's own home, never inherited: the
     plugin install (`src/ops/plugin.ts`) and the `claude` child of `t3sm cloud` (`src/cloud/client.ts`,
-    `cloudChildEnv`: unset for `~/.claude`), approved by the owner on 2026-11-26; `test/cloud/cloud.test.ts`.
+    `cloudChildEnv`: unset for `~/.claude`), approved by the owner on 2026-11-26, and the same child in the cloud step
+    of `t3sm start` (`src/assistant/deps.ts`, `cloudOverview`), approved on 2026-12-03; `test/cloud/cloud.test.ts`.
 12. Writes ask: a writing command on a non-terminal without `--yes` exits 2; `--dry-run` writes nothing.
     `src/cli/commands/*.ts`; `test/cli/ops.test.ts`, `test/apply/dry-run.test.ts`.
 13. Unattended `sync` stays conservative and never asks: at most `sync.maxUnattendedImports`, no new instances, no
@@ -251,7 +252,8 @@ Read [docs/adding-a-harness.md](docs/adding-a-harness.md); `src/sources/opencode
 - Changing a safety invariant above, or the tests that pin one.
 - Adding a runtime dependency, or any network call beyond T3 Code on loopback. The one approved exception
   (2026-11-26): `t3sm cloud` runs the user's `claude` and `git` (clone, fetch), only when the user starts it; the
-  watcher and `sync` never do.
+  watcher and `sync` never do. Since 2026-12-03 the cloud step of `t3sm start` may too, only after the user's yes to
+  look for cloud sessions (the pull itself is the `t3sm cloud pull` child).
 
 ## Common traps
 
