@@ -95,8 +95,8 @@ and the other agents' folders from the home folder, so `T3SM_HOME` alone still r
   install from git works).
 - `src/cloud/`: `t3sm cloud` (user guide: `docs/help/cloud.md`): `client.ts` (the user's `claude` child and its
   control requests), `decode.ts` (strict decoders), `transcript.ts` (cloud entries to a local transcript),
-  `checkout.ts` (clone, branch, worktree), `state.ts` (where each session stands), `list.ts` (what `t3sm cloud` lists, as data: the assistant's cloud step reads it), `pull.ts` (preview and the
-  journaled write), `join.ts` (both sides went on: one revision, or apart), `code.ts` (the fast-forward of a
+  `checkout.ts` (clone, branch, worktree), `state.ts` (where each session stands), `list.ts` (what `t3sm cloud`
+  lists, as data: the assistant's cloud step reads it), `pull.ts` (preview and the journaled write), `join.ts` (both sides went on: one revision, or apart), `code.ts` (the fast-forward of a
   checkout t3sm created).
 - `src/organize/`: `t3sm organize`: `plan.ts` (pure), `history.ts` (the history rule), `sessions.ts`, `titles.ts`, `rename.ts`
   (`projects rename --suggest`), `apply.ts` (apply and undo), `types.ts`.
