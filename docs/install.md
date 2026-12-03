@@ -8,7 +8,8 @@
   your desktop launcher, never from a terminal that sets `CLAUDE_CONFIG_DIR` (it would read that folder as its
   default account; `t3sm doctor` checks this).
 - The agents whose history you want to bring in, with their sessions where they normally keep them
-  ([harnesses.md](harnesses.md)). t3sm needs no login of its own and never calls a model.
+  ([harnesses.md](harnesses.md)). t3sm needs no login of its own and never calls a model itself (only `organize --ai-titles`, when you ask, has T3 Code
+  write titles with its own model).
 - For `dedupe`, `quarantine` and conversions: a file system with hard links for the account folders and the state
   folder (NTFS, APFS, ext4 and the like; not exFAT/FAT32).
 
@@ -84,8 +85,8 @@ t3sm update
 ```
 
 It looks up the newest release where t3sm came from (the npm registry with `npm view`; an install from GitHub with
-`git ls-remote`: t3sm's only network call; installing then downloads the release with npm, and the optional `/t3sm`
-plugin install in `t3sm start` goes through `claude plugin` after your yes), shows the change
+`git ls-remote`; installing then downloads the release with npm. The only other times t3sm goes online are
+`t3sm cloud`, when you run it, and the optional `/t3sm` plugin install in `t3sm start`, after your yes), shows the change
 (`0.3.0 -> 0.3.1 (patch)`), asks, and installs that exact version (`npm install -g t3code-session-manager@<version>`,
 or the `vX.Y.Z` tag from GitHub). Then it stops the
 background watcher (through its own control, never by name), starts it again on the new version and waits up to 2

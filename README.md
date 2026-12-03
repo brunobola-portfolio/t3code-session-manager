@@ -297,12 +297,19 @@ installs it after you say yes.
 - **Off switch.** `t3sm update --auto off` (and `on`). A git checkout or `npx` is never
   updated by itself.
 
-**The one network call.** Apart from T3 Code on your own machine (loopback only), t3sm
-itself contacts one thing: the release lookup (`npm view` on the npm registry, or
-`git ls-remote` on GitHub for an install from GitHub), once a day from the watcher and when you run `t3sm update` or
-`t3sm update --check`. Installing a release runs npm (and git), which download it. The only
-other time anything goes online is the optional `/t3sm` plugin install in `t3sm start`,
-after your yes (`claude plugin` commands). Nothing about your sessions is ever sent.
+**When t3sm goes online.** Apart from T3 Code on your own machine (loopback only), t3sm
+goes online only for:
+
+- the release lookup (`npm view` on the npm registry, or `git ls-remote` on GitHub for an
+  install from GitHub), once a day from the watcher and when you run `t3sm update` or
+  `t3sm update --check`;
+- installing a release: npm (and git) download it;
+- `t3sm cloud`, when you run it: your own `claude` lists and reads your cloud sessions, and
+  a pull runs `git clone` and `git fetch`;
+- the optional `/t3sm` plugin install in `t3sm start`, after your yes (`claude plugin` commands).
+
+Nothing about your local sessions is ever sent. t3sm never calls a model itself; only
+`organize --ai-titles`, when you ask for it, has T3 Code write titles with its own model.
 
 ```bash
 t3sm update --check            # installed, newest, patch/minor/major, source, automatic updates on or off
@@ -574,8 +581,9 @@ What t3sm reads and writes, and where: [SECURITY.md](SECURITY.md).
 | **Pi** | 🟡 verified with fixtures | T3 Code's importer | Plus discovery on real files; imported only when T3 Code has a Pi instance (enable Pi in T3 Code's settings, under providers; see [T3 Code's docs](https://github.com/pingdotgg/t3code/tree/main/docs/user)); not run live |
 | Gemini CLI, Cursor, Copilot CLI, Cline, Crush, goose, Amp, Grok Build, Qwen Code, Kilo, Antigravity | ⏳ planned | conversion | [Help add one](docs/adding-a-harness.md) |
 
-Tested live: T3 Code `0.1.9-nightly.20261110`, `.20261111`, `0.1.10-nightly.20261113`, `0.1.12-nightly.20261122` and `0.1.14-nightly.20261203` on Windows 11; `0.1.8` is
-supported from reading its source; stable releases are not tested yet. Any other build runs
+Tested: T3 Code `0.1.8-nightly.20261105.4218` (from reading its source), and live on Windows 11
+`0.1.9-nightly.20261110.4465`, `0.1.10-nightly.20261113.4630`, `0.1.12-nightly.20261122.5111` and
+`0.1.14-nightly.20261203.5651`; stable releases are not tested yet. Any other build runs
 with a one-line warning (`--allow-untested` hides it); a changed response shape stops with exit 4. macOS
 and Linux are covered by unit tests in CI only. Versions, storage formats and caveats per
 agent: [docs/harnesses.md](docs/harnesses.md).
@@ -623,7 +631,8 @@ one. Imported threads are listed, not deleted; `--archive-threads` archives them
 can delete them in T3 Code.
 
 **Does it need my Claude login or an API key?** No. It reads no Claude or API credentials
-and never calls a model. T3 Code's instances use the logins you already have in each
+and never calls a model itself (only `organize --ai-titles`, when you ask, has T3 Code
+write titles with its own model). T3 Code's instances use the logins you already have in each
 account folder.
 
 **How long does it take?** Planning is quick: in one real run on Windows 11, a plan of
@@ -642,11 +651,12 @@ list. Once the background sync runs, it keeps the rule by itself.
 each into the project it worked on, or into **General**. `plan.md` lists them. Work you
 continue in the original outside T3 Code is brought in by `t3sm sync`.
 
-**Does t3sm go online?** Only to look up its own newest release, once a day and when you run
-`t3sm update` ([details](#automatic-updates)); installing a release downloads it with npm, and
-the optional `/t3sm` plugin install in `t3sm start` goes through `claude plugin` after your
-yes. Nothing about your sessions ever leaves your machine. `t3sm update --auto off` stops the
-daily look.
+**Does t3sm go online?** To look up its own newest release, once a day and when you run
+`t3sm update` ([details](#automatic-updates)); installing a release downloads it with npm.
+`t3sm cloud`, when you run it, goes online through your own `claude` (and a pull runs
+`git clone`/`git fetch`), and the optional `/t3sm` plugin install in `t3sm start` goes
+through `claude plugin` after your yes. Nothing about your local sessions ever leaves your
+machine. `t3sm update --auto off` stops the daily look.
 
 **Does t3sm change T3 Code's settings?** Not by default. `organize` leaves auto-settle as it
 is unless you pass `--auto-settle <1..90|off>` (journaled, undone by `--undo`); `t3sm sync` never changes it. Pinning is the one

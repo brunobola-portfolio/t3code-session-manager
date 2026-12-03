@@ -488,8 +488,8 @@ the update is installed for that user only.
 Once a day the background watcher also looks (update.auto, default on): a newer patch or minor release (0.x minors
 included) is installed by itself, a major one is only announced; a failed or rolled-back update shows in \`t3sm
 status\` (\`t3sm help updates\`), and the automatic check skips a rolled-back version (t3sm update can still install
-it). Looking up the releases (npm view, or git ls-remote for GitHub) is t3sm's only network call; installing a release
-downloads it with npm.
+it). Looking up the releases (npm view, or git ls-remote for GitHub) is the only network call of t3sm update and of
+the background watcher; installing a release downloads it with npm.
 
 Options:
   --check            Only look: installed version, the newest release and its
