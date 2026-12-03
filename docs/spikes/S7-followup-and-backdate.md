@@ -50,3 +50,15 @@ Run on 2026-11-16 against T3 Code 0.1.10-nightly.20261113.4630 on Windows (claud
 - **S8: `honoured`.** Sent `2026-01-01T00:00:00.000Z`, stored `2026-01-01T00:00:00.000Z`.
 
 So `FOLLOW_MODE` stays `"revision"` and `SETTLE_BACKDATE` is now `true`.
+
+### S8b: settling an already settled thread again
+
+Run on 2026-12-03 against T3 Code 0.1.14-nightly.20261203.5651 on Windows. A freshly imported thread is settled at its
+import-time file time. `thread.settle` was dispatched again, without an unsettle first, with
+`settledAt: "2026-01-02T00:00:00.000Z"`.
+
+- **S8b: `ignored`.** The command returned `Success`, but `settledAt` stayed the import time and `unsettledAt` stayed
+  null.
+
+So re-dating a thread that is already settled needs the S8 order: unsettle, then settle with the date. That unsettle
+also sets `unsettledAt`, so it is not done today. Threads imported before 0.7.0 keep the date they got.
