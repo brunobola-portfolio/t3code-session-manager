@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+From 0.8.0 the npm package is called `t3sm`, like the command, and this release prepares installs under the old name
+for it: once a release under the new name exists, `t3sm update` switches to it with one yes. One unreadable session
+file no longer stops discovery.
+
+### Added
+
+- **`t3sm update` switches an install to the new package name `t3sm`.** Once a release under that name exists, after
+  one yes it installs `t3sm`, removes the old package and starts the watcher again from the new one;
+  `t3sm status` and `t3sm update --check` say when. Until then `t3sm update` updates as before.
+
+### Changed
+
+- **The automatic update stays before the rename on an install from GitHub.** npm refuses a release under the new
+  name over the old package (`EEXIST`), so the watcher takes only the releases before it and leaves the switch to
+  `t3sm update`.
+
+### Fixed
+
+- **One unreadable session file no longer stops discovery.** A transcript or folder that cannot be read (permission
+  denied) is reported and skipped; `plan`, `scan`, `status` and the watcher go on with every other session.
+- **An OpenCode session with a broken time is skipped, not fatal.** The other OpenCode sessions are still found,
+  and reading that one names it.
+- **A cut never splits an emoji.** Long tool output and a long first message are cut before a whole character,
+  so a converted conversation never holds half of one.
+- **The tests no longer leave folders in the temp folder.** Each run of the suite left 120 behind.
+
 ## [0.7.0] - 2026-12-03
 
 Imported threads now keep the date the conversation really happened, and a cloud session continued both here and in

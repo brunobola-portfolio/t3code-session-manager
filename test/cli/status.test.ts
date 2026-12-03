@@ -307,7 +307,7 @@ test("t3sm plugin line: reads installed_plugins.json of each account's home by d
 type Item = { level: string; key: string; text: string; command: string | null };
 async function report(s: ReturnType<typeof setup>, deps: Parameters<typeof statusCommand>[2] = {}): Promise<{ code: number; j: { level: string; items: Item[]; [k: string]: unknown } }> {
   const before = s.out().length;
-  const code = await s.run(["--json"], deps);
+  const code = await s.run(["--json"], { packageName: "t3sm", ...deps }); // never this checkout's own package name
   return { code, j: JSON.parse(s.out().slice(before)) };
 }
 
@@ -856,4 +856,24 @@ test("a gone watcher's item says how a hand-started one comes back", async () =>
   const it = (await report(s, { pidAlive: (p) => p !== 7 })).j.items.find((i) => i.key === "watcher-not-running")!;
   assert.match(it.text, /one you started by hand comes back with t3sm sync --watch/);
   assert.equal(it.command, "t3sm schedule restart");
+});
+
+test("an install of the old package name says how to switch once a release under the new name is available; before that, nothing", async () => {
+  const s = setup();
+  writeFileSync(join(s.state, "watcher.json"), JSON.stringify(LIVE));
+  const OLD = { packageName: "t3code-session-manager" };
+  const avail = (v: string | null): void => writeFileSync(join(s.state, "update.json"), JSON.stringify({ source: { kind: "github", repo: "demo-owner/demo-app" }, lastCheckAt: ago(HOUR), previous: null, available: v, skip: [] }));
+  avail(null);
+  assert.equal((await report(s, OLD)).j.items.some((i) => i.key === "package-renamed"), false, "no t3sm release yet: nothing said");
+  avail("0.8.0");
+  const items = (await report(s, OLD)).j.items;
+  const old = items.find((i) => i.key === "package-renamed");
+  assert.ok(old, "shown");
+  assert.equal(old.level, "info");
+  assert.equal(old.command, "t3sm update");
+  assert.match(old.text, /t3sm update switches it/);
+  assert.equal(items.some((i) => i.key === "update-available"), false, "said once, as the switch");
+  const items2 = (await report(s, { packageName: "t3sm" })).j.items;
+  assert.equal(items2.some((i) => i.key === "package-renamed"), false);
+  assert.equal(items2.some((i) => i.key === "update-available"), true);
 });

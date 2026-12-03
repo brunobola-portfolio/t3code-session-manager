@@ -509,6 +509,21 @@ test("update --check in Portuguese: the last update's outcome in words, labels a
   assert.doesNotMatch(pt, /rolled-back|installed with/);
   const en = renderUpdateCheck(makeCliUi({ color: 0, unicode: true, isTTY: false, columns: 100 }, "en"), view).join("\n");
   assert.match(en, /0\.2\.1 -> 0\.3\.0, rolled back$/m);
+  assert.doesNotMatch(en, /old name/, "no rename note for an install under the new name");
+});
+
+test("update --check on an install under the old package name says so, and that t3sm update switches it", async () => {
+  const { renderUpdateCheck } = await import("../../src/cli/commands/update.ts");
+  const { makeCliUi } = await import("../../src/cli/ui.ts");
+  const view = {
+    installed: "0.7.0", kind: "global" as const, root: "C:/npm/t3code-session-manager", latest: "0.8.0", skipped: false, auto: null,
+    source: { kind: "npm" as const, name: "t3code-session-manager" }, automatic: true, lastCheckAt: null, lastUpdate: null, pending: null, renamed: true,
+  };
+  const en = renderUpdateCheck(makeCliUi({ color: 0, unicode: true, isTTY: false, columns: 200 }, "en"), view).join("\n");
+  assert.match(en, /still uses the old name t3code-session-manager/);
+  assert.match(en, /t3sm update switches it/);
+  const pt = renderUpdateCheck(makeCliUi({ color: 0, unicode: true, isTTY: false, columns: 200 }, "pt"), view).join("\n");
+  assert.match(pt, /ainda usa o nome antigo/);
 });
 
 test("update --yes whose watcher could not be restarted: installed (exit 0), and says how to restart it, in English and Portuguese", async (t) => {
@@ -568,4 +583,104 @@ test("--source npm moves a GitHub install to the npm registry; --check names the
   const bad = fakeIo({ env: h.env });
   assert.equal(await updateCommand(["--source", "npmjs"], bad.io, h.deps), 2);
   assert.match(bad.err(), /--source takes npm or github/);
+});
+
+// ---------- the new package name (t3code-session-manager -> t3sm) ----------
+
+/** The harness as an install of the old package name from the npm registry; npm uninstall and `t3sm --version` answer. */
+async function legacy(t: { after: (fn: () => Promise<void>) => void }, o: { registry?: string[] } = {}) {
+  const h = await harness(t, { installed: "0.8.0", fromRegistry: true, registry: o.registry ?? ["0.7.0", "0.8.0"] });
+  h.deps.packageName = "t3code-session-manager";
+  const inner = h.deps.run!;
+  h.deps.run = async (cmd, args, op) => {
+    if (cmd === "npm" && args[0] === "uninstall") { h.calls.push({ cmd, args }); return ok(); }
+    if (cmd === "npm" && args[0] === "root") { h.calls.push({ cmd, args }); return ok("C:\\Users\\demo\\AppData\\Roaming\\npm\\node_modules\n"); }
+    if (cmd === process.execPath && args[1] === "--version") { h.calls.push({ cmd: "node", args }); return ok(`${h.st.installed}\n`); }
+    return inner(cmd, args, op);
+  };
+  return h;
+}
+
+test("update on an install of the old package name: switches to t3sm after a yes (--yes off a terminal; --dry-run only says so)", async (t) => {
+  const h = await legacy(t);
+  const a = fakeIo({ env: h.env });
+  assert.equal(await updateCommand([], a.io, h.deps), 2, "off a terminal without --yes");
+  assert.deepEqual(h.npmInstalls(), []);
+  const d = fakeIo({ env: h.env });
+  assert.equal(await updateCommand(["--dry-run"], d.io, h.deps), 0);
+  assert.match(d.out(), /new package name/);
+  assert.deepEqual(h.npmInstalls(), []);
+  const n = fakeIo({ tty: true, answer: "n", env: h.env });
+  assert.equal(await updateCommand([], n.io, h.deps), 0);
+  assert.deepEqual(h.npmInstalls(), [], "a no changes nothing");
+  const y = fakeIo({ env: h.env });
+  assert.equal(await updateCommand(["--yes"], y.io, h.deps), 0, y.err());
+  assert.deepEqual(h.calls.filter((c) => c.cmd === "npm" && c.args[0] !== "view" && c.args[0] !== "root").map((c) => [c.args[0], c.args.includes("--force"), c.args.at(-1)]), [
+    ["install", true, "t3sm@0.8.0"], ["uninstall", false, "t3code-session-manager"], ["install", false, "t3sm@0.8.0"],
+  ]);
+  assert.match(y.out(), /Switched to the t3sm package \(0\.8\.0\)/);
+  assert.deepEqual((await readUpdateState(h.state))?.source, { kind: "npm", name: "t3sm" });
+});
+
+test("--auto-run never switches the package: an old-name install from GitHub takes only the releases before the rename", async (t) => {
+  const h = await harness(t, { installed: "0.7.0", tags: ["v0.7.0", "v0.7.1", "v0.8.0"] });
+  h.deps.packageName = "t3code-session-manager";
+  await h.seedConfig();
+  const cfg = (await loadConfig(h.state, h.deps.home!))!;
+  await saveConfig(h.state, { ...cfg, update: { ...cfg.update, auto: true } }, h.deps.home!);
+  await writeUpdateState(h.state, { source: GH, lastCheckAt: null, previous: null, available: null, skip: [] });
+  const f = fakeIo({ env: h.env });
+  assert.equal(await updateCommand(["--auto-run", "--yes"], f.io, h.deps), 0, f.err());
+  assert.deepEqual(h.npmInstalls(), ["github:demo-owner/demo-app#v0.7.1"], "0.7.1, never the renamed 0.8.0");
+  const g = fakeIo({ env: h.env });
+  assert.equal(await updateCommand(["--auto-run", "--yes"], g.io, h.deps), 0, g.err());
+  assert.deepEqual(h.npmInstalls(), ["github:demo-owner/demo-app#v0.7.1"], "at 0.7.1 nothing more by itself");
+});
+
+test("update on an old-name install before any release under the new name: an ordinary update, no switch", async (t) => {
+  const h = await harness(t, { installed: "0.7.0", fromRegistry: true, registry: ["0.7.0", "0.7.1"] });
+  h.deps.packageName = "t3code-session-manager";
+  const f = fakeIo({ env: h.env });
+  assert.equal(await updateCommand(["--yes"], f.io, h.deps), 0, f.err());
+  assert.doesNotMatch(f.out(), /new package name/);
+  assert.deepEqual(h.npmInstalls(), ["t3code-session-manager@0.7.1"]);
+});
+test("daily check under the old name from GitHub: starts the child only for a release before the rename, and records the renamed one as available", async (t) => {
+  const h = await harness(t, { installed: "0.7.0", tags: ["v0.7.0", "v0.7.1", "v0.8.0"] });
+  await h.seedConfig();
+  const cfg = (await loadConfig(h.state, h.deps.home!))!;
+  await saveConfig(h.state, { ...cfg, update: { ...cfg.update, auto: true } }, h.deps.home!);
+  let installed = "0.7.0";
+  let spawned = 0;
+  let now = T0;
+  const check = dailyUpdateCheck({
+    stateDir: h.state, installed: () => installed, kind: "global", config: () => loadConfig(h.state, h.deps.home!), defaultSource: GH,
+    run: h.deps.run!, platform: "win32", now: () => now, spawnUpdate: () => void spawned++, log: () => {}, legacyName: true,
+  });
+  assert.deepEqual(await check.check(), { kind: "checked", latest: "0.8.0", install: "0.7.1", major: null });
+  assert.equal(spawned, 1);
+  assert.equal((await readUpdateState(h.state))?.available, "0.8.0", "status names the switch");
+  installed = "0.7.1";
+  now = T0 + 2 * 86_400_000;
+  assert.deepEqual(await check.check(), { kind: "checked", latest: "0.8.0", install: null, major: null });
+  assert.equal(spawned, 1, "nothing to install by itself");
+  assert.equal((await readUpdateState(h.state))?.available, "0.8.0");
+  // Under the new name (or from npm, where the old name keeps getting releases) nothing changes.
+  const n = dailyUpdateCheck({
+    stateDir: h.state, installed: () => "0.7.1", kind: "global", config: () => loadConfig(h.state, h.deps.home!), defaultSource: GH,
+    run: h.deps.run!, platform: "win32", now: () => now + 2 * 86_400_000, spawnUpdate: () => void spawned++, log: () => {},
+  });
+  assert.deepEqual(await n.check(), { kind: "checked", latest: "0.8.0", install: "0.8.0", major: null });
+  assert.equal((await readUpdateState(h.state))?.available, null);
+});
+
+test("update --check under the old name says nothing about the switch until a release under the new name exists", async () => {
+  const { renderUpdateCheck } = await import("../../src/cli/commands/update.ts");
+  const { makeCliUi } = await import("../../src/cli/ui.ts");
+  const view = {
+    installed: "0.7.0", kind: "global" as const, root: "C:/npm/t3code-session-manager", latest: "0.7.1", skipped: false, auto: null,
+    source: { kind: "github" as const, repo: "demo-owner/demo-app" }, automatic: true, lastCheckAt: null, lastUpdate: null, pending: null, renamed: false,
+  };
+  const en = renderUpdateCheck(makeCliUi({ color: 0, unicode: true, isTTY: false, columns: 200 }, "en"), view).join("\n");
+  assert.doesNotMatch(en, /old name/);
 });

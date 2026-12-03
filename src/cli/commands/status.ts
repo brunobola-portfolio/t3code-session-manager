@@ -29,6 +29,8 @@ import { REPEATED_FAILURES, readSyncStatus, readUpdateFailure, recordsUndecided,
 import { pidAlive, readHeartbeat } from "../../ops/watch.ts";
 import { watcherHealth, type WatcherHealth } from "../../ops/watcherHealth.ts";
 import { classify, readPendingUpdate, readUpdateState } from "../../ops/updater.ts";
+import { ownPackageName } from "../../ops/update.ts";
+import { isLegacyPackage, renamedRelease } from "../../ops/switchPackage.ts";
 import { listRuns } from "../../ops/rollback.ts";
 import { readServerRuntime, type ServerRuntime } from "../../t3/runtime.ts";
 import { shownAccountName, shownText } from "../../plan/names.ts";
@@ -48,6 +50,8 @@ export interface StatusDeps {
   accounts?: () => Promise<{ id: string; home: string; name?: string }[]>;
   /** This t3sm's version, and the plugin reader (default: <home>/plugins/installed_plugins.json). */
   packageVersion?: string;
+  /** This t3sm's npm package name (default: its package.json's): the old name means `t3sm update` switches it. */
+  packageName?: string;
   pluginState?: (accountHome: string) => Promise<PluginState>;
   /** What an install root holds now (null: this t3sm's own) and when it changed; null when unreadable (as doctor's). */
   installStamp?: (root: string | null) => (InstallStamp & { changedAtMs: number | null }) | null;
@@ -397,7 +401,10 @@ export async function collectStatus(dir: string, home: string, d: Required<Statu
     const v = { from: pending.previous.version, to: pending.target };
     items.push(item("needs-you", "update-interrupted", (w) => w.t("status.update.interrupted", v), "t3sm update --check"));
   }
-  if (available) {
+  // Under the old name, a release under the new name is reached by switching (`t3sm update`, one yes), not updating.
+  const renamed = available !== null && isLegacyPackage(d.packageName) && renamedRelease([available]) !== null;
+  if (renamed) items.push(item("info", "package-renamed", (w) => w.t("status.update.renamed"), "t3sm update"));
+  else if (available) {
     // Announced only (spec §5.3: a major release is never installed by itself, and it never needs you).
     const major = classify(installed, available) === "major";
     items.push(major
@@ -596,7 +603,7 @@ export async function statusCommand(args: string[], io: Io, deps: StatusDeps = {
   }
   const version = deps.packageVersion ?? ownVersion();
   const report = await collectStatus(dir, home, {
-    home, now, pidAlive: deps.pidAlive ?? pidAlive, readRuntime: deps.readRuntime ?? readServerRuntime, packageVersion: version,
+    home, now, pidAlive: deps.pidAlive ?? pidAlive, readRuntime: deps.readRuntime ?? readServerRuntime, packageVersion: version, packageName: deps.packageName ?? ownPackageName(),
     accounts: deps.accounts ?? (async () => {
       const c = await loadConfig(dir, home).catch(() => null);
       return c ? c.accounts.map((a) => ({ id: a.id, home: expandHome(a.home, home), name: a.displayName })) : [{ id: "default", home: join(home, ".claude"), name: "~/.claude" }];

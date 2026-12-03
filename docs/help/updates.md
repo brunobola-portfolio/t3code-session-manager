@@ -24,3 +24,6 @@ tags for an install from GitHub, or a checkout on this computer after `t3sm upda
 - `t3sm update` installs the newest release after showing what is new; `t3sm changelog` shows what changed.
 - `t3sm update --auto off` stops automatic updates (`--auto on` turns them back on).
 - `t3sm update --source npm` moves an install from GitHub to the npm registry; `--source github` goes back.
+- From 0.8.0 the npm package is called `t3sm`. Once a release under that name exists, `t3sm status` says so and
+  `t3sm update` switches this install to it after one yes; the automatic update never does, and from GitHub it stays
+  on the last release under the old name until then.
