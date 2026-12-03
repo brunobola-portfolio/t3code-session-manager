@@ -209,7 +209,7 @@ export function createClaudeAdapter(opts: ClaudeAdapterOptions = {}): ClaudeAdap
     lastErrors: [],
     async isAvailable(env: Env): Promise<boolean> {
       for (const a of env.config.accounts) {
-        if (await statSafe(join(a.home, "projects"))) return true;
+        if (await statSafe(join(a.home, "projects")).catch(() => null)) return true;
       }
       return false;
     },
@@ -217,7 +217,7 @@ export function createClaudeAdapter(opts: ClaudeAdapterOptions = {}): ClaudeAdap
       const out: string[] = [];
       for (const a of env.config.accounts) {
         const p = join(expandHome(a.home, env.home), "projects");
-        if (await statSafe(p)) out.push(p);
+        if (await statSafe(p).catch(() => null)) out.push(p);
       }
       return out;
     },
@@ -241,13 +241,18 @@ export function createClaudeAdapter(opts: ClaudeAdapterOptions = {}): ClaudeAdap
       const seen = new Set<string>();
       for (const account of env.config.accounts) {
         const projects = join(account.home, "projects");
-        if (!(await statSafe(projects))) continue;
+        // One account or transcript that cannot be read (EACCES, EPERM) is reported, never the end of discovery.
+        const failed = (path: string) => (e: unknown): null => {
+          adapter.lastErrors.push({ path, error: (e as NodeJS.ErrnoException).code ?? String(e) });
+          return null;
+        };
+        if (!(await statSafe(projects).catch(failed(projects)))) continue;
         for await (const c of candidates(account.id, projects)) {
           if (seen.has(c.path)) continue;
           seen.add(c.path);
-          const file = await statSafe(c.path);
+          const file = await statSafe(c.path).catch(failed(c.path));
           if (!file) {
-            adapter.lastErrors.push({ path: c.path, error: "stat failed" });
+            if (!adapter.lastErrors.some((e) => e.path === c.path)) adapter.lastErrors.push({ path: c.path, error: "stat failed" });
             continue;
           }
           let result: ScanResult;

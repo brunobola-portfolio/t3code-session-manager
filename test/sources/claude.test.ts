@@ -613,3 +613,33 @@ test("a session T3 Code imports nothing of (bare commands without a reply, only 
     assert.equal(await scan(rec("user", "", { content: [{ type: "image" }] })), true, "no text and no reply");
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("a transcript or projects folder whose stat fails (EACCES) goes to lastErrors; the other sessions are still discovered", async () => {
+  const fsp = (await import("node:fs/promises")).default;
+  const { syncBuiltinESMExports } = await import("node:module");
+  const c = await setup();
+  const all = await collect(createClaudeAdapter().discover(c.env));
+  assert.ok(all.length >= 2, "the fixture has several sessions");
+  const victim = all[0]!.file.path;
+  const realStat = fsp.stat;
+  const denied = (p: unknown): boolean => String(p) === victim || String(p) === join(c.b, "projects");
+  fsp.stat = (async (p: Parameters<typeof realStat>[0], o?: Parameters<typeof realStat>[1]) => {
+    if (denied(p)) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    return realStat(p, o);
+  }) as typeof realStat;
+  syncBuiltinESMExports();
+  try {
+    const a = createClaudeAdapter();
+    const got = await collect(a.discover(c.env));
+    const fromA = all.filter((s) => s.file.path.startsWith(c.a) && s.file.path !== victim);
+    assert.deepEqual(got.map((s) => s.file.path).sort(), fromA.map((s) => s.file.path).sort(), "every other session of the readable account");
+    assert.ok(a.lastErrors.some((e) => e.path === victim && e.error === "EACCES"), "the transcript is reported");
+    assert.ok(a.lastErrors.some((e) => e.path === join(c.b, "projects") && e.error === "EACCES"), "the account's projects folder is reported");
+    assert.equal(await a.isAvailable(c.env), true, "one readable account is enough");
+    assert.deepEqual(await a.watchRoots(c.env), [join(c.a, "projects")]);
+  } finally {
+    fsp.stat = realStat;
+    syncBuiltinESMExports();
+    await rm(c.dir, { recursive: true, force: true });
+  }
+});

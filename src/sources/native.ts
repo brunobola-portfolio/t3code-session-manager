@@ -80,11 +80,12 @@ export function createNativeAdapter(spec: NativeSpec, opts: NativeAdapterOptions
     mode: "native",
     lastErrors: [],
     async isAvailable(env: Env): Promise<boolean> {
-      return (await statSafe(spec.root(env))) !== null;
+      // A root that exists but cannot be read (EACCES) is available: discover reports the folder, never "not installed".
+      return statSafe(spec.root(env)).then((f) => f !== null, () => true);
     },
     async watchRoots(env: Env): Promise<string[]> {
       const root = spec.root(env);
-      return (await statSafe(root)) !== null ? [root] : [];
+      return (await statSafe(root).catch(() => null)) !== null ? [root] : [];
     },
     async *fileTimes(env: Env): AsyncGenerator<FileTime> {
       const seen = new Set<string>();

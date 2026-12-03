@@ -309,3 +309,25 @@ test("symlinked rollouts and day dirs are followed; a broken link goes to lastEr
     await rm(c.dir, { recursive: true, force: true });
   }
 });
+
+test("a sessions folder whose stat fails (EACCES) never throws: available (discover reports it), not watched", async () => {
+  const fsp = (await import("node:fs/promises")).default;
+  const { syncBuiltinESMExports } = await import("node:module");
+  const c = await setup();
+  const root = join(c.home, "sessions");
+  const realStat = fsp.stat;
+  fsp.stat = (async (p: Parameters<typeof realStat>[0], o?: Parameters<typeof realStat>[1]) => {
+    if (String(p) === root) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    return realStat(p, o);
+  }) as typeof realStat;
+  syncBuiltinESMExports();
+  try {
+    const a = createCodexAdapter();
+    assert.equal(await a.isAvailable(c.env), true, "the folder exists: never reported as not installed");
+    assert.deepEqual(await a.watchRoots!(c.env), []);
+  } finally {
+    fsp.stat = realStat;
+    syncBuiltinESMExports();
+    await rm(c.dir, { recursive: true, force: true });
+  }
+});
