@@ -28,6 +28,8 @@ import type { CloudSession } from "./decode.ts";
 import { CheckoutFailed, CheckoutRefused, findCheckout, planCheckout, prepareCheckout, type CheckoutPlan, type Git } from "./checkout.ts";
 import { cloudLocalId, cloudRevisionId, isCompacted, messageCount, toLocalTranscript } from "./transcript.ts";
 import { cloudLeaf, joinCloud, uuidsOf, type ApartWhy } from "./join.ts";
+import { bringCodeForward, type CodeState } from "./code.ts";
+import { sameCwd } from "../core/paths.ts";
 import { readFile } from "node:fs/promises";
 import { grewInCloud, localState, type CloudLocalState, type CloudWrite } from "./state.ts";
 
@@ -83,6 +85,8 @@ export type PullOutcome =
     localTurns?: number; cloudTurns?: number;
     /** The branch the session's code is on (null: none, or gone from the remote). */
     branch: string | null;
+    /** A session pulled again: where its code stands against the cloud (null: no branch, or git could not tell). */
+    code: CodeState | null;
   }
   | { kind: "deferred"; why: "active" }
   | { kind: "failed"; why: "transcript" | "checkout" | "target-exists" | "write" | "empty"; detail: string }
@@ -96,6 +100,8 @@ export interface WriteDeps {
   /** An open `claude` child for the account (opened once per account by the caller). */
   conn(account: AccountConfig): Promise<CloudConn>;
   git: Git;
+  /** Folders t3sm created for cloud sessions (clones and worktrees, from the journal): the only ones it may bring forward. */
+  ownCheckouts?: readonly string[];
   fs?: LinkFs;
   /** One line per step, for the progress on screen. */
   onStep?: (item: PreviewItem, step: "transcript" | "checkout" | "write") => void;
@@ -160,18 +166,28 @@ async function writeOne(item: PreviewItem, d: WriteDeps): Promise<PullOutcome> {
     await d.journal.append({ t: "cloud-checkout", runId: d.runId, sessionId: s.id, cloned: co.cloned, worktree: co.worktreeAdded, main });
   }
 
-  d.onStep?.(item, "write");
   const revisionOf = item.todo !== "pull" && item.write ? path.basename(item.write.path, ".jsonl") : null;
-  const localId = revisionOf === null ? cloudLocalId(s.id) : cloudRevisionId(s.id, leaf, entries.length);
   const cwd = d.platform === "win32" ? path.win32.normalize(co.cwd) : co.cwd;
   const branch = item.checkout.plan.kind === "repo" && !co.branchGone ? item.checkout.plan.branch : null;
+  // Pulled again: the code follows the cloud when that is lossless (code.ts).
+  let code: CodeState | null = null;
+  if (revisionOf !== null && branch !== null) {
+    const b = branch;
+    code = await bringCodeForward({
+      git: d.git, cwd, branch: b, own: (d.ownCheckouts ?? []).some((p) => sameCwd(p, cwd, d.platform)),
+      journal: (from, to) => d.journal.append({ t: "cloud-code-forwarded", runId: d.runId, sessionId: s.id, cwd, branch: b, from, to }),
+    }).catch(() => null);
+  }
+
+  d.onStep?.(item, "write");
+  const localId = revisionOf === null ? cloudLocalId(s.id) : cloudRevisionId(s.id, leaf, entries.length);
   const provenance = { fromCloudSession: s.id, fromAccount: account.id, lastEventAt: s.lastEventAt, entries: entries.length };
   let mode: "pulled" | "updated" | "joined" | "apart" = revisionOf === null ? "pulled" : "updated";
   let text: string | null = null;
   let apartWhy: ApartWhy | undefined;
   let turns: { localTurns: number; cloudTurns: number } | null = null;
   if (item.todo === "join" && standing !== null && typeof standing === "object") {
-    const j = await joinCloud(standing.buf, entries, { sessionId: localId, fromSessionId: revisionOf!, cwd, gitBranch: branch, title: s.title, provenance });
+    const j = await joinCloud(standing.buf, entries, { sessionId: localId, fromSessionId: revisionOf!, cwd, gitBranch: branch, title: s.title, provenance, codeForwarded: code?.kind === "forwarded" || code?.kind === "up-to-date" });
     if (j.kind === "nothing") return { kind: "skipped", why: "nothing" };
     if (j.kind === "join") { mode = "joined"; text = j.text; turns = { localTurns: j.localTurns, cloudTurns: j.cloudTurns }; }
     else { mode = "apart"; apartWhy = j.why; }
@@ -182,7 +198,7 @@ async function writeOne(item: PreviewItem, d: WriteDeps): Promise<PullOutcome> {
   const file = cloudTarget(account.home, cwd, localId, d.platform);
   const written: PullOutcome = {
     kind: "written", localId, cwd, file, revisionOf, messages: messageCount(entries), compacted: isCompacted(entries), branchGone: co.branchGone,
-    checkout: { cloned: co.cloned, worktree: co.worktreeAdded }, mode, branch, ...(apartWhy ? { apartWhy } : {}), ...(turns ?? {}),
+    checkout: { cloned: co.cloned, worktree: co.worktreeAdded }, mode, branch, code, ...(apartWhy ? { apartWhy } : {}), ...(turns ?? {}),
   };
 
   const there = await statSafe(file);

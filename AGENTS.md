@@ -96,7 +96,8 @@ and the other agents' folders from the home folder, so `T3SM_HOME` alone still r
 - `src/cloud/`: `t3sm cloud` (user guide: `docs/help/cloud.md`): `client.ts` (the user's `claude` child and its
   control requests), `decode.ts` (strict decoders), `transcript.ts` (cloud entries to a local transcript),
   `checkout.ts` (clone, branch, worktree), `state.ts` (where each session stands), `pull.ts` (preview and the
-  journaled write).
+  journaled write), `join.ts` (both sides went on: one revision, or apart), `code.ts` (the fast-forward of a
+  checkout t3sm created).
 - `src/organize/`: `t3sm organize`: `plan.ts` (pure), `history.ts` (the history rule), `sessions.ts`, `titles.ts`, `rename.ts`
   (`projects rename --suggest`), `apply.ts` (apply and undo), `types.ts`.
 - `docs/`: user docs; `docs/help/` holds the help topics (`t3sm help <topic>`, English and `.pt.md`, copied into
@@ -140,7 +141,12 @@ Each names where it is enforced, then the test that pins it.
    (`recoverPendingMtimes`); `test/apply/importer.test.ts`, `test/core/journal.test.ts`.
 6. Never overwrite, edit or delete a file t3sm did not write. New files and moves are journaled with their hash and
    undone by rollback. `src/core/fsutil.ts` (`publishNoClobber`: link, EEXIST refuses);
-   `test/apply/materialize.test.ts`, `test/ops/quarantine.test.ts`, `test/ops/rollback.test.ts`.
+   `test/apply/materialize.test.ts`, `test/ops/quarantine.test.ts`, `test/ops/rollback.test.ts`. One narrow exception:
+   `t3sm cloud pull` of a session pulled before may fast-forward its branch (`git merge --ff-only
+   --no-overwrite-ignore`) in a checkout t3sm itself created (a `cloud-checkout` entry names it), only while that checkout
+   is on the session's branch with nothing uncommitted or untracked. It is journaled (`cloud-code-forwarded`, the
+   commit it started from) before git runs; rollback never moves code back. The user's own checkouts are never
+   changed. `src/cloud/code.ts` (`bringCodeForward`); `test/cloud/code.test.ts`.
 7. Never open T3 Code's databases or write its settings file; change T3 Code only through `src/t3/` (`api.ts`:
    its CLI, RPC such as `server.updateSettings`, and HTTP routes); `test/safety/boundaries.test.ts`.
 8. Never write into another agent's folder (Codex, Pi, OpenCode). `src/sources/opencode.ts` (`takeSnapshot`: a

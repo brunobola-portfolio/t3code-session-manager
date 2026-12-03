@@ -15,6 +15,8 @@ All notable changes to this project are documented here. The format follows
 
 - **Pulling a cloud session again keeps what you set in T3 Code.** The new thread takes the old one's title and
   active or settled state; a thread you archived stays archived, and `--all` leaves it out.
+- **The code follows the cloud when nothing can be lost.** In a checkout t3sm made, a clean branch is fast-forwarded
+  to the cloud's commits; anywhere else the pull only says how many commits each side has.
 
 ### Fixed
 

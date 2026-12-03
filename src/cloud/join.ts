@@ -33,6 +33,8 @@ export interface JoinOptions {
   gitBranch: string | null;
   title: string;
   provenance: CloudProvenance;
+  /** The folder already holds the cloud's commits (brought forward, or nothing to bring). */
+  codeForwarded?: boolean;
 }
 
 interface CloudNode { uuid: string; parent: string | null; entry: CloudEntry }
@@ -92,11 +94,13 @@ function opensToolCall(r: Record<string, unknown>): boolean {
 }
 
 /** The note Claude reads between the two sides (English: it is for the model). */
-export function joinNoteText(title: string, branch: string | null): string {
+export function joinNoteText(title: string, branch: string | null, codeForwarded = false): string {
   const shown = title.trim() === "" ? "this session" : `"${title.trim()}"`;
   const code = branch === null
     ? "Code: the cloud's changes are not on this PC; only the turns above worked in this folder."
-    : `Code: the turns above worked in this folder on branch ${branch}; the cloud's commits are on origin/${branch}. Check \`git log --oneline ${branch}...origin/${branch}\` and join them (for example \`git merge origin/${branch}\`) before relying on the files.`;
+    : codeForwarded
+      ? `Code: this folder, on branch ${branch}, now holds the cloud's commits too; check that the turns above still fit them.`
+      : `Code: the turns above worked in this folder on branch ${branch}; the cloud's commits are on origin/${branch}. Check \`git log --oneline ${branch}...origin/${branch}\` and join them (for example \`git merge origin/${branch}\`) before relying on the files.`;
   return `The turns below ran in the cloud session ${shown} (claude.ai/code) at the same time as the turns above, starting from the same point. Neither side saw the other's turns. ${code}`;
 }
 
@@ -158,7 +162,7 @@ export async function joinCloud(local: Buffer, entries: readonly CloudEntry[], o
     const ts = tail[0]!.entry["timestamp"];
     lines.push(JSON.stringify(withLocal({
       parentUuid: parent, isSidechain: false, type: "user", isMeta: true, uuid: noteUuid,
-      timestamp: typeof ts === "string" ? ts : at.toISOString(), message: { role: "user", content: joinNoteText(o.title, o.gitBranch) },
+      timestamp: typeof ts === "string" ? ts : at.toISOString(), message: { role: "user", content: joinNoteText(o.title, o.gitBranch, o.codeForwarded === true) },
     }, o)));
     parent = noteUuid;
   }

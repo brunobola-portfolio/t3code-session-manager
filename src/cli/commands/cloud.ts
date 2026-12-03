@@ -13,7 +13,7 @@
 
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { AccountConfig, Config, Plan, PlanItem } from "../../core/types.ts";
+import type { AccountConfig, Config, JournalEntry, Plan, PlanItem } from "../../core/types.ts";
 import { expandHome, normalizeCwd, sameCwd, stateDir, tildePath } from "../../core/paths.ts";
 import { defaultConfig, loadConfig, saveConfig } from "../../core/config.ts";
 import { Journal, newRunId, recoverPendingMtimes } from "../../core/journal.ts";
@@ -25,6 +25,7 @@ import { applyPlan, type ApplyResult, type SignalSource } from "../../apply/appl
 import { connectT3, type T3Api, type T3Thread } from "../../t3/api.ts";
 import { appendOrStop, carryThreadState, swapThreads } from "../../ops/revision.ts";
 import type { ApartWhy } from "../../cloud/join.ts";
+import type { CodeState } from "../../cloud/code.ts";
 import { IMPORT_THREAD } from "../../ops/merge.ts";
 import type { SourceAdapter } from "../../sources/types.ts";
 import type { FolderEnv } from "../../plan/folders.ts";
@@ -305,7 +306,10 @@ async function pullCommand(c: Ctx, p: Parsed, bin: string): Promise<number> {
     for (const m of picked.ambiguous) say(noteLines(ui.s, "err", ui.t("cloud.ambiguous", { id: shownText(m, 60) }), width));
     if (picked.missing.length > 0 || picked.ambiguous.length > 0) return 2;
     const journal = new Journal(join(c.dir, "journal.jsonl"));
-    const writes = cloudWrites(await journal.readAll().catch(() => []));
+    const logged = await journal.readAll().catch(() => [] as JournalEntry[]);
+    const writes = cloudWrites(logged);
+    // The folders t3sm created for cloud sessions: the only ones whose code it may bring forward.
+    const ownCheckouts = logged.flatMap((e) => (e.t === "cloud-checkout" ? [e.cloned, e.worktree].filter((x): x is string => x !== null) : []));
     // A thread the user archived in T3 Code: --all leaves its session out; named, it is pulled and stays archived.
     const shell = await api.listThreads().catch(() => null);
     const archivedOf = (localId: string): boolean => {
@@ -346,7 +350,7 @@ async function pullCommand(c: Ctx, p: Parsed, bin: string): Promise<number> {
       }
       await journal.append({ t: "run-start", runId, at: new Date(now()).toISOString(), command });
       results = await writePulls(work, {
-        journal, runId, now, platform, git, conn: (a) => pool.get(a),
+        journal, runId, now, platform, git, ownCheckouts, conn: (a) => pool.get(a),
         onStep: (it, step) => io.stderr(`${ui.s("muted", ui.t(`cloud.step.${step}` as CliKey, { title: shownText(it.target.session.title || shortCloudId(it.target.session.id), 60) }))}\n`),
       });
     } finally {
@@ -489,6 +493,17 @@ const FAIL_KEY: Record<Extract<PullOutcome, { kind: "failed" }>["why"], CliKey> 
   transcript: "cloud.fail.transcript", checkout: "cloud.fail.checkout", "target-exists": "cloud.fail.targetExists", write: "cloud.fail.write", empty: "cloud.fail.empty",
 };
 
+/** Where a pulled-again session's code stands, in one line (spec 2026-11-28 §4.5). */
+function codeLine(ui: CliUi, c: CodeState, branch: string, path: string): { tone: "ok" | "info" | "warn"; text: string } {
+  switch (c.kind) {
+    case "up-to-date": return { tone: "ok", text: ui.t("cloud.code.upToDate", { branch }) };
+    case "forwarded": return { tone: "ok", text: ui.t("cloud.code.forwarded", { n: c.commits, branch, path }) };
+    case "yours": return { tone: "info", text: ui.t("cloud.code.yours", { n: c.commits, branch, path }) };
+    case "diverged": return { tone: "warn", text: ui.t("cloud.code.diverged", { here: c.here, cloud: c.cloud, branch, path }) };
+    case "kept": return { tone: "warn", text: ui.t(c.why === "uncommitted" ? "cloud.code.uncommitted" : c.why === "other-branch" ? "cloud.code.otherBranch" : "cloud.code.refused", { n: c.commits, branch, path }) };
+  }
+}
+
 const APART_KEY: Record<ApartWhy, CliKey> = { "local-chain": "cloud.apart.localChain", "no-fork": "cloud.apart.noFork", "open-tool-call": "cloud.apart.openToolCall" };
 
 const NOTE_KEY: Record<"archivedKept" | "pinned" | "carryFailed", CliKey> = {
@@ -509,6 +524,8 @@ function resultLines(ui: CliUi, results: { item: PreviewItem; outcome: PullOutco
       out.push(`    ${ui.s.sym.arrow} ${ui.s("key", `cd "${tildePath(o.cwd, home, platform)}" && claude --resume ${o.localId}`)}`);
       if (o.compacted) out.push(...noteLines(ui.s, "info", ui.t("cloud.note.compacted"), width).map((l) => `  ${l}`));
       if (o.branchGone) out.push(...noteLines(ui.s, "warn", ui.t("cloud.note.branchGone"), width).map((l) => `  ${l}`));
+      const cl = o.code === null || o.branch === null ? null : codeLine(ui, o.code, o.branch, at);
+      if (cl !== null) out.push(...noteLines(ui.s, cl.tone, cl.text, width).map((l) => `  ${l}`));
       for (const n of after.get(o.localId) ?? []) out.push(...noteLines(ui.s, n === "archivedKept" ? "info" : "warn", ui.t(NOTE_KEY[n]), width).map((l) => `  ${l}`));
     } else if (o.kind === "deferred") out.push(...noteLines(ui.s, "warn", ui.t("cloud.done.active", { title }), width));
     else if (o.kind === "failed") out.push(...noteLines(ui.s, "err", ui.t(FAIL_KEY[o.why], { title, detail: shownText(o.detail, 300) }), width));

@@ -179,6 +179,9 @@ export type JournalEntry =
   // `t3sm cloud pull` created a clone or a worktree for a cloud session (spec 2026-11-26 §3.6). Rollback never deletes
   // code: it lists these with the command that removes them.
   | { t: "cloud-checkout"; runId: string; sessionId: string; cloned: string | null; worktree: string | null; main: string | null }
+  // A cloud pull brought the session's branch forward in a checkout t3sm created (a fast-forward; rollback never moves
+  // code back, it names the commit the branch started from).
+  | { t: "cloud-code-forwarded"; runId: string; sessionId: string; cwd: string; branch: string; from: string; to: string }
   | { t: "update"; runId: string; from: string; to: string; source: UpdateSource; outcome: "pending" | "installed" | "rolled-back" | "failed"; error?: string }
   // One `t3sm journal compact` (src/core/compact.ts), inside its own run (run-start "journal compact" ... run-end):
   // `runs` finished runs older than `olderThanDays` lost their `entries` mtime-bump / mtime-restore entries (nothing

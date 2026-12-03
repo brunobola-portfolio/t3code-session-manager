@@ -20,6 +20,7 @@ import { panel } from "../../ui/components.ts";
 import { noteLines, sectionLines, snugWidth, tableOrBlocks, textLines } from "../screen.ts";
 import { shownAccountName, shownText } from "../../plan/names.ts";
 import type { Io } from "../main.ts";
+import type { JournalEntry } from "../../core/types.ts";
 
 /** Anything in the report that rollbackRun would change (as opposed to only list). */
 function actionable(r: RollbackReport): number {
@@ -191,10 +192,19 @@ export async function rollbackCommand(args: string[], io: Io, deps: OpsDeps = {}
   const opts = { journal: j, accountHomes, connect: connectWith(instances, settingBack), now, instances, archiveThreads, allowUntested, onNotice };
   const dryOpts = { ...opts, connect: connectWith(false), dryRun: true };
   const nothing = (): void => say(noteLines(ui.s, "ok", ui.t("rollback.nothing", { runId: shown(target) }), ui.width));
+  // Code a cloud pull brought forward stays: rollback never moves code back. Named, with the commit it started from.
+  const codeNotes = async (): Promise<void> => {
+    const all: JournalEntry[] = await j.readAll().catch(() => []);
+    for (const e of all) {
+      if (e.t !== "cloud-code-forwarded" || e.runId !== target) continue;
+      say(noteLines(ui.s, "info", ui.t("rollback.codeStays", { path: shown(homeAsTilde(e.cwd, home)), branch: shown(e.branch), from: shown(e.from.slice(0, 12)) }), ui.width));
+    }
+  };
 
   if (dry || (!yes && !io.isTTY)) {
     const r = await rollbackRun(target, dryOpts);
     say(renderRollback(ui, r, true, words, ui.width, home));
+    await codeNotes();
     if (actionable(r) === 0) { nothing(); return 0; }
     if (dry) { say(["", ...noteLines(ui.s, "info", ui.t("rollback.dryDone", { runId: shown(target) }), ui.width)]); return 0; }
     io.stderr(`${ui.t("rollback.needsYes")}\n`);
@@ -218,6 +228,7 @@ export async function rollbackCommand(args: string[], io: Io, deps: OpsDeps = {}
     }
     const r = await rollbackRun(target, opts);
     say(renderRollback(ui, r, false, words, ui.width, home));
+    await codeNotes();
     if (r.runId === null) nothing();
     else say(["", ...noteLines(ui.s, "ok", ui.t("rollback.done", { runId: shown(target), journal: r.runId }), ui.width)]);
     const incomplete = r.unquarantineConflicts.length + r.unquarantineFailed.length + r.defaultsSkipped.length + r.errors.length + r.needsReview.length
