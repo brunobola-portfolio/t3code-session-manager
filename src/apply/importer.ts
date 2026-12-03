@@ -9,9 +9,10 @@
 // an exposed transcript in use holds the whole root for the rest of the run; every other exposed one is PARKED.
 //
 // Parking is always in the FUTURE (now + 7 days + i ms): T3 skips transcripts with a future mtime (S2 §3), and a
-// transcript is never given a past mtime, because Claude Code deletes transcripts older than cleanupPeriodDays
-// (default 30) by mtime: a file parked in the past and left there by a crash could be deleted. Bumped files sit at
-// (now - 2 s) + i ms, i.e. at most a few seconds before now.
+// transcript is never parked in the past, because Claude Code deletes transcripts older than cleanupPeriodDays
+// (default 30) by mtime: a file parked in the past and left there by a crash could be deleted. A file to import keeps
+// its own mtime when it is at most 20 days old (T3 Code dates the thread by it); an older one is moved to just below
+// that 20-day floor, never older (waves.ts bumpTargets).
 //
 // Clock jumps: T3 judges eligibility with ITS clock at import time. A machine that sleeps between the bump and an
 // import call wakes with parked files closer to "now" (a week covers any single call). The guard starts at the wave's
@@ -171,8 +172,8 @@ function inferBatch(waves: Wave[]): Config["batch"] {
 
 /**
  * Runs the waves. Every item is bumped only in its own wave; the next wave is always rebuilt from what is still
- * pending (retries included), in ascending ORIGINAL mtime, so T3's thread order (updatedAt = bump time) follows the
- * original order. Termination: each item is attempted at most MAX_ATTEMPTS times, so the loop ends when every
+ * pending (retries included), in ascending ORIGINAL mtime, so T3's thread order (updatedAt = the file time at import,
+ * bumpTargets) follows the original order. Termination: each item is attempted at most MAX_ATTEMPTS times, so the loop ends when every
  * expected thread id is present or a pass brings no progress for the rest.
  */
 export async function runWaves(ctx: WaveCtx, waves: Wave[]): Promise<WavesResult> {
@@ -348,7 +349,9 @@ export async function runWaves(ctx: WaveCtx, waves: Wave[]): Promise<WavesResult
     for (const k of keep) for (const p of parkedOf.get(k) ?? []) parkedByPath.set(exposure.pathKey(p.st.path), p);
     const parked = [...parkedByPath.values()];
 
-    // `now` is re-read immediately before bumping. Bumped: (now - 2 s) + i ms, asserted in the past (bumpTargets).
+    // `now` is re-read immediately before bumping. Ready files: their own time, or just below the 20-day floor
+    // (bumpTargets; a kept one is still listed, so a write during the wave is caught and the restore is a no-op). A
+    // retry goes just before now, where T3's 64 MiB header budget always reaches it (S2 §4).
     // Parked: now + 7 days + i ms, asserted in the future (never a past mtime: Claude Code's cleanup deletes by mtime).
     const bumpNow = ctx.now();
     if (!clockWithin(bumpNow, waveStart, waveStart)) {
@@ -358,7 +361,7 @@ export async function runWaves(ctx: WaveCtx, waves: Wave[]): Promise<WavesResult
       for (const r of ready) { done.add(r.item); res.deferred.push({ item: r.item, reason: "clock-jump" }); }
       continue;
     }
-    const targets = bumpTargets(ready.length, bumpNow);
+    const targets = bumpTargets(ready.map((r) => r.st.mtimeMs), bumpNow, ready.map((r) => (attempts.get(r.item) ?? 0) > 0));
     const parkTargets = parked.map((_, i) => Math.floor(bumpNow) + PARK_AHEAD_MS + i);
     if (parkTargets.some((t) => !(t > bumpNow))) throw new Error("internal: a park target must lie in the future");
     const files: BumpFile[] = [

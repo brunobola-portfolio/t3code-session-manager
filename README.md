@@ -577,7 +577,8 @@ These come from T3 Code itself; t3sm reports them instead of working around them
   the whole session.
 - **Tool activity** (commands, file edits) is not in the imported timeline, only the
   conversation text.
-- Imported threads show the **import time** as their last activity.
+- A session older than 20 days is dated **20 days ago** in T3 Code, the oldest date its importer takes from t3sm.
+  Newer ones keep their real date. A session T3 Code skipped on that first try is retried dated today.
 - **Compacted sessions** (`/compact` after the import) are not merged.
 - A thread stays on the account its session was run with. To use the other subscription
   for the same work, start a new thread and pick it.

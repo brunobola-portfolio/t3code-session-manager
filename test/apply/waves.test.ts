@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildWaves, bumpTargets, projectCapacity, waveItems, WAVE_COST_CAP, MAX_WAVE_FILES, type Wave } from "../../src/apply/waves.ts";
+import { buildWaves, bumpTargets, IMPORT_DATE_FLOOR_MS, RETRY_LEAD_MS, projectCapacity, waveItems, WAVE_COST_CAP, MAX_WAVE_FILES, type Wave } from "../../src/apply/waves.ts";
+import { WRITTEN_MAX_AGE_MS } from "../../src/apply/materialize.ts";
+import { IMPORT_WINDOW_MS } from "../../src/core/activity.ts";
 import type { PlanItem } from "../../src/core/types.ts";
 import { DAY, NOW, sess } from "../plan/helpers.ts";
 
@@ -79,11 +81,43 @@ test("buildWaves: never more than MAX_WAVE_FILES files in one wave (bump offsets
   assert.ok(MAX_WAVE_FILES <= 2000);
 });
 
-test("bumpTargets: (now - 2 s) + i ms, strictly increasing, never in the future", () => {
+test("bumpTargets: a file up to 20 days old keeps its own time (T3 Code dates its thread by it)", () => {
   const now = 1_800_000_000_123;
-  const t = bumpTargets(90 * 5, now);
-  assert.equal(t[0], now - 2000);
-  for (let k = 1; k < t.length; k++) assert.equal(t[k], t[k - 1]! + 1);
-  assert.ok(t.every((x) => x <= now));
-  assert.throws(() => bumpTargets(2001, now), /future/);
+  const DAY = 86_400_000;
+  const originals = [now - 19 * DAY, now - 3 * DAY, now - 11 * 60_000];
+  assert.deepEqual(bumpTargets(originals, now), originals);
+});
+
+test("bumpTargets: an older file goes just below the 20-day floor, in its original order, below every kept file", () => {
+  const now = 1_800_000_000_123;
+  const DAY = 86_400_000;
+  const floor = Math.floor(now) - IMPORT_DATE_FLOOR_MS;
+  // One wave can list projects one after the other: the input is not sorted across them.
+  const originals = [now - 2 * DAY, now - 400 * DAY, now - 45 * DAY, now - 25 * DAY];
+  const t = bumpTargets(originals, now);
+  assert.equal(t[0], originals[0]);
+  assert.deepEqual([t[1], t[2], t[3]], [floor - 3, floor - 2, floor - 1], "oldest first, all below the floor");
+  assert.ok(t.every((x) => x < now && now - x < IMPORT_WINDOW_MS), "inside T3 Code's window, never in the future");
+  assert.equal(IMPORT_DATE_FLOOR_MS, WRITTEN_MAX_AGE_MS, "the same floor as the files t3sm writes");
+});
+
+test("bumpTargets: a later wave's floor is later, so the order holds across waves", () => {
+  const DAY = 86_400_000;
+  const a = bumpTargets([1_000], 100 * DAY);
+  const b = bumpTargets([2_000], 100 * DAY + 5_000);
+  assert.ok(b[0]! > a[0]!);
+});
+
+test("bumpTargets: a retried file goes just before now, newest of the scan, in original order; the others as before", () => {
+  const now = NOW;
+  const floor = now - IMPORT_DATE_FLOOR_MS;
+  const originals = [now - 90 * DAY, now - 3 * DAY, now - 60 * DAY, now - 40 * DAY, now - 5 * DAY];
+  const t = bumpTargets(originals, now, [true, false, true, false, true]);
+  // Retried: 90 d, 60 d, 5 d (in that order), the last one at now - RETRY_LEAD_MS.
+  assert.deepEqual([t[0], t[2], t[4]], [now - RETRY_LEAD_MS - 2, now - RETRY_LEAD_MS - 1, now - RETRY_LEAD_MS]);
+  assert.equal(t[1], now - 3 * DAY);
+  assert.equal(t[3], floor - 1);
+  for (const x of t) assert.ok(x < now);
+  // Every retried target is above every other target, so T3's newest-first reading reaches it first.
+  assert.ok(Math.min(t[0]!, t[2]!, t[4]!) > Math.max(t[1]!, t[3]!));
 });

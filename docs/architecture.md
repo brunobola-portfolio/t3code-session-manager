@@ -65,7 +65,9 @@ For each wave (at most `batch.projectsPerWave` projects, at most 90 sessions of 
    empty, with its default instance (creating a project imports nothing: spike [S6](spikes/S6-organize.md)); `apply`
    and `sync` name the conversation that holds it, its title and how long ago it was written.
 3. **Journal, then bump.** The original access and modification times of every file about to move are appended to the
-   journal **before** any change. Files of the wave move to just before now, in their original order.
+   journal **before** any change. A file up to 20 days old keeps its own time, so T3 Code dates its thread by the
+   conversation; an older one moves to just below that 20-day floor, in the original order. A retry moves the file to
+   just before now, where T3 Code's newest-first header budget always reaches it.
 4. **Park.** Every other transcript T3 Code could see for those projects (mirror and backup copies, excluded ones,
    sessions of later waves, sessions of the project's linked git worktrees, files that appeared since planning) gets a file time **7 days in the future**. T3 Code
    skips future times (S2 §3), which was verified live with a synthetic file. T3 Code reads metadata newest first, so

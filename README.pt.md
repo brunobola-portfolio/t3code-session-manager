@@ -541,7 +541,9 @@ Vêm do próprio T3 Code; o t3sm indica-os em vez de os contornar.
 - O T3 Code mostra no máximo **200 mensagens visíveis** por thread importada. A retoma usa a sessão completa.
 - A **atividade de ferramentas** (comandos, ficheiros editados) não aparece na timeline importada, só o texto da
   conversa.
-- As threads importadas mostram a **hora da importação** como última atividade.
+- Uma sessão com mais de 20 dias fica com a data de **há 20 dias** no T3 Code, a mais antiga que o importador
+  aceita do t3sm. As mais recentes ficam com a data verdadeira. Uma sessão que o T3 Code saltou nessa primeira
+  tentativa é repetida com a data de hoje.
 - As **sessões compactadas** (`/compact` depois da importação) não são integradas pelo merge.
 - Uma thread fica na conta com que a sessão foi corrida. Para usar a outra subscrição no mesmo trabalho, começa uma
   thread nova e escolhe-a.

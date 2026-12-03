@@ -4,7 +4,7 @@ import { appendFileSync, mkdirSync, statSync, truncateSync, utimesSync, writeFil
 import { join } from "node:path";
 import { PARK_AHEAD_MS, runWaves, type Progress, type WaveCtx } from "../../src/apply/importer.ts";
 import { exposureOf } from "../../src/apply/apply.ts";
-import { buildWaves } from "../../src/apply/waves.ts";
+import { buildWaves, IMPORT_DATE_FLOOR_MS } from "../../src/apply/waves.ts";
 import { Journal } from "../../src/core/journal.ts";
 import type { JournalEntry, PlanItem } from "../../src/core/types.ts";
 import { RpcError } from "../../src/t3/errors.ts";
@@ -524,6 +524,25 @@ test("runWaves: a session T3 never imports is retried once in a later wave, then
   assertRestored(originals(all));
 });
 
+test("runWaves: a file T3 did not import on its dated attempt is retried just before now, and imported", async () => {
+  const now = Date.now();
+  const f = fakeT3({ instances: [inst("claudeAgent", null)] });
+  const s = setup(f, [ROOT]);
+  const old = transcript(f, s.dir, ROOT, now - 90 * DAY);
+  const id = (old.action as { expectedThreadId: string }).expectedThreadId;
+  const seen: number[] = [];
+  f.opts.onImport = () => {
+    seen.push(statSync(old.session.file.path).mtimeMs);
+    f.opts.never = seen.length === 1 ? new Set([id]) : new Set();
+  };
+  const r = await runWaves(s.ctx(), waves([old]));
+  assert.deepEqual(r.imported.map((i) => i.session.nativeId), [old.session.nativeId]);
+  assert.equal(seen.length, 2);
+  assert.ok(Math.abs(seen[0]! - (now - IMPORT_DATE_FLOOR_MS)) < 60_000, `first attempt at the floor: ${now - seen[0]!}`);
+  assert.ok(seen[1]! < Date.now() && Date.now() - seen[1]! < 60_000, `retry just before now: ${Date.now() - seen[1]!}`);
+  assertRestored(originals([old]));
+});
+
 test("runWaves: ProjectChanged from T3 -> project-mismatch after the retry; other projects of the wave still import", async () => {
   const now = Date.now();
   const f = fakeT3({ importError: (pid) => (pid === "p-1" ? new RpcError("agentSessions.import", { _tag: "AgentSessionImportProjectChangedError", projectId: pid }) : null) });
@@ -578,7 +597,7 @@ test("runWaves: a file written during the wave is never moved backwards by the r
   assert.ok(es.some((e) => e.t === "mtime-restore"), "bump resolved in the journal");
 });
 
-test("runWaves: parked files go to the FUTURE (now + 7 days + i ms), bumped ones to just before now; never a past mtime for a parked file", async () => {
+test("runWaves: parked files go to the FUTURE (now + 7 days + i ms), an old file to just below the 20-day floor; never a past mtime for a parked file", async () => {
   const f = fakeT3();
   const s = setup(f);
   const now = Date.now();
@@ -599,7 +618,8 @@ test("runWaves: parked files go to the FUTURE (now + 7 days + i ms), bumped ones
   }
   assert.notEqual(parkedFiles[0]!.targetMtimeMs, parkedFiles[1]!.targetMtimeMs, "+ i ms");
   const bumped = bump.files.find((x) => x.path === a.session.file.path)!;
-  assert.ok(bumped.targetMtimeMs <= Date.now() && bumped.targetMtimeMs > now - 60_000, "bumped just before now");
+  const floor = now - IMPORT_DATE_FLOOR_MS;
+  assert.ok(bumped.targetMtimeMs < floor + 60_000 && bumped.targetMtimeMs > floor - 60_000, "moved to just below the 20-day floor, not to today");
   const firstParkWrite = seen.find((x) => x.path === p1.session.file.path)!;
   assert.ok(firstParkWrite.mtime > now, "the utimes call itself set a future mtime");
 });
@@ -899,6 +919,23 @@ test("runWaves: a single root whose bumped + parked cost alone exceeds the budge
 
 const busyErr = () => Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
 
+test("runWaves: a file up to 20 days old is imported with its own date (T3 Code dates the thread by it), not today's", async () => {
+  const f = fakeT3();
+  const s = setup(f);
+  const now = Date.now();
+  const recent = transcript(f, s.dir, ROOT, now - 3 * DAY);
+  const old = transcript(f, s.dir, ROOT, now - 90 * DAY);
+  const seenAtImport = new Map<string, number>();
+  f.opts.onImport = () => { for (const x of [recent, old]) seenAtImport.set(x.session.nativeId, statSync(x.session.file.path).mtimeMs); };
+  const r = await runWaves(s.ctx(), waves([old, recent]));
+  assert.deepEqual(r.imported.map((i) => i.session.nativeId).sort(), [old.session.nativeId, recent.session.nativeId].sort());
+  assert.ok(near(seenAtImport.get(recent.session.nativeId)!, now - 3 * DAY), "the recent one kept its date while T3 Code read it");
+  const oldAt = seenAtImport.get(old.session.nativeId)!;
+  assert.ok(oldAt < now - IMPORT_DATE_FLOOR_MS + 60_000 && oldAt > now - IMPORT_DATE_FLOOR_MS - 60_000, "the old one at the floor");
+  assert.ok(oldAt < seenAtImport.get(recent.session.nativeId)!, "the order holds");
+  assertRestored(originals([recent, old]));
+});
+
 test("runWaves: a bumped file that stays busy holds its root (deferred file-busy); other roots import; nothing thrown, files restored", async () => {
   const f = fakeT3();
   const s = setup(f, [ROOT, ROOT2]);
@@ -909,7 +946,7 @@ test("runWaves: a bumped file that stays busy holds its root (deferred file-busy
   const { utimes } = await import("node:fs/promises");
   let tries = 0;
   const busy = async (p: string, at: number, mt: number): Promise<void> => {
-    if (p === a2.session.file.path && mt * 1000 > now - 60_000) { tries++; throw busyErr(); } // its bump only
+    if (p === a2.session.file.path && mt * 1000 > now - 30 * DAY) { tries++; throw busyErr(); } // its bump only (the restore goes back to 59 days)
     await utimes(p, at, mt);
   };
   const r = await runWaves(s.ctx({ utimes: busy, busyRetryMs: [1, 1, 1] }), waves([a, a2, b]));

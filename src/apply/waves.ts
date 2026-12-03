@@ -1,8 +1,11 @@
 // Wave packing for the importer (docs/spikes/S2-import.md §5). Pure: no I/O.
 //
 // Every import item goes through a wave, oldest ORIGINAL mtime first across all projects. A wave is the next
-// contiguous slice of that global order, so every item of a wave is at least as new as every item of earlier waves,
-// and T3's thread updatedAt order (= bump time) ends up matching the original order.
+// contiguous slice of that global order, so every item of a wave is at least as new as every item of earlier waves.
+// T3 Code dates an imported thread (updatedAt, settledAt: what its settled shelf shows and sorts by) with the file's
+// mtime at import time (S2 §2.8). bumpTargets keeps a file's own time whenever T3 takes it as it is, so the thread
+// shows when the conversation really happened; only older files move, to just below a 20-day floor, in order. A
+// file retried after a failed attempt goes just before now instead, where T3's scanner reads it first.
 
 import type { Config, PlanItem } from "../core/types.ts";
 import { pathKey } from "../core/paths.ts";
@@ -11,9 +14,15 @@ import { pathKey } from "../core/paths.ts";
 export const WAVE_COST_CAP = 56 * 1024 * 1024;
 /** Hard maximum of bumped files per project per wave (S2 §5). */
 export const HARD_FILES_PER_PROJECT = 90;
-/** Bump offsets are i ms below a base 2 s before now; more than 2000 files would reach "now" (future = ineligible). */
+/** Most files one wave moves: the moved ones get i ms offsets just below the date floor. */
 export const MAX_WAVE_FILES = 1000;
-export const BUMP_LEAD_MS = 2000;
+/**
+ * A file no older than this keeps its own mtime on import; an older one is moved to just below it. Ten days inside
+ * T3 Code's 30-day window (a wave never runs that long: the clock guard stops it after 30 minutes), and the same floor
+ * as the files t3sm writes (materialize.ts WRITTEN_MAX_AGE_MS), so a crash never leaves a file nearer Claude Code's
+ * 30-day cleanup than t3sm's own files are.
+ */
+export const IMPORT_DATE_FLOOR_MS = 20 * 86_400_000;
 
 export interface Wave { projects: { projectRoot: string; items: PlanItem[] }[] }
 
@@ -99,10 +108,30 @@ export function buildWaves(items: PlanItem[], batch: Config["batch"], cost: (ite
   return waves;
 }
 
-/** Bump targets for n files: the i-th (ascending original mtime) gets (now - 2 s) + i ms. Throws unless every target is strictly before now. */
-export function bumpTargets(n: number, now: number): number[] {
-  const base = Math.floor(now) - BUMP_LEAD_MS;
-  const out = Array.from({ length: n }, (_, i) => base + i);
-  if (n > 0 && out[n - 1]! >= now) throw new Error(`bump target not strictly before now, would be in the future (${n} files in one wave); waves hold at most ${MAX_WAVE_FILES}`);
+/** A retried file's target sits this far below "now" (it must not read as a file written under the wave). */
+export const RETRY_LEAD_MS = 2000;
+
+/**
+ * The mtime each ready file gets for its import, by position: its own when it lies in [now - floor, now) (the
+ * thread is then dated by the conversation), else the floor minus k ms, the oldest original lowest, so every moved
+ * file sits below every kept one and keeps the original order.
+ *
+ * `retry[i]`: the file was not imported on an earlier attempt. T3 reads transcript headers newest first within a
+ * 64 MiB budget (S2 §4), so a file far down the order can go unread on a busy machine. A retried file goes just
+ * before now, the newest of the scan and read first (the thread then shows the import day), in original order.
+ * Throws unless every target is before now.
+ */
+export function bumpTargets(originals: readonly number[], now: number, retry: readonly boolean[] = []): number[] {
+  const floor = Math.floor(now) - IMPORT_DATE_FLOOR_MS;
+  const keeps = (o: number): boolean => Number.isFinite(o) && o >= floor && o < now;
+  const order = (a: { o: number; i: number }, b: { o: number; i: number }): number => (a.o - b.o) || (a.i - b.i);
+  const indexed = originals.map((o, i) => ({ o, i }));
+  const retried = indexed.filter(({ i }) => retry[i] === true).sort(order);
+  const moved = indexed.filter(({ o, i }) => retry[i] !== true && !keeps(o)).sort(order);
+  const out = originals.map((o) => (keeps(o) ? o : NaN));
+  moved.forEach(({ i }, k) => { out[i] = floor - moved.length + k; });
+  const top = Math.floor(now) - RETRY_LEAD_MS;
+  retried.forEach(({ i }, k) => { out[i] = top - retried.length + 1 + k; });
+  if (out.some((t) => !(t < now))) throw new Error("internal: a bump target must lie before now");
   return out;
 }

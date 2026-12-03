@@ -95,7 +95,7 @@ Per wave:
 - **Rationale:**
   - Bumped files are the newest in every scan, so they are read first within the 64 MiB per-source metadata budget (§4).
   - The thread's `updatedAt`/`settledAt` = the transcript mtime at import time (§2.8). Later waves get later wall-clock bump times, and within a wave the i-ms offsets keep the order. T3's `updatedAt` order across all imported threads therefore matches the original order.
-- **Residual (documented, accepted):** imported threads show the import time as their last activity; their relative order is preserved.
+- **Since 0.6.1:** a file up to 20 days old keeps its own mtime, so its thread is dated by the conversation; an older one moves to just below now − 20 days, oldest first (`waves.ts` `bumpTargets`). Before, every file moved to just before now and every imported thread showed the import time on T3 Code's settled shelf, which sorts by `settledAt`. A retried file still goes to just before now (§4: read first under the 64 MiB budget), so the date rule never costs an import.
 - **Rejected alternative:** bumping into the oldest hour of the window (`now − 30 d + 1 h + rank s`). It starves the metadata budget: every natural in-window file is read first, costing 37.6 MiB (`~/.claude`) + 30.1 MiB (`~/.claude-org`), measured read-only. With two Claude homes, the bumped files would never be read.
 
 Limits. **These are ESTIMATES, not measured values.** They are derived from the ~52 KiB mean cwd-read cost (§4) and the budget guard. This spike exercised only 3 importable files (6 eligible) per call; nothing near 50 files per project or 5 projects per wave was run live. **Controller ruling for Task 16 defaults: `{filesPerProject: 50, projectsPerWave: 5}`.**

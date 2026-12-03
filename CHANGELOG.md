@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Imported threads keep their real date.** A session from the last 20 days shows in T3 Code when it really
+  happened, not as today; an older one shows as 20 days ago, in its original order.
 - **Older T3 Code builds connect again.** A T3 Code that answered "websocket ticket request failed (HTTP 404)" now
   gets the ticket the way its own app asks for it, so `t3sm doctor` and every command work there.
 
