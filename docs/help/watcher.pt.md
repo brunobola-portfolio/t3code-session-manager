@@ -23,3 +23,6 @@ pararam.
 - Para no arranque, ou os ciclos continuam a falhar: o `t3sm doctor` diz porquê.
 - "Another t3sm run is in progress": uma sincronização está a meio do seu trabalho; os comandos de agendamento só param
   o vigilante entre execuções, por isso tenta outra vez daqui a pouco.
+- No Windows, "Acesso negado" do `schtasks.exe /Create`: a tarefa foi criada numa shell aberta como Administrador, e a
+  tua própria shell não a consegue substituir. Numa shell aberta como Administrador corre
+  `schtasks /Delete /TN "t3code-session-manager sync" /F`; depois, na tua própria shell, `t3sm schedule install --watch --yes`.

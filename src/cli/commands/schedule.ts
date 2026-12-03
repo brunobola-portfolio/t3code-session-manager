@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { stateDir } from "../../core/paths.ts";
 import { ConfigError, DEFAULT_SCHEDULE_MINUTES, loadConfig } from "../../core/config.ts";
 import {
-  ScheduleError, defaultBinPath, installSchedule, realRunner, removeSchedule, scheduleSpec, scheduleStatus, type CommandRunner, type ScheduleFs, type ScheduleSpec,
+  ScheduleError, TASK_NAME, defaultBinPath, installSchedule, schedulerRefused, realRunner, removeSchedule, scheduleSpec, scheduleStatus, type CommandRunner, type ScheduleFs, type ScheduleSpec,
 } from "../../ops/schedule.ts";
 import { pidAlive, readHeartbeat, realClock } from "../../ops/watch.ts";
 import { markGoneWatcher, stopWatcher as realStopWatcher, type StopResult } from "../../ops/watcherControl.ts";
@@ -167,7 +167,14 @@ export async function scheduleCommand(args: string[], io: Io, deps: ScheduleComm
   const locked = async (fn: () => Promise<number>): Promise<number> => {
     const lock = await (deps.lock ?? acquireLock)(dir);
     if (!lock) { reportLockBusy(io); return 0; }
-    try { return await fn(); } finally { await lock.release(); }
+    try { return await fn(); } catch (e) {
+      // Windows refuses to replace a task made from an Administrator shell: say how to remove it there.
+      if (e instanceof ScheduleError && schedulerRefused(e.message)) {
+        io.stderr(`${e.message}\n${ui.t("schedule.refused", { task: TASK_NAME })}\n`);
+        return 1;
+      }
+      throw e;
+    } finally { await lock.release(); }
   };
   const nodePath = deps.nodePath ?? process.execPath;
   const binPath = deps.binPath ?? defaultBinPath();

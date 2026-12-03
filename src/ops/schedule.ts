@@ -287,6 +287,15 @@ export const realRunner: CommandRunner = (cmd, args, opts) => new Promise((resol
   child.stdin.end(opts?.input ?? "");
 });
 
+/**
+ * Whether Windows refused to register t3sm's scheduled task again (access denied, in any language). It happens when the
+ * task was created from a shell opened as Administrator: a normal shell cannot replace it. The fix is to remove it
+ * from such a shell (`schtasks /Delete /TN "t3code-session-manager sync" /F`), then `t3sm schedule install` again.
+ */
+export function schedulerRefused(text: string): boolean {
+  return /schtasks(?:\.exe)?\s+\/Create failed:.*(?:denied|negado|refus|verweigert|negato|denegado|0x80070005)/i.test(text);
+}
+
 export class ScheduleError extends Error {
   override name = "ScheduleError";
 }

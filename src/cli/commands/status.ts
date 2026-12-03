@@ -28,6 +28,7 @@ import type { Config, JournalEntry, Plan } from "../../core/types.ts";
 import { REPEATED_FAILURES, readSyncStatus, readUpdateFailure, recordsUndecided, updateFailureText, type NeedsAttention, type UpdateFailure } from "../../ops/syncStatus.ts";
 import { pidAlive, readHeartbeat } from "../../ops/watch.ts";
 import { watcherHealth, type WatcherHealth } from "../../ops/watcherHealth.ts";
+import { TASK_NAME, schedulerRefused } from "../../ops/schedule.ts";
 import { classify, readPendingUpdate, readUpdateState } from "../../ops/updater.ts";
 import { ownPackageName } from "../../ops/update.ts";
 import { isLegacyPackage, renamedRelease } from "../../ops/switchPackage.ts";
@@ -102,6 +103,10 @@ const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 /** An install this recent is mentioned (info) with the way to read what changed. */
 const RECENT_INSTALL_MS = 7 * DAY;
+/** How long before stopping the watcher an update's run may have started (an install from GitHub builds the package). */
+const RESTART_RUN_MS = 30 * MIN;
+/** Clock slack between the update's run id and the watcher's stop time. */
+const START_SLACK_MS = MIN;
 /** Titles named in one item at most. */
 const NAMES_SHOWN = 3;
 /** Caps for an item's text and command (shownText cuts the middle). */
@@ -246,11 +251,31 @@ function repeatedFailures(entries: JournalEntry[]): Map<string, { harness: strin
   return byReason;
 }
 
-function watcherItems(h: WatcherHealth, t3Running: boolean, now: number): StatusItem[] {
+/**
+ * The update that stopped the watcher to restart it, when it recorded that the restart failed: installed, but no new
+ * watcher. `error` is the problem the updater recorded (src/ops/updater.ts restart).
+ */
+interface FailedRestart { to: string; error: string }
+
+function notRestartedItem(f: FailedRestart): StatusItem {
+  const refused = schedulerRefused(f.error);
+  return item("needs-you", "watcher-not-restarted",
+    (w) => w.t(refused ? "status.watcher.notRestartedRefused" : "status.watcher.notRestarted", { version: f.to, task: TASK_NAME, error: shownText(f.error, 200) }),
+    refused ? "t3sm schedule install --watch --yes" : "t3sm schedule restart");
+}
+
+function watcherItems(h: WatcherHealth, t3Running: boolean, now: number, failedRestart: FailedRestart | null = null): StatusItem[] {
   const restart = "t3sm schedule restart";
+  if ((h.state === "stopped" && h.restarting) || h.state === "restart-lost") {
+    if (failedRestart !== null) return [notRestartedItem(failedRestart)];
+  }
   switch (h.state) {
     case "none": return [];
     case "stopped": {
+      if (h.restarting) {
+        const since = now - (time(h.stoppedAt) ?? now);
+        return [item("info", "watcher-restarting", (w) => w.t("status.watcher.restarting", { ago: w.ago(since) }), null)];
+      }
       const ago = now - (time(h.stoppedAt) ?? now);
       return [item("info", "watcher-stopped", (w) => w.t("status.watcher.stopped", { ago: w.ago(ago) }), null)];
     }
@@ -356,7 +381,16 @@ export async function collectStatus(dir: string, home: string, d: Required<Statu
   // ---------- items, in the order of spec §5.5 ----------
   const items: StatusItem[] = [];
   const na = fields.needsAttention;
-  items.push(...watcherItems(health, t3Running, now));
+  // The update that stopped the watcher to restart it (its run started at most RESTART_RUN_MS before the stop) and
+  // recorded that the restart failed.
+  const stoppedAt = health.state === "stopped" || health.state === "restart-lost" ? time(health.stoppedAt) : null;
+  const restartUpdate = stoppedAt === null ? undefined : [...entries].reverse().find((e): e is Extract<JournalEntry, { t: "update" }> => {
+    if (e.t !== "update" || e.outcome !== "installed" || typeof e.error !== "string" || e.error === "") return false;
+    const at = runIdTime(e.runId);
+    return at !== null && at <= stoppedAt + START_SLACK_MS && stoppedAt - at <= RESTART_RUN_MS;
+  });
+  const failedRestart = restartUpdate && parseSemver(restartUpdate.to) !== null ? { to: restartUpdate.to, error: restartUpdate.error! } : null;
+  items.push(...watcherItems(health, t3Running, now, failedRestart));
   // A watcher that stopped at start-up never wrote a heartbeat: the clean stop before it (or nothing) would read as
   // "All good". sync.log's last line says it, when it is newer than anything the heartbeat records.
   const hbLatest = hb === null ? null : Math.max(...[hb.startedAt, hb.lastCycleAt, hb.stoppedAt].map((x) => time(x) ?? -Infinity));

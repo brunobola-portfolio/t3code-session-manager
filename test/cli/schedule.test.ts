@@ -266,3 +266,22 @@ test("schedule status words the watcher's restart, update and start-up lines too
     for (const out of [e, p]) assert.doesNotMatch(out, /restart from|update-check|startup-error|socket-dir|version-unknown|from=|to=|rolled-back|\/tmp/, out);
   }
 });
+
+test("install whose task Windows refuses to replace (made from an Administrator shell): exit 1, and says how to remove it there", async () => {
+  const s = setup({ how: "none", pid: null, running: false }, { installed: true });
+  const inner = s.deps.runner!;
+  s.deps.runner = async (cmd, args, o) => (args[0] === "/Create" ? { code: 1, stdout: "", stderr: "ERROR: Acesso negado.\r\n" } : inner(cmd, args, o));
+  assert.equal(await scheduleCommand(["install", "--watch", "--yes"], s.io, s.deps), 1);
+  assert.match(s.err(), /schtasks\.exe \/Create failed: ERROR: Acesso negado\./);
+  assert.ok(s.err().includes('schtasks /Delete /TN "t3code-session-manager sync" /F'), s.err());
+  assert.match(s.err(), /Administrator/);
+});
+
+test("schedulerRefused: only schtasks /Create refusing access, in any language", async () => {
+  const { schedulerRefused } = await import("../../src/ops/schedule.ts");
+  assert.equal(schedulerRefused("schtasks.exe /Create failed: ERROR: Access is denied."), true);
+  assert.equal(schedulerRefused("the watcher could not be started again (schtasks.exe /Create failed: ERROR: Acesso negado.); 0.7.1 is installed"), true);
+  assert.equal(schedulerRefused("schtasks.exe /Create failed: FEHLER: Zugriff verweigert"), true);
+  assert.equal(schedulerRefused("schtasks.exe /Run failed: ERROR: Access is denied."), false, "another call");
+  assert.equal(schedulerRefused("schtasks.exe /Create failed: ERROR: The task XML is malformed."), false, "another reason");
+});

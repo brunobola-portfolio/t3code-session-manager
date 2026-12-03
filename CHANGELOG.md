@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **`accounts --init` and `--rename` ask before they write.** Off a terminal they need `--yes`; on a terminal,
+  `--init --force` and a rename ask first, like every other command that writes.
+
+### Fixed
+
+- **A watcher the update could not start again needs you at once.** `t3sm status` said it was stopped and sync ran on
+  its schedule; it now says the restart failed, and while one is under way, that it is restarting.
+- **A scheduled task Windows will not replace says how to fix it.** When it was made from an Administrator shell,
+  `t3sm update`, `schedule install` and `status` say to remove it there, then run `schedule install` again.
+- **`accounts --init` with no Claude account found writes nothing.** It used to write a config.json every later
+  command rejected; it now says to open Claude Code once and run it again.
+
 ## [0.7.1] - 2026-12-03
 
 From 0.8.0 the npm package is called `t3sm`, like the command, and this release prepares installs under the old name

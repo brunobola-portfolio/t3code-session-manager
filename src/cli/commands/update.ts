@@ -31,7 +31,7 @@ import { UPDATE_CHECK_RETRY_MS, autoTarget, requestUpdateRetry } from "../../ops
 import { notifyOnce, systemNotifier, updateNotice, UPDATE_FAILED_REASON, type Notifier } from "../../ops/notify.ts";
 import { recordUpdateOutcome } from "../../ops/syncStatus.ts";
 import { appendSyncLog } from "../../ops/sync.ts";
-import { defaultBinPath } from "../../ops/schedule.ts";
+import { TASK_NAME, defaultBinPath, schedulerRefused } from "../../ops/schedule.ts";
 import { LEGACY_PACKAGE_NAMES, beforeRename, isLegacyPackage, renamedRelease, switchPackage, type SwitchOutcome } from "../../ops/switchPackage.ts";
 import { stopWatcher } from "../../ops/watcherControl.ts";
 import { realClock, type Clock, type Heartbeat } from "../../ops/watch.ts";
@@ -388,7 +388,8 @@ async function manual(c: Ctx, choice: UpdateSource | "github" | "npm" | null, ye
   if (r.outcome === "installed") {
     say(note("ok", t("update.updated", { from: installed, to: latest })));
     // Installed, but the watcher could not be restarted into it (it did not stop, or the scheduler call failed).
-    if (r.error !== undefined) say(note("warn", t("update.notRestarted", { error: shownText(r.error, 300) })));
+    // Windows refusing to replace the task (made from an Administrator shell) refuses `schedule restart` the same way.
+    if (r.error !== undefined) say(note("warn", t(schedulerRefused(r.error) ? "update.notRestartedRefused" : "update.notRestarted", { error: shownText(r.error, 300), task: TASK_NAME })));
     if (source.kind !== "folder") {
       const text = (c.deps.readChangelog ?? (() => { try { return readFileSync(join(c.root, "CHANGELOG.md"), "utf8"); } catch { return null; } }))();
       const sections = text === null ? [] : sectionsBetween(text, installed, latest);

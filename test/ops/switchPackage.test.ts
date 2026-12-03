@@ -174,3 +174,14 @@ test("switch: npm's global folder behind a link (nvm-windows, Homebrew) is the s
   broken.d.realpath = () => Promise.reject(new Error("ENOENT"));
   assert.equal((await switchPackage(broken.d)).outcome, "switched", "a path that cannot be resolved is compared as written");
 });
+
+test("switch whose watcher task Windows refuses to replace: switched, and the warning says how to remove the task as Administrator", async () => {
+  const h = harness();
+  h.d.restartWatcher = async () => { throw new Error("schtasks.exe /Create failed: ERROR: Access is denied."); };
+  const r = await switchPackage(h.d);
+  assert.equal(r.outcome, "switched");
+  if (r.outcome !== "switched") return;
+  assert.equal(r.warnings.length, 1);
+  assert.ok(r.warnings[0]!.includes('schtasks /Delete /TN "t3code-session-manager sync" /F'), r.warnings[0]);
+  assert.match(r.warnings[0]!, /t3sm schedule install --watch --yes/);
+});
