@@ -22,3 +22,6 @@ after they go idle. `t3sm status` says when it is not running, runs an older t3s
 - It stops at start-up, or its cycles keep failing: `t3sm doctor` says why.
 - "Another t3sm run is in progress": a sync is in the middle of its work; the schedule commands stop the watcher only
   between runs, so try again in a moment.
+- On Windows, "Access is denied" from `schtasks.exe /Create`: the task was created from a shell opened as
+  Administrator, and your own shell cannot replace it. In a shell opened as Administrator run
+  `schtasks /Delete /TN "t3code-session-manager sync" /F`, then in your own shell `t3sm schedule install --watch --yes`.

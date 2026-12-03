@@ -391,6 +391,48 @@ test("watcher gone, restart without successor, late cycles, failing streak: need
   assert.equal(st.j.items.find((i) => i.key === "watcher-stopped")?.level, "info");
 });
 
+test("a watcher stopped to restart into a new t3sm says so; an update that could not start it again needs you at once, with the fix", async () => {
+  const { newRunId } = await import("../../src/core/journal.ts");
+  // Within the restart window, with no failed restart recorded: it is restarting, not "runs on its schedule".
+  const r = setup();
+  r.status({ ...LIVE, stoppedAt: ago(2 * MIN), reason: "restart" });
+  const ri = (await report(r)).j.items.find((i) => i.key === "watcher-restarting")!;
+  assert.equal(ri.level, "info");
+  assert.match(ri.text, /restart into a newer t3sm/);
+  assert.doesNotMatch(ri.text, /on its schedule/);
+  // The update after that stop could not start the watcher again (Windows refused to replace the task).
+  const f = setup();
+  f.status({ ...LIVE, stoppedAt: ago(3 * MIN), reason: "restart" });
+  await new Journal(join(f.state, "journal.jsonl")).append({
+    t: "update", runId: newRunId(new Date(NOW - 3 * MIN)), from: "0.6.0", to: "0.7.1", source: { kind: "github", repo: "demo-owner/demo-app" }, outcome: "installed",
+    error: "the watcher could not be started again (schtasks.exe /Create failed: ERROR: Access is denied.); 0.7.1 is installed and starts with the next watcher",
+  } as never);
+  const fr = await report(f);
+  assert.equal(fr.j.level, "needs-you");
+  const fi = fr.j.items.find((i) => i.key === "watcher-not-restarted")!;
+  assert.equal(fi.level, "needs-you");
+  assert.match(fi.text, /could not be started again/);
+  assert.equal(fi.command, "t3sm schedule install --watch --yes");
+  assert.match(JSON.stringify(fi), /Administrator/, "says the task must be removed from a shell opened as Administrator first");
+  assert.equal(fr.j.items.some((i) => i.key === "watcher-restarting"), false);
+  // Another restart failure (not the scheduler refusing): restart it.
+  const o = setup();
+  o.status({ ...LIVE, stoppedAt: ago(3 * MIN), reason: "restart" });
+  await new Journal(join(o.state, "journal.jsonl")).append({
+    t: "update", runId: newRunId(new Date(NOW - 3 * MIN)), from: "0.6.0", to: "0.7.1", source: { kind: "github", repo: "demo-owner/demo-app" }, outcome: "installed",
+    error: "the running watcher (pid 7) did not stop; 0.7.1 is installed and starts with the next watcher",
+  } as never);
+  assert.equal((await report(o)).j.items.find((i) => i.key === "watcher-not-restarted")?.command, "t3sm schedule restart");
+  // An older update's problem does not count against a later clean stop.
+  const old = setup();
+  old.status({ ...LIVE, stoppedAt: ago(2 * MIN), reason: "restart" });
+  await new Journal(join(old.state, "journal.jsonl")).append({
+    t: "update", runId: newRunId(new Date(NOW - 3 * HOUR)), from: "0.5.0", to: "0.6.0", source: { kind: "github", repo: "demo-owner/demo-app" }, outcome: "installed",
+    error: "the watcher could not be started again (boom); 0.6.0 is installed and starts with the next watcher",
+  } as never);
+  assert.equal((await report(old)).j.items.some((i) => i.key === "watcher-restarting"), true);
+});
+
 test("41 undecided gives needs-you with t3sm start", async () => {
   // The newest plan holds the questions; no cycle recorded them (an old watcher never did).
   const s = setup();

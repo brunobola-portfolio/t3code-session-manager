@@ -21,6 +21,10 @@ with one yes. `accounts --init` and `--rename` ask first, and `--init` with no C
 
 ### Fixed
 
+- **A watcher the update could not start again needs you at once.** `t3sm status` said it was stopped and sync ran on
+  its schedule; it now says the restart failed, and while one is under way, that it is restarting.
+- **A scheduled task Windows will not replace says how to fix it.** When it was made from an Administrator shell,
+  `t3sm update`, `schedule install` and `status` say to remove it there, then run `schedule install` again.
 - **`accounts --init` with no Claude account found writes nothing.** It used to write a config.json every later
   command rejected; it now says to open Claude Code once and run it again.
 

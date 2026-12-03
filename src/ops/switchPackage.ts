@@ -12,6 +12,7 @@ import { Journal, newRunId } from "../core/journal.ts";
 import { acquireLock, type Lock } from "../core/lock.ts";
 import type { CommandRunner, RunResult } from "../core/run.ts";
 import { sameCwd } from "../core/paths.ts";
+import { TASK_NAME, schedulerRefused } from "./schedule.ts";
 import { compareSemver, parseSemver } from "../core/semver.ts";
 import type { UpdateSource } from "../core/types.ts";
 import { INSTALL_TIMEOUT_MS, QUERY_TIMEOUT_MS, newestRelease, readUpdateState, releaseSpecOf, releaseVersions, writeUpdateState } from "./updater.ts";
@@ -144,7 +145,12 @@ export async function switchPackage(d: SwitchDeps): Promise<SwitchOutcome> {
       source: src, lastCheckAt: state?.lastCheckAt ?? null, previous: { version: target, spec: releaseSpecOf(src, target) }, available: null,
       skip: (state?.skip ?? []).filter((v) => compareSemver(v, target) > 0),
     }).catch(() => warnings.push("update.json could not be written; the next t3sm update finds the source again"));
-    await d.restartWatcher(newBin).catch((e: unknown) => { warnings.push(`the watcher could not be started again (${e instanceof Error ? e.message : String(e)}); run: t3sm schedule restart`); });
+    await d.restartWatcher(newBin).catch((e: unknown) => {
+      const why = e instanceof Error ? e.message : String(e);
+      warnings.push(schedulerRefused(why)
+        ? `the watcher could not be started again: Windows refused to replace its scheduled task (${why}), probably created from a shell opened as Administrator; remove it there with schtasks /Delete /TN "${TASK_NAME}" /F, then run: t3sm schedule install --watch --yes`
+        : `the watcher could not be started again (${why}); run: t3sm schedule restart`);
+    });
     return done({ outcome: "switched", version: target, warnings });
   } finally {
     await lock.release();

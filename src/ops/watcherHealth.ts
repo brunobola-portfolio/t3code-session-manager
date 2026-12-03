@@ -26,7 +26,8 @@ export const CYCLE_SLACK_MS = 10 * 60_000;
 
 export type WatcherHealth =
   | { state: "none" }
-  | { state: "stopped"; pid: number; stoppedAt: string }
+  /** restarting: it stopped to restart into a newer install, and a successor may still come (within RESTART_LOST_MS). */
+  | { state: "stopped"; pid: number; stoppedAt: string; restarting: boolean }
   | { state: "restart-lost"; pid: number; stoppedAt: string }
   | { state: "gone"; pid: number; lastCycleAt: string | null }
   | { state: "no-version"; pid: number }
@@ -48,7 +49,7 @@ export function watcherHealth(hb: Heartbeat | null, o: WatcherHealthInput): Watc
   if (hb.stoppedAt) {
     const at = Date.parse(hb.stoppedAt);
     if (hb.reason === "restart" && Number.isFinite(at) && o.now - at > RESTART_LOST_MS) return { state: "restart-lost", pid: hb.pid, stoppedAt: hb.stoppedAt };
-    return { state: "stopped", pid: hb.pid, stoppedAt: hb.stoppedAt };
+    return { state: "stopped", pid: hb.pid, stoppedAt: hb.stoppedAt, restarting: hb.reason === "restart" };
   }
   if (!o.pidAlive(hb.pid)) return { state: "gone", pid: hb.pid, lastCycleAt: hb.lastCycleAt ?? null };
   // Stale version: the watcher checks the install after every cycle and restarts into a new one. One that had a cycle

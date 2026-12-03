@@ -540,6 +540,19 @@ test("update --yes whose watcher could not be restarted: installed (exit 0), and
   }
 });
 
+test("update --yes whose scheduled task Windows refused to replace: installed, and says to remove it as Administrator, then schedule install", async (t) => {
+  const h = await harness(t);
+  h.deps.watcher = { stop: async () => ({ how: "request", pid: 4242, running: false }), restart: async () => { throw new Error("schtasks.exe /Create failed: ERROR: Access is denied."); } };
+  h.deps.readHeartbeat = async () => null;
+  const f = fakeIo({ env: h.env });
+  assert.equal(await updateCommand(["--yes"], f.io, h.deps), 0);
+  const out = f.out().replace(/\s+/g, " ");
+  assert.match(out, /Administrator/);
+  assert.ok(out.includes('schtasks /Delete /TN "t3code-session-manager sync" /F'), out);
+  assert.ok(out.includes("t3sm schedule install --watch --yes"), out);
+  assert.doesNotMatch(out, /to restart it now: t3sm schedule restart/, "a restart would be refused the same way");
+});
+
 // ---------- the npm registry ----------
 
 const NPM_SRC: UpdateSource = { kind: "npm", name: "demo-app" };
