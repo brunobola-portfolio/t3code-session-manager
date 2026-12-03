@@ -69,18 +69,24 @@ conversation a new title or show it inside its project.
 
 These commands change files or T3 Code: `apply`, `dedupe`, `quarantine`, `merge --all`,
 `merge --session <id>`, `recover <session id>`, `cloud pull <id...>` (or `cloud pull --all`: clones repositories, writes sessions, joins a session continued on both sides into one thread, and may fast-forward a branch in a checkout t3sm itself made), `rollback`, `accounts --apply`, `accounts --rename`,
-`accounts --init`, `schedule install`, `schedule remove`, `schedule restart`, `sync` (without `--dry-run`),
+`accounts --init` and `accounts --init --force` (it replaces config.json's account list), `schedule install`, `schedule remove`, `schedule restart`, `sync` (without `--dry-run`),
 `organize` (with or without `--ai-titles`), `organize --undo`, `projects rename --suggest`, `projects set`, `projects unset`,
 `doctor --repair`, `journal compact` (it rewrites t3sm's journal, keeping a backup) and `update` without `--check` or
 `--dry-run` (it reinstalls t3sm itself with npm;
-also `update --from <folder>`, `update --source npm` and `update --source github`), and `update --auto on|off` (a preference switch in config.json, like `projects unset`: it needs no `--yes`,
-but still ask first).
+also `update --from <folder>`, `update --source npm` and `update --source github`), and `update --auto on|off` (a preference switch in config.json).
+
+Two more write, and you never run them: `start` (the guided set-up; it is interactive, so suggest that the user runs
+`t3sm start` in their own terminal) and `update --auto-run` (internal: the background watcher's update child).
 
 - Run them only after the user has said yes, in this conversation, to that exact command.
   A yes to an earlier command or to a plan "in general" is not a yes to the next one.
-- Your shell is not a terminal, so they need `--yes` to proceed. Add `--yes` only after
+- Your shell is not a terminal, so most of them need `--yes` to proceed. Add `--yes` only after
   that explicit yes. `--allow-untested` only hides the untested-version warning; add it
   only if the user asks.
+- `sync`, `doctor --repair`, `projects unset` and `update --auto on|off` take no `--yes`: they write as soon as they
+  run, so the user's yes to that exact command is the only gate.
+- `cloud pull` (also with `--dry-run`) off a terminal needs `--base <folder>` (the folder it clones into) until
+  `cloud.baseDir` is set in config.json; ask the user which folder, never pick one yourself.
 - Before `dedupe`, `quarantine`, `recover`, `cloud pull`, `rollback`, `organize`, `organize --undo`, `journal compact` or
   `projects rename --suggest`, run the same command with `--dry-run` and show the user
   what would move, change or be undone.
@@ -88,14 +94,20 @@ but still ask first).
   (`organize --undo <run> --yes`): take it from `t3sm runs` or the dry run, and say which
   run it is.
 
-Read-only, safe to run without asking: `doctor`, `scan`, `stats` (or `stats --json`), `plan` (or `plan --html`), `apply --dry-run`,
-`accounts` (no option; emails are masked, do not add `--show-emails` unless asked), `runs`, `status` (or `status --json`), `merge` (no option) or `merge --dry-run`, `recover <session id> --dry-run`, `cloud` (or `cloud --json`: lists cloud sessions through the user's own `claude`; no tokens), `cloud pull ... --dry-run`, `sync --dry-run`,
-`organize --dry-run` (also with `--ai-titles`: a dry run asks T3 Code for nothing), `organize --undo --dry-run`, `projects` (no option),
-`projects rename --suggest --dry-run`, `journal compact --dry-run`, `schedule status`, `schedule install|remove|restart --dry-run`, `update --check`, `update --dry-run`, `changelog`
+Read-only, safe to run without asking: `doctor` (or `doctor --json`), `scan` (or `scan --json`), `stats` (or `stats --json`), `apply --dry-run`,
+`accounts` (no option; emails are masked, do not add `--show-emails` unless asked), `runs` (or `runs --json`), `status` (or `status --json`), `merge` (no option), `merge --dry-run`, `merge --session <id> --dry-run`, `merge --all --dry-run`, `recover <session id> --dry-run`, `sync --dry-run`,
+`dedupe --dry-run`, `quarantine --dry-run`, `rollback --run <id> --dry-run`,
+`organize --dry-run` (also with `--ai-titles`: a dry run asks T3 Code for nothing), `organize --undo --dry-run`, `projects` (or `projects --json`),
+`projects set ... --dry-run`, `projects unset --dry-run`, `projects rename --suggest --dry-run`, `journal compact --dry-run`, `schedule status`, `schedule install|remove|restart --dry-run`, `update --check`, `update --dry-run`, `update --auto on|off --dry-run`, `changelog`
 (or `changelog --since <version>`), `help` (or `help <topic>`: what a message means and what to do, in the user's
 language), every `--help`. `update --check` and `update --dry-run` look up
-the newest release online (t3sm's only network call besides installing a release with npm and the optional plugin
-install through `claude plugin`); they install nothing.
+the newest release online; they install nothing.
+
+`plan` (or `plan --html`, `plan --json`) changes nothing in T3 Code or in the agents' folders, so it needs no yes, but it
+writes t3sm's own state: the plan under `runs/`, the discovery cache, and config.json on the first run.
+
+Ask first, because they go online through the user's own `claude` (no tokens spent): `cloud` (or `cloud --json`: lists the
+user's claude.ai/code sessions) and `cloud pull ... --dry-run`.
 
 ## Workflow
 
@@ -153,8 +165,8 @@ change journaled and undone with `t3sm rollback --run <id>`:
   thread with the same title; the old one archived);
 - once a day, installs a newer patch or minor t3sm release by itself and restarts into it, rolling back if the new
   version does not start within 2 minutes (`update.auto`; `t3sm update --auto off` turns it off); a major release is
-  only announced. The release lookup is t3sm's only network call (installing then downloads the release with npm; the
-  optional plugin install goes through `claude plugin`). A rolled-back update is only worth knowing in `t3sm status`:
+  only announced. The release lookup is the watcher's only network call (installing then downloads the release with
+  npm). A rolled-back update is only worth knowing in `t3sm status`:
   the previous version runs again, and the automatic check skips that version (`t3sm update` can still install it).
 
 Conversations started in T3 Code are never imported again; one whose thread the user deleted comes back as a copy

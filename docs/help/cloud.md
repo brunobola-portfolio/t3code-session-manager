@@ -19,8 +19,9 @@ anything: listing and pulling cost no tokens.
 - `t3sm start` has the same in its cloud step: it lists, you pick, and one yes pulls them.
 - `t3sm cloud pull <id>` shows what it will do and asks once. `--dry-run` only shows it. `--all` takes every session
   that is not here yet or has new turns in the cloud (newer there, or continued on both sides).
-- The first pull asks for a base folder for the repositories (`<folder>/<owner>/<repository>`) and saves it in
-  config.json as `cloud.baseDir`. `--base <folder>` uses another one for a single run.
+- The first pull asks for a base folder for the repositories (`<folder>/<owner>/<repository>`), only in a terminal,
+  and saves it in config.json as `cloud.baseDir` when config.json already exists. Outside a terminal (a script, an
+  agent), pass `--base <folder>`, also with `--dry-run`. `--base <folder>` also uses another folder for a single run.
 
 ## When something goes wrong
 

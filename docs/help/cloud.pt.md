@@ -20,8 +20,9 @@ chamado: listar e trazer não gastam tokens.
 - `t3sm cloud pull <id>` mostra o que vai fazer e pergunta uma vez. `--dry-run` só mostra. `--all` leva todas as
   sessões que ainda não estão aqui ou que têm turnos novos na cloud (mais recentes lá, ou continuadas nos dois
   lados).
-- A primeira vez pergunta uma pasta base para os repositórios (`<pasta>/<dono>/<repositório>`) e guarda-a no
-  config.json como `cloud.baseDir`. `--base <pasta>` usa outra só nessa execução.
+- A primeira vez pergunta uma pasta base para os repositórios (`<pasta>/<dono>/<repositório>`), só num terminal, e
+  guarda-a no config.json como `cloud.baseDir` quando o config.json já existe. Fora de um terminal (um script, um
+  agente), passa `--base <pasta>`, também com `--dry-run`. `--base <pasta>` também usa outra pasta só nessa execução.
 
 ## Quando algo corre mal
 
