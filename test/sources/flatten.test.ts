@@ -9,5 +9,6 @@ test("cutAt and clip never end on half of a character (a high surrogate): the em
   assert.equal(cutAt(s, 99), s);
   assert.equal(clip(s, 10), "a".repeat(9) + "…");
   const line = toolLine("bash", "a".repeat(TOOL_TEXT_MAX - 4), "😀 done");
-  assert.ok(line.isWellFormed(), "a clipped tool line is well-formed UTF-16");
+  assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(line), "no lone high surrogate in a clipped tool line");
+  assert.ok(line.endsWith("…") && !line.includes("😀"), "clipped before the emoji, not through it");
 });

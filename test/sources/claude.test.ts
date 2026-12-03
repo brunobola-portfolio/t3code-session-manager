@@ -636,7 +636,7 @@ test("a transcript or projects folder whose stat fails (EACCES) goes to lastErro
     assert.ok(a.lastErrors.some((e) => e.path === victim && e.error === "EACCES"), "the transcript is reported");
     assert.ok(a.lastErrors.some((e) => e.path === join(c.b, "projects") && e.error === "EACCES"), "the account's projects folder is reported");
     assert.equal(await a.isAvailable(c.env), true, "one readable account is enough");
-    assert.deepEqual(await a.watchRoots(c.env), [join(c.a, "projects")]);
+    assert.deepEqual(await a.watchRoots!(c.env), [join(c.a, "projects")]);
   } finally {
     fsp.stat = realStat;
     syncBuiltinESMExports();
