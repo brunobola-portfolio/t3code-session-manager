@@ -50,6 +50,8 @@ import `src/`.
 | `convert.live.test.ts` | One synthetic OpenCode-style session converted, imported, and resumed with `claude --resume -p` (Windows; spends a few tokens) |
 | `merge.live.test.ts` | Import, a hand-made terminal continuation, merge, rollback (Windows) |
 | `organize.live.test.ts` | Imports 3 synthetic threads (human, human with a technical title, automated), then organize (archive, show, retitle, pin; limited to that project) and its undo; a faithful copy of a synthetic home-folder conversation imported and resumed with `claude --resume -p`; `project.delete` on an empty project (Windows). Writes synthetic transcripts into `~/.claude` and three disposable projects into T3 Code (`.spike/organize-e2e*`), spends a few tokens, run it with `--test-timeout=480000` |
+| `followup.live.test.ts` | Measures how T3 Code behaves (spike S7 and S8, `docs/spikes/`): a synthetic transcript imported into a disposable `.spike/` project, records appended and imported again (S7a; S7b continues the thread in T3 Code first, one model turn), and `thread.settle` with a `settledAt` (S8, S8b). Prints one JSON line per case with the outcome; fails only when its own set-up breaks (Windows). Run it with `--test-timeout=480000` |
+| `cloud.live.test.ts` | Read-only: your own `claude` lists the `~/.claude` account's cloud sessions (goes online, no tokens, writes nothing; needs `claude` on `PATH`, not T3 Code) |
 
 Rules, because these write to your real Claude account folder and your real T3 Code:
 

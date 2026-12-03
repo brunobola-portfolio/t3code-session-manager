@@ -66,7 +66,7 @@ is `t3code-session-manager`), `~` your home folder; on macOS or Linux use a path
 
 ### A1. Install
 
-From GitHub, once `v0.3.1` is published there:
+From GitHub, once the release you test is published there:
 
 ```bash
 npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.7.1
@@ -116,9 +116,10 @@ On a Portuguese system it speaks Portuguese; `--lang en` or `--lang pt` chooses.
 | 8 Full import | "Here is what I will do", then one progress bar, then a result panel | `y` |
 | 9 Organize | A before/after table per project, then one question per part | see B5 |
 | 10 Keep in sync | The background watcher | `y` |
-| 11 Done | One panel: what changed, how to undo it, what happens next | - |
+| 11 Cloud sessions | Asks before it looks for sessions you ran on claude.ai/code (that goes online, through your own `claude`) | `n` for this test |
+| 12 Done | One panel: what changed, how to undo it, what happens next | - |
 
-Every step header has a rail like `● ● ● ◉ ○ ○ ○ ○ ○ ○ ○  Step 4 of 11 · Plan`. Write questions default to no: type
+Every step header has a rail like `● ● ● ◉ ○ ○ ○ ○ ○ ○ ○ ○  Step 4 of 12 · Plan`. Write questions default to no: type
 `y` (in Portuguese `s`). `?` explains, `b` goes back (Portuguese `v`), `q` stops; run `t3sm` again to continue.
 
 ### A4. After
@@ -239,8 +240,9 @@ Then:
      numbers depend on what applies: "Manter (...)" (Enter), "Pôr em 90 dias", "Desligar". `?` explains why the order
      is safe.
    - "Aplicar estas alterações ao T3 Code agora?" → `s`.
-4. **Passo 10-11.** The watcher is already installed (B3). For each Claude account without the `/t3sm` commands,
-   step 11 offers "Instalar o plugin em <conta> (<pasta>)?" (default no). `s` runs `claude plugin marketplace add`
+4. **Passo 10-12.** The watcher is already installed (B3). Step 11 asks "Procurar as tuas sessões na cloud?"
+   (default yes): answer `n` for this test, since looking goes online. For each Claude account without the `/t3sm`
+   commands, step 12 offers "Instalar o plugin em <conta> (<pasta>)?" (default no). `s` runs `claude plugin marketplace add`
    and `claude plugin install` for that account, which go online; `n` is fine for this test. The last panel lists
    what changed and how to undo each run.
 
@@ -306,12 +308,12 @@ From the checkout, once: `npm install` (TypeScript and `@types/node` only). Then
 ```powershell
 cd D:\Work\t3code-session-manager
 Remove-Item Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue
-$env:T3_E2E=1; node --test --test-timeout=180000 test/e2e/followup.live.test.ts
-$env:T3_E2E=1; node --test --test-timeout=180000 test/e2e/organize.live.test.ts
+$env:T3_E2E=1; node --test --test-timeout=480000 test/e2e/followup.live.test.ts
+$env:T3_E2E=1; node --test --test-timeout=480000 test/e2e/organize.live.test.ts
 Remove-Item Env:T3_E2E
 ```
 
-Bash: `env -u CLAUDE_CONFIG_DIR T3_E2E=1 node --test --test-timeout=180000 test/e2e/followup.live.test.ts`.
+Bash: `env -u CLAUDE_CONFIG_DIR T3_E2E=1 node --test --test-timeout=480000 test/e2e/followup.live.test.ts`.
 
 ### Reading `followup.live` (S7 and S8)
 
@@ -489,7 +491,7 @@ than 0.3.4 is installed; it never needs you.
 - **Live tests (part C)** need Windows; on macOS and Linux they skip themselves.
 - **No T3 Code on that PC?** `t3sm scan`, `status`, `help`, `runs`, `changelog`, `projects` (what this machine knows)
   and `update --check` work; `doctor` runs and reports the T3 Code checks as failures (exit 1); `plan`, `apply`,
-  `sync`, `organize`, `merge` and `accounts` exit 3 until T3 Code runs.
+  `sync`, `organize`, `merge` and `accounts` (except `accounts --init`) exit 3 until T3 Code runs.
 
 ## F. What good looks like, and what to send back
 

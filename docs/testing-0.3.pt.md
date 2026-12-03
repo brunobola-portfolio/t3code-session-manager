@@ -68,7 +68,7 @@ se chamar `t3code-session-manager`), `~` a tua pasta pessoal; no macOS ou no Lin
 
 ### A1. Instalar
 
-A partir do GitHub, quando a `v0.3.1` lá estiver publicada:
+A partir do GitHub, quando a versão que testas lá estiver publicada:
 
 ```bash
 npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.7.1
@@ -119,9 +119,10 @@ Num sistema em português fala português; `--lang en` ou `--lang pt` escolhem. 
 | 8 Importação completa | "Isto é o que vou fazer", depois uma barra de progresso, depois um painel com o resultado | `s` |
 | 9 Arrumar | Uma tabela antes/depois por projeto, e depois uma pergunta por parte | vê B5 |
 | 10 Manter sincronizado | O vigilante em segundo plano | `s` |
-| 11 Concluído | Um painel: o que mudou, como desfazer, o que acontece a seguir | - |
+| 11 Sessões na cloud | Pergunta antes de procurar as sessões que correste no claude.ai/code (isso vai à rede, pelo teu próprio `claude`) | `n` neste teste |
+| 12 Concluído | Um painel: o que mudou, como desfazer, o que acontece a seguir | - |
 
-Cada passo começa com uma barra como `● ● ● ◉ ○ ○ ○ ○ ○ ○ ○  Passo 4 de 11 · Plano`. As perguntas que escrevem têm "não"
+Cada passo começa com uma barra como `● ● ● ◉ ○ ○ ○ ○ ○ ○ ○ ○  Passo 4 de 12 · Plano`. As perguntas que escrevem têm "não"
 por omissão: escreve `s` (em inglês `y`). `?` explica, `v` volta atrás (em inglês `b`), `q` para; corre `t3sm` outra
 vez para continuar.
 
@@ -245,8 +246,9 @@ bloqueio do t3sm: espera um minuto e corre `t3sm start --lang pt` outra vez. Dep
      texto, os números dependem do que se aplica: "Manter (...)" (Enter), "Pôr em 90 dias", "Desligar". O `?` explica
      porque é que a ordem é segura.
    - "Aplicar estas alterações ao T3 Code agora?" → `s`.
-4. **Passos 10 e 11.** O vigilante já está instalado (B3). Para cada conta Claude sem os comandos `/t3sm`, o passo 11
-   oferece "Instalar o plugin em <conta> (<pasta>)?" (por omissão não). `s` corre o `claude plugin marketplace add` e o
+4. **Passos 10 a 12.** O vigilante já está instalado (B3). O passo 11 pergunta "Procurar as tuas sessões na cloud?"
+   (por omissão sim): responde `n` neste teste, porque procurar vai à rede. Para cada conta Claude sem os comandos
+   `/t3sm`, o passo 12 oferece "Instalar o plugin em <conta> (<pasta>)?" (por omissão não). `s` corre o `claude plugin marketplace add` e o
    `claude plugin install` para essa conta, que vão à rede; `n` serve para este teste. O último painel lista o que
    mudou e como desfazer cada execução.
 
@@ -315,12 +317,12 @@ No clone, uma vez: `npm install` (só o TypeScript e o `@types/node`). Depois, u
 ```powershell
 cd D:\Work\t3code-session-manager
 Remove-Item Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue
-$env:T3_E2E=1; node --test --test-timeout=180000 test/e2e/followup.live.test.ts
-$env:T3_E2E=1; node --test --test-timeout=180000 test/e2e/organize.live.test.ts
+$env:T3_E2E=1; node --test --test-timeout=480000 test/e2e/followup.live.test.ts
+$env:T3_E2E=1; node --test --test-timeout=480000 test/e2e/organize.live.test.ts
 Remove-Item Env:T3_E2E
 ```
 
-Bash: `env -u CLAUDE_CONFIG_DIR T3_E2E=1 node --test --test-timeout=180000 test/e2e/followup.live.test.ts`.
+Bash: `env -u CLAUDE_CONFIG_DIR T3_E2E=1 node --test --test-timeout=480000 test/e2e/followup.live.test.ts`.
 
 ### Ler o `followup.live` (S7 e S8)
 
@@ -500,7 +502,8 @@ Essa linha fica até ser instalada uma versão mais recente do que a 0.3.4; nunc
 - **Os testes ao vivo (parte C)** precisam do Windows; no macOS e no Linux saltam-se sozinhos.
 - **Sem T3 Code nesse PC?** O `scan`, o `status`, o `help`, o `runs`, o `changelog`, o `projects` (o que esta máquina
   sabe) e o `update --check` funcionam; o `doctor` corre e dá as verificações do T3 Code como falhas (código 1); o
-  `plan`, o `apply`, o `sync`, o `organize`, o `merge` e o `accounts` saem com 3 até o T3 Code estar a correr.
+  `plan`, o `apply`, o `sync`, o `organize`, o `merge` e o `accounts` (exceto o `accounts --init`) saem com 3 até o
+  T3 Code estar a correr.
 
 ## F. Como fica quando está bem, e o que enviar
 
