@@ -80,7 +80,9 @@ without side effects.
    you tested and the date.
 2. **Check the schema on every snapshot.** `OPENCODE_REQUIRED` names the tables and columns the adapter needs.
    Anything missing raises `HarnessSchemaError`: `availability()` returns `{ drift }`, `doctor` warns, and nothing is
-   converted. A new agent version shows up as a warning, never as a half-converted session.
+   converted. A new agent version shows up as a warning, never as a half-converted session. The check covers tables
+   and columns only: a change inside a JSON column (OpenCode's `message.data`, such as `$.role`) is not detected yet.
+   Check the fields you read inside JSON too, if you can.
 3. **Discover.** One query lists sessions with at least one message; flags come from `parent_id` (subagent),
    `directory` (no-cwd), the presence of a real user text (only-hidden) and `time_updated` (active). Unknown part types
    are counted and reported once.

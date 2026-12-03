@@ -12,18 +12,23 @@ then imported as Claude threads.
 | ✅ | **Claude Code** | native | 2.1.322 | **Live**, Windows 11: two accounts (`~/.claude` and a second folder) discovered, planned and checked by `doctor` on a real machine (about 5,300 sessions); import, merge and rollback run against the real T3 Code on synthetic sessions (`test/e2e/*.live.test.ts`) | One T3 Code instance per account |
 | ✅ | **OpenCode** | convert | 1.19.5 | **Live**: conversion, import into T3 Code and `claude --resume` of the converted session, on a synthetic session; discovery of a real database read-only (15 sessions, all readable) | Read from a stripped private copy, never the live database |
 | 🟡 | **Codex CLI** | native, and convert for compressed sessions | rollout files of a Codex build from 2026-11 (compressed by Codex CLI 0.167+) | **Fixtures** for every case; read-only discovery on real files (4 uncompressed sessions earlier; 108 compressed files, 107 sessions, all readable); **live** conversion and import of one synthetic compressed session; no live native import | Codex CLI 0.167 and later compress older sessions to `rollout-*.jsonl.zst`, which T3 Code cannot read: t3sm converts them into Claude threads in the project's account, like OpenCode |
-| 🟡 | **Pi** | native | session files of a Pi build from 2026-11 | **Fixtures** for every case; discovery on real files (8 sessions); no live import | Imported only when T3 Code has an enabled Pi instance; otherwise skipped as `harness-unavailable` and `doctor` warns |
+| 🟡 | **Pi** | native | session files of a Pi build from 2026-11 | **Fixtures** for discovery (both folder layouts, where the folder is looked up, the flags, a corrupt line, the cache); discovery on real files (8 sessions); no live import | Imported only when T3 Code has an enabled Pi instance; otherwise skipped as `harness-unavailable` and `doctor` warns |
 | ⏳ | Gemini CLI, Cursor, Copilot CLI, Cline, Crush, goose, Amp, Grok Build, Qwen Code, Kilo, Antigravity | convert | | **Planned** | [Adding a harness](adding-a-harness.md) |
 
 ✅ verified live: run against the real agent data and the real T3 Code on a real machine (synthetic sessions where
 something was written). 🟡 verified with fixtures, plus read-only discovery on real files. ⏳ planned: not
 implemented. Only Windows 11 was used live; macOS and Linux run the unit tests in CI.
 
-T3 Code versions: tested live with `0.1.9-nightly.20261110`, `0.1.9-nightly.20261111`, `0.1.10-nightly.20261113.4630`, `0.1.12-nightly.20261122.5111` and `0.1.14-nightly.20261203.5651` on Windows 11; `0.1.8`
-(`0.1.8-nightly.20261105`) is supported from reading its source, not run live; stable releases are not tested yet.
+T3 Code versions: tested live with `0.1.9-nightly.20261110.4465`, `0.1.10-nightly.20261113.4630`, `0.1.12-nightly.20261122.5111` and `0.1.14-nightly.20261203.5651` on Windows 11; `0.1.8`
+(`0.1.8-nightly.20261105.4218`) is supported from reading its source, not run live; stable releases are not tested yet.
 `src/t3/compat.ts` lists the builds t3sm was tested with. Any other build runs with a one-line warning (hidden with
 `--allow-untested`); a changed response shape still stops the command with exit code 4 before any write. macOS and Linux are
 covered by unit tests in CI only.
+
+One bad source never stops discovery. A transcript or an account's `projects` folder that cannot be read (for
+example `EACCES` or `EPERM`), and an OpenCode session row whose time is not a number, are reported in the adapter's
+`lastErrors` (`t3sm scan` counts them) and left out; the other sessions are still found. A Codex or Pi folder that
+exists but cannot be read counts as installed, so it is reported instead of "not installed".
 
 ## Claude Code (native)
 
@@ -75,7 +80,7 @@ covered by unit tests in CI only.
     ("a second rollout file for the same Codex session (for example a sub-agent copy)"), counted by `scan`, `plan` and
     `doctor`. A plain `.jsonl` always wins over a `.jsonl.zst` of the same session. Among compressed copies (Codex writes
     `rollout-<time>-<id>_<child>.jsonl.zst` files that carry the parent's id): a usable copy (not a sub-agent, not too
-    large, with a working folder) first, then the parent rollout (the one whose file name carries the id), then the
+    large, with a working folder and at least one visible user message) first, then the parent rollout (the one whose file name carries the id), then the
     path; activity never decides, so the choice is the same on every run.
   - `config.json` `"codex": { "convertCompressed": false }` turns this off: compressed files are then listed without
     being opened and skipped (`compressed`).
@@ -150,6 +155,10 @@ Other columns and tables (`project`, `workspace`, `session_message`, `session_in
 raises `HarnessSchemaError`: `isAvailable` is false (doctor: no OpenCode sessions), `discover` records the error and
 yields nothing, and nothing is converted.
 
+Only tables and columns are checked. A change inside the JSON of `message.data` or `part.data` (for example `$.role`
+renamed or given new values) is not detected yet: such messages would be left out of the conversion without a
+warning. An unknown part `type` is counted and reported (below).
+
 The full 1.19.5 DDL of these tables is in `test/fixtures/opencode/build.ts` (the test fixture is built from it at test
 time; no database is committed).
 
@@ -170,7 +179,7 @@ message per step) are merged into one record by the Claude writer.
 ### Discovery
 
 - One `DiscoveredSession` per OpenCode session that has at least one message (sessions opened and abandoned are not
-  listed). `messageCount` = its user + assistant messages.
+  listed). `messageCount` = every row of `message` for that session (`count(*)`, whatever its role).
 - Flags: `subagent` (has `parent_id`), `no-cwd` (empty `directory`), `only-hidden` (no user message with real text),
   `active` (`time_updated` within the last 10 minutes).
 - `file` is the database itself (path, size, mtime): **every OpenCode session shares one source file**, whose size and

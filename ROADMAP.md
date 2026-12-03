@@ -1,6 +1,6 @@
 # Roadmap
 
-What comes after 0.5, grouped by how sure it is. Each item says the problem it solves, the approach in one line and
+What comes after 0.7, grouped by how sure it is. Each item says the problem it solves, the approach in one line and
 its status. **Next** is committed, **Later** is wanted but not scheduled, **Ideas** are open questions. Nothing here
 is a promise of a date. Suggestions and votes:
 [Discussions](https://github.com/brunobola-portfolio/t3code-session-manager/discussions/categories/ideas). What already works: the **Works with** table in the
@@ -18,6 +18,14 @@ T3 Code** (blocked on something T3 Code does not offer yet), **help wanted**.
 | macOS and Linux live runs | On macOS and Linux only unit tests have run (in CI), not a real import | Run the gated live tests and one real pilot import on each, and record the results in the docs | planned, help wanted |
 | Worktree sessions in their main project | A session from a linked git worktree gets a project of its own, while T3 Code shows it in the main folder's project with its branch | Plan it into the main folder's project when T3 Code supports it (0.1.11 and later), with a live check first | planned |
 | Timings of a full import | No full-size `apply` has been timed, so the README cannot say how long one takes | Publish measured figures from real imports in the CHANGELOG and the FAQ | planned |
+
+## Done in 0.6 and 0.7
+
+Sessions from claude.ai/code and the Claude app come to this PC: `t3sm cloud` lists them and `t3sm cloud pull`
+puts the code on its branch in a worktree and imports the conversation into T3 Code, with no tokens spent (0.6). In
+0.7 a cloud session continued both here and in the cloud becomes one thread, `t3sm start` has a step that brings
+cloud sessions too, and imported threads keep the date the conversation really happened (the last 20 days as they
+were, older ones as 20 days ago, in order). See the [CHANGELOG](CHANGELOG.md).
 
 ## Done in 0.5
 

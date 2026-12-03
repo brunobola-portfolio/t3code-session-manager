@@ -25,6 +25,8 @@ masked and your home folder is shown as `~`, but read it before you paste it).
 | `history` | Which conversations stay shown in each project, and how to change it | [history.md](help/history.md) | [history.pt.md](help/history.pt.md) |
 | `watcher` | The background sync that is not running or late | [watcher.md](help/watcher.md) | [watcher.pt.md](help/watcher.pt.md) |
 | `updates` | How t3sm updates itself, and when an update fails | [updates.md](help/updates.md) | [updates.pt.md](help/updates.pt.md) |
+| `ai-titles` | Titles T3 Code writes with its own model for conversations whose title stays technical (`organize --ai-titles`) | [ai-titles.md](help/ai-titles.md) | [ai-titles.pt.md](help/ai-titles.pt.md) |
+| `cloud` | Sessions from claude.ai/code and the Claude app: listing and pulling them with `t3sm cloud` | [cloud.md](help/cloud.md) | [cloud.pt.md](help/cloud.pt.md) |
 | `errors` | When a command stops: the common errors and their exit codes | [errors.md](help/errors.md) | [errors.pt.md](help/errors.pt.md) |
 
 A new topic is a pair of files in `docs/help/` (English, and the `.pt.md` twin) plus its name in `HELP_TOPICS`
@@ -184,7 +186,7 @@ A check that takes too long (10 s each; 45 s for `future-mtimes`, 30 s for the a
 | `this filesystem cannot hard-link (…); not moved` | `dedupe`, `quarantine` and conversions need hard links. Move the state folder or the account folder off exFAT/FAT32 or a network share without them |
 | `N sessions pending; run t3sm apply once to import them.` from `sync` | More than `sync.maxUnattendedImports` (200) sessions wait. Do the big import by hand: `t3sm plan`, read it, `t3sm apply` |
 | `waiting: <project> — '<conversation>' written N min ago; retried after 10 min idle` | That conversation of the project was written in the last 10 minutes, so its sessions wait (the project itself is already in T3 Code, empty). Close it or wait, then run again; `sync` retries on its own |
-| `Held (a session is in use): …` | A file of that project stayed locked or was in use. Close it or wait, then run again |
+| `Held (in use)` (a dry run) or `Held` (after a run), with a count of projects and conversations | A conversation of that project is in use, or one of its files stayed locked. `t3sm help held` explains it. Close it or wait, then run again |
 | `deferred N (in use, changed or locked; next run)` | Those sessions changed since the plan, are in use, or a file of their project stayed locked by another program (antivirus, OneDrive: `file-busy`). The next run retries them |
 | `Interrupted: file times restored, no further waves started.` (exit 130) | Run `t3sm apply` again to continue |
 | `Could not verify imports with T3 Code; stopped.` (exit 5) | T3 Code stopped answering after a wave. Run `t3sm plan` and `t3sm apply` again |
