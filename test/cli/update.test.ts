@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { main, type Io } from "../../src/cli/main.ts";
 import { updateCommand, type UpdateDeps } from "../../src/cli/commands/update.ts";
 import { changelogCommand } from "../../src/cli/commands/changelog.ts";
@@ -594,7 +594,7 @@ async function legacy(t: { after: (fn: () => Promise<void>) => void }, o: { regi
   const inner = h.deps.run!;
   h.deps.run = async (cmd, args, op) => {
     if (cmd === "npm" && args[0] === "uninstall") { h.calls.push({ cmd, args }); return ok(); }
-    if (cmd === "npm" && args[0] === "root") { h.calls.push({ cmd, args }); return ok("C:\\Users\\demo\\AppData\\Roaming\\npm\\node_modules\n"); }
+    if (cmd === "npm" && args[0] === "root") { h.calls.push({ cmd, args }); return ok(`${win32.dirname(GLOBAL_ROOT)}\n`); }
     if (cmd === process.execPath && args[1] === "--version") { h.calls.push({ cmd: "node", args }); return ok(`${h.st.installed}\n`); }
     return inner(cmd, args, op);
   };
