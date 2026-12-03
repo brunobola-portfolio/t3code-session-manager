@@ -1,8 +1,7 @@
 // `t3sm stats`: read-only, no T3 Code, nothing written (not even the discovery cache), English --json.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { main, type Io } from "../../src/cli/main.ts";
 import { statsCommand } from "../../src/cli/commands/stats.ts";
@@ -11,9 +10,10 @@ import type { Env, SourceAdapter } from "../../src/sources/types.ts";
 import { sess, uuid } from "../plan/helpers.ts";
 import { displayWidth } from "../../src/ui/text.ts";
 import { defaultConfig } from "../../src/core/config.ts";
+import { tempDir } from "../tempDir.ts";
 
 function setup(lang = "en_US.UTF-8", columns?: number) {
-  const home = mkdtempSync(join(tmpdir(), "t3sm-stats-"));
+  const home = tempDir("t3sm-stats-");
   const state = join(home, "state");
   const out: string[] = [];
   const err: string[] = [];

@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { commands, main, type Io } from "../../src/cli/main.ts";
 import { scanCommand } from "../../src/cli/commands/scan.ts";
@@ -11,9 +10,10 @@ import type { T3Api } from "../../src/t3/api.ts";
 import type { DiscoveredSession } from "../../src/core/types.ts";
 import type { SourceAdapter } from "../../src/sources/types.ts";
 import { sess } from "../plan/helpers.ts";
+import { tempDir } from "../tempDir.ts";
 
 function setup() {
-  const home = mkdtempSync(join(tmpdir(), "t3sm-cli-"));
+  const home = tempDir("t3sm-cli-");
   const state = join(home, "state");
   mkdirSync(join(home, ".claude", "projects"), { recursive: true });
   mkdirSync(join(home, "work", "demo"), { recursive: true });

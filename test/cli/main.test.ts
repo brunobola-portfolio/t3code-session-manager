@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { main, type Io } from "../../src/cli/main.ts";
+import { tempDir } from "../tempDir.ts";
 
 const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
 
@@ -16,7 +16,7 @@ function fakeIo() {
     isTTY: false,
     prompt: async () => "",
     // English pinned: the OS locale must not leak in; a scratch state folder (main reads config.json "language").
-    env: { LANG: "en_US.UTF-8", T3SM_HOME: mkdtempSync(join(tmpdir(), "t3sm-main-")) },
+    env: { LANG: "en_US.UTF-8", T3SM_HOME: tempDir("t3sm-main-") },
   };
   return { io, out: () => out.join(""), err: () => err.join("") };
 }

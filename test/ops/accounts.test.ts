@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ensureInstances, applyProjectDefaults, InstanceHomeDrift } from "../../src/ops/accounts.ts";
 import { accountsCommand } from "../../src/cli/commands/accounts.ts";
@@ -9,6 +8,7 @@ import { main, type Io } from "../../src/cli/main.ts";
 import { Journal } from "../../src/core/journal.ts";
 import type { InstanceSpec, JournalEntry } from "../../src/core/types.ts";
 import type { ProviderInstanceInfo, T3Api } from "../../src/t3/api.ts";
+import { tempDir } from "../tempDir.ts";
 
 const HOME = process.platform === "win32" ? "C:\\Users\\demo" : "/home/demo";
 const P = join(HOME, ".claude");
@@ -46,7 +46,7 @@ function fake(instances: ProviderInstanceInfo[], explicit: string[] = [], projec
 }
 
 function journal() {
-  const dir = mkdtempSync(join(tmpdir(), "t3sm-acc-"));
+  const dir = tempDir("t3sm-acc-");
   const j = new Journal(join(dir, "journal.jsonl"));
   return { j, dir, entries: (): Promise<JournalEntry[]> => j.readAll() };
 }
@@ -171,7 +171,7 @@ test("applyProjectDefaults journals previous, skips equal, second run is a no-op
 
 // ---- CLI ----
 function setup(opts: { tty?: boolean; answer?: string } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "t3sm-acccli-"));
+  const dir = tempDir("t3sm-acccli-");
   const home = join(dir, "home");
   mkdirSync(join(home, ".claude", "projects"), { recursive: true });
   mkdirSync(join(home, ".claude-org", "projects"), { recursive: true });

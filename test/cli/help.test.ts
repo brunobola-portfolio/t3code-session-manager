@@ -11,13 +11,14 @@ import { COMMAND_FLAGS, GLOBAL_FLAGS } from "../../src/cli/flags.ts";
 import { main, type Io } from "../../src/cli/main.ts";
 import { makeCliUi } from "../../src/cli/ui.ts";
 import { displayWidth } from "../../src/ui/text.ts";
+import { tempDir } from "../tempDir.ts";
 
 const HELP = join(import.meta.dirname, "..", "..", "docs", "help");
 
 function fakeIo(env: NodeJS.ProcessEnv = {}): { io: Io; out: () => string; err: () => string } {
   const out: string[] = [];
   const err: string[] = [];
-  const state = mkdtempSync(join(tmpdir(), "t3sm-help-"));
+  const state = tempDir("t3sm-help-");
   const io: Io = {
     stdout: (s) => void out.push(s), stderr: (s) => void err.push(s), isTTY: false, prompt: async () => "",
     env: { LANG: "en_US.UTF-8", T3SM_HOME: state, ...env },

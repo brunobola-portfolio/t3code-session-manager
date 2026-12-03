@@ -3,19 +3,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commands, main, type Io } from "../../src/cli/main.ts";
 import { COMMAND_FLAGS, FLAG_SPECS, GLOBAL_FLAGS, PROJECTS_FLAGS } from "../../src/cli/flags.ts";
 import { HELP_TEXTS, helpFlags, renderHelpText } from "../../src/cli/helpText.ts";
 import { makeCliUi } from "../../src/cli/ui.ts";
 import { displayWidth } from "../../src/ui/text.ts";
+import { tempDir } from "../tempDir.ts";
 
 function fakeIo(env: NodeJS.ProcessEnv = {}): { io: Io; out: () => string } {
   const out: string[] = [];
   const io: Io = {
     stdout: (s) => void out.push(s), stderr: () => undefined, isTTY: false, prompt: async () => "",
-    env: { LANG: "en_US.UTF-8", T3SM_HOME: mkdtempSync(join(tmpdir(), "t3sm-usage-")), ...env },
+    env: { LANG: "en_US.UTF-8", T3SM_HOME: tempDir("t3sm-usage-"), ...env },
   };
   return { io, out: () => out.join("") };
 }
@@ -51,7 +51,7 @@ test("projects: the options of each subcommand together are exactly the command'
 test("every command refuses an option it does not list (the parsers read src/cli/flags.ts)", async () => {
   for (const cmd of ["sync", "apply", "plan", "status", "organize", "projects", "scan", "runs", "doctor", "changelog", "merge", "rollback", "quarantine", "update"]) {
     const errs: string[] = [];
-    const io: Io = { stdout: () => undefined, stderr: (s) => void errs.push(s), isTTY: false, prompt: async () => "", env: { LANG: "en_US.UTF-8", T3SM_HOME: mkdtempSync(join(tmpdir(), "t3sm-flags-")) } };
+    const io: Io = { stdout: () => undefined, stderr: (s) => void errs.push(s), isTTY: false, prompt: async () => "", env: { LANG: "en_US.UTF-8", T3SM_HOME: tempDir("t3sm-flags-") } };
     assert.equal(await main([cmd, "--not-an-option"], io), 2, cmd);
     assert.match(errs.join(""), /Unknown option: --not-an-option/, cmd);
   }

@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { main, type Io } from "../../src/cli/main.ts";
 import { journalCommand } from "../../src/cli/commands/journal.ts";
 import { rollbackCommand, runsCommand } from "../../src/cli/commands/rollback.ts";
 import { acquireLock } from "../../src/core/lock.ts";
 import type { JournalEntry } from "../../src/core/types.ts";
+import { tempDir } from "../tempDir.ts";
 
 const NOW = Date.parse("2026-11-17T12:00:00Z");
 const OLD = "2026-05-01T10:00:00.000Z";
@@ -22,7 +22,7 @@ function fakeIo(state: string, over: Partial<Io> = {}) {
 
 /** A state folder whose journal has two old finished runs with file times (A, B), one pending (P) and a recent one. */
 function setup(): { root: string; state: string; file: string; text: string; pendingFile: string; deps: { home: string; now: () => number } } {
-  const root = mkdtempSync(join(tmpdir(), "t3sm-journal-cli-"));
+  const root = tempDir("t3sm-journal-cli-");
   const state = join(root, "state");
   mkdirSync(state, { recursive: true });
   const pendingFile = join(root, "home", "p.jsonl");

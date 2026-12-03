@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assertSnapshot } from "./snapshot.ts";
+import { tempDir } from "../tempDir.ts";
 
-const dir = (): string => mkdtempSync(join(tmpdir(), "t3sm-snap-"));
+const dir = (): string => tempDir("t3sm-snap-");
 
 test("a missing snapshot is written and logged; the next run compares it", () => {
   const d = dir();
