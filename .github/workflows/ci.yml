@@ -61,9 +61,10 @@ jobs:
         run: |
           P="$RUNNER_TEMP/npm-global"; D="$RUNNER_TEMP/pack"; mkdir -p "$D"
           if [ "$RUNNER_OS" = "Windows" ]; then P="$(cygpath -m "$P")"; D="$(cygpath -m "$D")"; B="$P/t3sm.cmd"; else B="$P/bin/t3sm"; fi
+          N="$(node -p 'require("./package.json").name')"
           tgz="$(npm pack --silent --pack-destination "$D" | tail -n 1)"
           npm install -g --prefix "$P" "$D/$tgz"
-          if [ "$RUNNER_OS" = "Windows" ]; then R="$P/node_modules/t3code-session-manager"; else R="$P/lib/node_modules/t3code-session-manager"; fi
+          if [ "$RUNNER_OS" = "Windows" ]; then R="$P/node_modules/$N"; else R="$P/lib/node_modules/$N"; fi
           node -e "process.exit(require(process.argv[1]).channel === 'npm' ? 0 : 1)" "$R/dist/build.json" || { echo "the packed build is not marked channel npm"; exit 1; }
           got="$("$B" --version | tr -d '\r')"; want="$(node -p 'require("./package.json").version')"
           test "$got" = "$want" || { echo "the packed t3sm says '$got', expected '$want'"; exit 1; }

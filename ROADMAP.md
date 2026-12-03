@@ -41,7 +41,7 @@ modules (`apply`, `importer`, `merge`, `rollback`, `doctor`) are split by step, 
 
 ## Done in 0.4
 
-Moved out of the plan: t3sm on npm (`npm install -g t3code-session-manager`, no git needed), updates from where it
+Moved out of the plan: t3sm on npm (`npm install -g t3sm`, no git needed), updates from where it
 was installed, and releases built by GitHub Actions with provenance, staged on npm and approved with 2FA. See the
 [CHANGELOG](CHANGELOG.md).
 

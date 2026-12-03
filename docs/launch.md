@@ -48,7 +48,7 @@ GitHub accepts PNG, JPG or GIF (not SVG), at least 640×320, ideally 1280×640, 
       it shows as broken (404) until the repository exists and CI has run once; check that it renders after the
       first run. The other badges are static and render anywhere.
 - [ ] After pushing the tag, from a machine without a clone:
-      `npx -y t3code-session-manager@<version> --version` prints the release's version, `doctor` runs, and the
+      `npx -y t3sm@<version> --version` prints the release's version, `doctor` runs, and the
       package page on npmjs.com shows its provenance (the tag's commit and the Release workflow).
       From GitHub too: `npx -y github:brunobola-portfolio/t3code-session-manager#v0.7.1 --version`.
 - [ ] In Claude Code: `/plugin marketplace add brunobola-portfolio/t3code-session-manager`, then
@@ -79,11 +79,15 @@ node scripts/release.js 0.2.0    # bumps package.json, package-lock.json, the pl
 4. The [Release workflow](../.github/workflows/release.yml) checks that the tag matches every manifest and pin and is
    on `main`, runs the tests, **stages** the package on npm with provenance (skipped when that version is already
    published or staged), and publishes the GitHub release with the changelog section as notes.
-5. Approve the staged version with 2FA: npmjs.com -> `t3code-session-manager` -> Staged Packages -> Approve (or
-   `npm stage approve <stage-id>`). Only then is it installable, and the watchers start updating to it.
+5. Approve the staged version with 2FA: npmjs.com -> `t3sm` -> Staged Packages -> Approve, and the same under the old
+   name `t3code-session-manager` (or `npm stage approve <stage-id>` for each). Only then is it installable, and the
+   watchers start updating to it.
 
-**npm publishing.** The package is `t3code-session-manager` (public, `publishConfig.access`), owned by the `bolalabs`
-npm account. Every release goes through npm's [staged publishing](https://docs.npmjs.com/staged-publishing): the
+**npm publishing.** The package is `t3sm` (public, `publishConfig.access`), owned by the `bolalabs` npm account. Up to
+0.7.0 it was `t3code-session-manager`: every release is still staged under that name too (package.json
+`t3sm.legacyNames`; the same tarball with only the name changed), so old installs get it, and `t3sm update` then
+switches them to `t3sm` after a yes. A new name needs one manual `npm publish` by the owner (and its Trusted Publisher
+set up on npmjs.com) before the workflow can stage it. Every release goes through npm's [staged publishing](https://docs.npmjs.com/staged-publishing): the
 workflow runs `npm stage publish` (npm 11.21.2, pinned) on the exact tarball it checked (`channel: "npm"` in
 `dist/build.json`), so nothing reaches users before a maintainer approves it with 2FA, and the provenance links it to
 the tag's commit and this workflow. Authentication is npm's Trusted Publisher for `release.yml` on this repository
@@ -98,4 +102,4 @@ access settings: "Require two-factor authentication and disallow tokens". The pa
 > t3sm brings every Claude Code, Codex, Pi and OpenCode session into T3 Code as resumable threads, each under the
 > Claude subscription it was run with. It writes a plan first, imports through T3 Code's own importer, journals every
 > change and undoes any run with one command. MIT, zero runtime dependencies.
-> New in 0.4: on npm, with provenance. `npm install -g t3code-session-manager`, then `t3sm`.
+> New in 0.4: on npm, with provenance. `npm install -g t3sm`, then `t3sm`.

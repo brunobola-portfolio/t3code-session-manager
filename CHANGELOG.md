@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+The npm package is now called `t3sm`, like the command, and `t3sm update` moves an install under the old name across
+with one yes. `accounts --init` and `--rename` ask first, and `--init` with no Claude account writes nothing.
+
+### Changed
+
+- **The npm package is now `t3sm`.** Install with `npm install -g t3sm` or `npx -y t3sm`. Releases still go out
+  under the old name `t3code-session-manager` too, so existing installs keep getting them.
+- **An install from GitHub that missed 0.7.1 switches by hand, once.** It cannot update across the rename, because
+  npm refuses the renamed package over the old one (`EEXIST`). The three commands are in
+  [docs/install.md](docs/install.md#upgrading-from-the-old-package-name).
+- **`accounts --init` and `--rename` ask before they write.** Off a terminal they need `--yes`; on a terminal,
+  `--init --force` and a rename ask first, like every other command that writes.
+
+### Fixed
+
+- **`accounts --init` with no Claude account found writes nothing.** It used to write a config.json every later
+  command rejected; it now says to open Claude Code once and run it again.
+
 ## [0.7.1] - 2026-12-03
 
 From 0.8.0 the npm package is called `t3sm`, like the command, and this release prepares installs under the old name

@@ -30,7 +30,7 @@ import { pidAlive, readHeartbeat } from "../../ops/watch.ts";
 import { watcherHealth, type WatcherHealth } from "../../ops/watcherHealth.ts";
 import { classify, readPendingUpdate, readUpdateState } from "../../ops/updater.ts";
 import { ownPackageName } from "../../ops/update.ts";
-import { isLegacyPackage, renamedRelease } from "../../ops/switchPackage.ts";
+import { isLegacyPackage } from "../../ops/switchPackage.ts";
 import { listRuns } from "../../ops/rollback.ts";
 import { readServerRuntime, type ServerRuntime } from "../../t3/runtime.ts";
 import { shownAccountName, shownText } from "../../plan/names.ts";
@@ -401,10 +401,10 @@ export async function collectStatus(dir: string, home: string, d: Required<Statu
     const v = { from: pending.previous.version, to: pending.target };
     items.push(item("needs-you", "update-interrupted", (w) => w.t("status.update.interrupted", v), "t3sm update --check"));
   }
-  // Under the old name, a release under the new name is reached by switching (`t3sm update`, one yes), not updating.
-  const renamed = available !== null && isLegacyPackage(d.packageName) && renamedRelease([available]) !== null;
-  if (renamed) items.push(item("info", "package-renamed", (w) => w.t("status.update.renamed"), "t3sm update"));
-  else if (available) {
+  if (isLegacyPackage(d.packageName)) {
+    items.push(item("info", "package-renamed", (w) => w.t("status.update.renamed"), "t3sm update"));
+  }
+  if (available) {
     // Announced only (spec §5.3: a major release is never installed by itself, and it never needs you).
     const major = classify(installed, available) === "major";
     items.push(major

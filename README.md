@@ -10,7 +10,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3451D1"></a>
   <img alt="Node 22.18 or newer" src="https://img.shields.io/badge/node-%E2%89%A5%2022.18-3451D1">
   <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/os-Windows%20%7C%20macOS%20%7C%20Linux-3451D1">
-  <a href="https://www.npmjs.com/package/t3code-session-manager"><img alt="npm version" src="https://img.shields.io/npm/v/t3code-session-manager?color=3451D1&label=npm"></a>
+  <a href="https://www.npmjs.com/package/t3sm"><img alt="npm version" src="https://img.shields.io/npm/v/t3sm?color=3451D1&label=npm"></a>
   <img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20dependencies-0-3451D1">
   ·&nbsp;<a href="README.pt.md">Português</a>
 </p>
@@ -32,12 +32,14 @@ desktop launcher, not from a terminal that sets `CLAUDE_CONFIG_DIR`.
 **1. Install once.** The same line on Windows, macOS and Linux:
 
 ```bash
-npm install -g t3code-session-manager
+npm install -g t3sm
 ```
 
 Every npm release is built by GitHub Actions from its tag and signed with
 [provenance](https://docs.npmjs.com/generating-provenance-statements) (`npm audit signatures`
 checks it). From GitHub instead: `npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.7.1` (needs git).
+Installed it as `t3code-session-manager` (0.7.0 or older)? `t3sm update` switches it to `t3sm` after one yes
+([how](docs/install.md#upgrading-from-the-old-package-name)).
 
 **2. Run it:**
 
@@ -84,9 +86,9 @@ account, action and skip reason and a search box (it loads nothing from the netw
 
 </details>
 
-No install at all? `npx -y t3code-session-manager <command>` runs any command (background
+No install at all? `npx -y t3sm <command>` runs any command (background
 sync needs the installed one). To be strict about what you run, pin the version
-(`t3code-session-manager@<version>`). Other sources:
+(`t3sm@<version>`). Other sources:
 [docs/migrate/](docs/migrate/claude-code.md). In Claude Code you can also ask for it in
 plain words with the bundled skill ([docs/install.md](docs/install.md#claude-code-plugin)).
 
@@ -683,7 +685,7 @@ t3sm schedule remove        # if you installed the background sync (it stops the
 t3sm rollback --run <id>    # optional: undo runs you no longer want (see t3sm runs)
 ```
 
-Then `npm uninstall -g t3code-session-manager`, delete the state folder
+Then `npm uninstall -g t3sm`, delete the state folder
 `~/.t3code-session-manager/` (its `cache/opencode/` holds the stripped OpenCode copies),
 and, once you are sure you do not need them, the quarantine folders
 `~/.claude*/session-manager-quarantine/`. Threads already imported stay in T3 Code.

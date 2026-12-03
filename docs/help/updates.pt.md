@@ -6,7 +6,7 @@ Uma vez por dia o vigilante em segundo plano procura um t3sm mais recente. Uma v
 instalada sozinha; uma versão maior só é anunciada. Depois de instalar, o vigilante tem de arrancar na versão nova em
 2 minutos, senão volta a versão anterior. O t3sm nunca volta a uma versão mais antiga.
 
-Atualiza-se a partir de onde foi instalado: o registo do npm para `npm install -g t3code-session-manager`, as
+Atualiza-se a partir de onde foi instalado: o registo do npm para `npm install -g t3sm`, as
 etiquetas de versão do GitHub para uma instalação a partir do GitHub, ou uma cópia do código neste computador depois de
 `t3sm update --from <pasta>`.
 
@@ -26,6 +26,5 @@ etiquetas de versão do GitHub para uma instalação a partir do GitHub, ou uma 
   mudou.
 - `t3sm update --auto off` desliga as atualizações automáticas (`--auto on` volta a ligá-las).
 - `t3sm update --source npm` passa uma instalação do GitHub para o registo do npm; `--source github` volta atrás.
-- A partir da 0.8.0, o pacote do npm chama-se `t3sm`. Quando houver uma versão com esse nome, o `t3sm status` avisa e
-  o `t3sm update` troca esta instalação para ela depois de um sim; a atualização automática nunca o faz e, a partir do
-  GitHub, fica na última versão com o nome antigo até lá.
+- Instalado com o nome antigo do pacote, `t3code-session-manager`? O `t3sm update` troca-o para `t3sm` depois de um
+  sim; a atualização automática nunca o faz.

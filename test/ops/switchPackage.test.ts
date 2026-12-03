@@ -136,11 +136,11 @@ test("switch from GitHub: the same three npm steps with the tag, and GitHub stay
   assert.deepEqual(st?.previous, { version: "0.8.0", spec: "github:owner/repo#v0.8.0" });
 });
 
-test("0.7.x keeps the old package name: its releases still reach installs under that name, which then switch", async () => {
+test("package.json names the package t3sm and lists the old names the Release workflow also stages", async () => {
   const { readFileSync } = await import("node:fs");
-  const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { name: string };
-  assert.equal(pkg.name, LEGACY_PACKAGE_NAMES[0]);
-  assert.equal(isLegacyPackage(pkg.name), true);
+  const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { name: string; t3sm?: { legacyNames?: string[] } };
+  assert.equal(pkg.name, PACKAGE_NAME);
+  assert.deepEqual(pkg.t3sm?.legacyNames, [...LEGACY_PACKAGE_NAMES]);
 });
 
 test("the rename starts at 0.8.0: releases before it are ordinary updates, from it on a switch", () => {

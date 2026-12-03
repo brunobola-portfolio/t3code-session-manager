@@ -10,7 +10,7 @@
   <a href="LICENSE"><img alt="Licença: MIT" src="https://img.shields.io/badge/license-MIT-3451D1"></a>
   <img alt="Node 22.18 ou mais recente" src="https://img.shields.io/badge/node-%E2%89%A5%2022.18-3451D1">
   <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/os-Windows%20%7C%20macOS%20%7C%20Linux-3451D1">
-  <a href="https://www.npmjs.com/package/t3code-session-manager"><img alt="Versão no npm" src="https://img.shields.io/npm/v/t3code-session-manager?color=3451D1&label=npm"></a>
+  <a href="https://www.npmjs.com/package/t3sm"><img alt="Versão no npm" src="https://img.shields.io/npm/v/t3sm?color=3451D1&label=npm"></a>
   <img alt="Zero dependências em runtime" src="https://img.shields.io/badge/runtime%20dependencies-0-3451D1">
   ·&nbsp;<a href="README.md">English</a>
 </p>
@@ -32,12 +32,14 @@ trabalho, não a partir de um terminal que defina `CLAUDE_CONFIG_DIR`.
 **1. Instala uma vez.** A mesma linha no Windows, no macOS e no Linux:
 
 ```bash
-npm install -g t3code-session-manager
+npm install -g t3sm
 ```
 
 Cada versão no npm é construída pelo GitHub Actions a partir da sua etiqueta e assinada com
 [proveniência](https://docs.npmjs.com/generating-provenance-statements) (o `npm audit signatures` confirma-a). A partir
 do GitHub: `npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.7.1` (precisa do git).
+Instalaste-o como `t3code-session-manager` (0.7.0 ou anterior)? O `t3sm update` troca-o para `t3sm` depois de um sim
+([como](docs/install.md#upgrading-from-the-old-package-name)).
 
 **2. Corre:**
 
@@ -83,8 +85,8 @@ razão para ignorar e uma caixa de pesquisa (não carrega nada da rede). Passo a
 
 </details>
 
-Sem instalar nada? `npx -y t3code-session-manager <comando>` corre qualquer comando (a sincronização em segundo plano
-precisa do comando instalado). Para seres rigoroso com o que corres, fixa a versão (`t3code-session-manager@<versão>`). Outras origens: [docs/migrate/](docs/migrate/claude-code.pt.md). No Claude
+Sem instalar nada? `npx -y t3sm <comando>` corre qualquer comando (a sincronização em segundo plano
+precisa do comando instalado). Para seres rigoroso com o que corres, fixa a versão (`t3sm@<versão>`). Outras origens: [docs/migrate/](docs/migrate/claude-code.pt.md). No Claude
 Code também podes pedir em linguagem natural, com a skill incluída
 ([docs/install.md](docs/install.md#claude-code-plugin), em inglês).
 
@@ -641,7 +643,7 @@ t3sm schedule remove        # se instalaste a sincronização em segundo plano (
 t3sm rollback --run <id>    # opcional: desfaz execuções que já não queres (vê t3sm runs)
 ```
 
-Depois corre `npm uninstall -g t3code-session-manager`, apaga a pasta de estado `~/.t3code-session-manager/` (a
+Depois corre `npm uninstall -g t3sm`, apaga a pasta de estado `~/.t3code-session-manager/` (a
 `cache/opencode/` lá dentro guarda as cópias reduzidas do OpenCode) e, quando tiveres a certeza de que não precisas
 delas, as pastas de quarentena `~/.claude*/session-manager-quarantine/`. As threads já importadas ficam no T3 Code.
 

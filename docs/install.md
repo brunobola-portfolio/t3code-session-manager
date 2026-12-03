@@ -21,7 +21,7 @@ where.
 One line, the same on Windows, macOS and Linux:
 
 ```bash
-npm install -g t3code-session-manager
+npm install -g t3sm
 t3sm
 ```
 
@@ -63,6 +63,24 @@ copies the result into its global folder. Once t3sm is installed, later releases
 folder, so the background watcher follows it from then on (see [Update](#update)). On macOS and Linux use a path such
 as `~/work/t3code-session-manager`.
 
+## Upgrading from the old package name
+
+Up to 0.7.1 the npm package was called `t3code-session-manager`; from 0.8.0 it is `t3sm`, like the command. An install
+under the old name keeps updating itself under that name, and `t3sm status` says it can switch. Run `t3sm update`
+once: after your yes it installs `t3sm`, removes the old package, starts the background watcher again from the new one
+and checks that `t3sm --version` answers. Your config.json, journal and history stay where they are. The automatic
+update never does this by itself. An install from a folder gets the commands to run by hand.
+
+An install from GitHub switches the same way from 0.7.1 on: 0.7.1 is the last release under the old name, and the
+watcher stops there. One still at 0.7.0 or older when v0.8.0 came out cannot get there by itself: it tries v0.8.0,
+whose package is named `t3sm`, and npm refuses it over the old one (`EEXIST`) every day. Switch it by hand once, as
+below, with `github:brunobola-portfolio/t3code-session-manager#` and the newest release tag (such as `v0.8.0`) in
+place of `t3sm`; from then on `t3sm update` and the watcher follow GitHub again.
+
+By hand, the switch is `npm install -g --force t3sm`, `npm uninstall -g t3code-session-manager`, then
+`npm install -g t3sm` again (removing the old package also removes the `t3sm` command, and the second install puts it
+back), and `t3sm schedule restart --yes` when the watcher runs in the background.
+
 ## Upgrading from 0.2.x
 
 0.2.x has no `--from` and its watcher cannot be asked to stop, so do the first upgrade by hand, in this order:
@@ -87,7 +105,7 @@ t3sm update
 It looks up the newest release where t3sm came from (the npm registry with `npm view`; an install from GitHub with
 `git ls-remote`; installing then downloads the release with npm. The only other times t3sm goes online are
 `t3sm cloud`, when you run it, and the optional `/t3sm` plugin install in `t3sm start`, after your yes), shows the change
-(`0.3.0 -> 0.3.1 (patch)`), asks, and installs that exact version (`npm install -g t3code-session-manager@<version>`,
+(`0.3.0 -> 0.3.1 (patch)`), asks, and installs that exact version (`npm install -g t3sm@<version>`,
 or the `vX.Y.Z` tag from GitHub). Then it stops the
 background watcher (through its own control, never by name), starts it again on the new version and waits up to 2
 minutes for it; if it does not start, the previous version is reinstalled. What is new is printed after the update,
@@ -121,12 +139,12 @@ hand ([Upgrading from 0.2.x](#upgrading-from-02x)).
 ## Run it with npx (no install)
 
 ```bash
-npx -y t3code-session-manager doctor
+npx -y t3sm doctor
 ```
 
 Every command works this way: replace `doctor` with `plan`, `apply`, and so on. The first run downloads the package
 (a few seconds); later runs reuse npm's cache. Without a version, `npx` runs the newest release; pin one with
-`t3code-session-manager@<version>`. Fine for a try; use the installed command for background sync.
+`t3sm@<version>`. Fine for a try; use the installed command for background sync.
 
 ## From a clone
 
@@ -140,7 +158,7 @@ t3sm doctor          # or, without npm link: node bin/t3sm.mjs doctor
 
 In a clone, `bin/t3sm.mjs` always runs the TypeScript sources directly (Node 22.18+ strips types natively), even when
 `dist/` exists; an installed package runs `dist/`. With `npm link`, `t3sm` runs this folder's sources, so
-`git pull` is the update (`t3sm update` says so). `npm unlink -g t3code-session-manager` removes the link.
+`git pull` is the update (`t3sm update` says so). `npm unlink -g t3sm` removes the link.
 
 ## Claude Code plugin
 
@@ -173,5 +191,5 @@ To update the plugin: `/plugin marketplace update t3code-session-manager`.
 4. Quarantine folders: `<account home>/session-manager-quarantine/` (for example `~/.claude/session-manager-quarantine/`)
    hold what `dedupe` and `quarantine` moved. Roll those runs back to restore them, or delete the folders when you are
    sure you do not need the copies.
-5. `npm uninstall -g t3code-session-manager` for a global install; `/plugin uninstall t3sm@t3code-session-manager`
+5. `npm uninstall -g t3sm` for a global install; `/plugin uninstall t3sm@t3code-session-manager`
    and `/plugin marketplace remove t3code-session-manager` for the plugin.

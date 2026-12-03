@@ -65,23 +65,41 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           # Staged publishing needs npm 11.15 or newer, pinned here whatever the runner bundles.
           npm_cli() { npx -y npm@11.21.2 "$@"; }
-          if npm view "$name@$version" version >/dev/null 2>&1; then
-            echo "$name@$version is already on npm; nothing to stage"
-            exit 0
-          fi
-          if npm_cli stage list "$name" --json 2>/dev/null | grep -q "\"$version\""; then
-            echo "::notice::$name@$version is already staged: approve it on npmjs.com (Staged Packages) with 2FA"
-            exit 0
-          fi
           # Pack once, check the tarball itself, and stage exactly that file.
           tgz="$(npm pack --silent --pack-destination "$RUNNER_TEMP" | tail -n 1)"
           tar -xzOf "$RUNNER_TEMP/$tgz" package/dist/build.json | node -e "
             const b = JSON.parse(require('fs').readFileSync(0, 'utf8'));
             if (b.channel !== 'npm' || b.version !== '$version') { console.error('not a channel npm build of $version:', b); process.exit(1); }"
-          npm_cli stage publish "$RUNNER_TEMP/$tgz" --provenance --access public
-          echo "::notice::Staged $name@$version with provenance. Approve it with 2FA: npmjs.com -> $name -> Staged Packages -> Approve"
+          # The same tarball goes out under the package's old names too (only package.json's name differs), so installs
+          # of an old name get this release, and with it `t3sm update`'s switch to the new name. Each name is staged
+          # on its own: one that cannot be staged (a new package before its Trusted Publisher exists) never stops the other.
+          failed=""
+          stage_one() {
+            local n="$1" file="$2"
+            if npm view "$n@$version" version >/dev/null 2>&1; then echo "$n@$version is already on npm"; return 0; fi
+            if npm_cli stage list "$n" --json 2>/dev/null | grep -q "\"$version\""; then echo "::notice::$n@$version is already staged"; return 0; fi
+            if npm_cli stage publish "$file" --provenance --access public; then
+              echo "::notice::Staged $n@$version with provenance. Approve it with 2FA: npmjs.com -> $n -> Staged Packages -> Approve"
+            else
+              echo "::error::Could not stage $n@$version (a new package needs one manual publish and a Trusted Publisher first)"
+              failed="$failed $n"
+            fi
+          }
+          stage_one "$name" "$RUNNER_TEMP/$tgz"
+          for old in $(node -p "require('./package.json').t3sm?.legacyNames?.join(' ') ?? ''"); do
+            dir="$RUNNER_TEMP/legacy-$old"
+            rm -rf "$dir" && mkdir -p "$dir" && tar -xzf "$RUNNER_TEMP/$tgz" -C "$dir"
+            node -e "
+              const f = process.argv[1], p = JSON.parse(require('fs').readFileSync(f, 'utf8'));
+              p.name = process.argv[2];
+              require('fs').writeFileSync(f, JSON.stringify(p, null, 2) + '\n');" "$dir/package/package.json" "$old"
+            tar -czf "$RUNNER_TEMP/$old-$version.tgz" -C "$dir" package
+            stage_one "$old" "$RUNNER_TEMP/$old-$version.tgz"
+          done
+          if [ -n "$failed" ]; then exit 1; fi
 
       - name: Publish release notes from CHANGELOG.md
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

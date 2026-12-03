@@ -197,8 +197,8 @@ Each names where it is enforced, then the test that pins it.
   write a real `~/.claude*`, `~/.codex`, Pi or OpenCode folder, or a real T3 Code, from a unit test.
 - Fixtures are synthetic: invented text, `C:/work/demo` or `~/code/app` paths, `a***@example.com`. Never paste real
   session content, paths, names or emails into code, fixtures, logs, issues, commits or pull requests.
-- Live tests (`test/e2e/live.test.ts`, read-only, and the five `test/e2e/*.live.test.ts`, which need Windows) skip
-  unless `T3_E2E=1`. The five write synthetic files into the real `~/.claude` and the running T3 Code and clean up in
+- Live tests (`test/e2e/live.test.ts` and `cloud.live.test.ts`, read-only, and the five writing ones, `apply`, `convert`,
+  `followup`, `merge` and `organize` `.live.test.ts`, which need Windows) skip unless `T3_E2E=1`. The five write synthetic files into the real `~/.claude` and the running T3 Code and clean up in
   `finally`. Run them only when a
   human asks, one file at a time, with `CLAUDE_CONFIG_DIR` removed, never in CI, never against real sessions:
   Bash `T3_E2E=1 node --test --test-timeout=180000 test/e2e/apply.live.test.ts`, PowerShell

@@ -32,7 +32,7 @@ import { notifyOnce, systemNotifier, updateNotice, UPDATE_FAILED_REASON, type No
 import { recordUpdateOutcome } from "../../ops/syncStatus.ts";
 import { appendSyncLog } from "../../ops/sync.ts";
 import { defaultBinPath } from "../../ops/schedule.ts";
-import { LEGACY_PACKAGE_NAMES, beforeRename, isLegacyPackage, renamedRelease, switchPackage, type SwitchOutcome } from "../../ops/switchPackage.ts";
+import { LEGACY_PACKAGE_NAMES, PACKAGE_NAME, beforeRename, isLegacyPackage, renamedRelease, switchPackage, type SwitchOutcome } from "../../ops/switchPackage.ts";
 import { stopWatcher } from "../../ops/watcherControl.ts";
 import { realClock, type Clock, type Heartbeat } from "../../ops/watch.ts";
 import { defaultRunner } from "../../t3/auth.ts";
@@ -334,7 +334,7 @@ async function manual(c: Ctx, choice: UpdateSource | "github" | "npm" | null, ye
     return 0;
   }
   if (kind === "npx") {
-    say([...note("info", t("update.npx", { version: installed })), ...cmd(`npm install -g ${c.packageName || "t3code-session-manager"}`), ...textLines(s, t("update.npxThen"), ui.width, 2)]);
+    say([...note("info", t("update.npx", { version: installed })), ...cmd(`npm install -g ${c.packageName === "" || isLegacyPackage(c.packageName) ? PACKAGE_NAME : c.packageName}`), ...textLines(s, t("update.npxThen"), ui.width, 2)]);
     return 0;
   }
   if (choice !== null && choice !== "github" && choice !== "npm") {
