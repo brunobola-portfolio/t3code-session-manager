@@ -51,6 +51,19 @@ Run on 2026-11-16 against T3 Code 0.1.10-nightly.20261113.4630 on Windows (claud
 
 So `FOLLOW_MODE` stays `"revision"` and `SETTLE_BACKDATE` is now `true`.
 
+### S7a and S8 again on 0.1.14
+
+Run on 2026-12-03 against T3 Code 0.1.14-nightly.20261203.5651 on Windows.
+
+- **S7a: `grew-same-thread`.** A change from 0.1.10. The second `agentSessions.import` returned `importedCount: 0,
+  skippedCount: 0`, and the same thread now held the appended turns (4 messages, both words). No second thread
+  appeared. T3 Code now follows a grown transcript into its existing thread when it reads the file again.
+- **S8: `honoured`.** Unchanged: after an unsettle, `settledAt` is stored as sent.
+
+Nothing t3sm does relies on S7a's old answer: a merge or follow still writes a revision and archives the old thread
+only after the new one is listed (the merge live test passed on the same build). A merge may now find the old thread
+already showing the terminal turns; it is archived as before.
+
 ### S8b: settling an already settled thread again
 
 Run on 2026-12-03 against T3 Code 0.1.14-nightly.20261203.5651 on Windows. A freshly imported thread is settled at its

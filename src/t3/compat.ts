@@ -4,6 +4,7 @@ export const TESTED_VERSIONS: readonly string[] = Object.freeze([
   "0.1.9-nightly.20261110.4465",
   "0.1.10-nightly.20261113.4630", // spike S6 + two real imports, 2026-11-14
   "0.1.12-nightly.20261122.5111", // live tests (apply, merge, organize with --ai-titles, S8), 2026-11-22
+  "0.1.14-nightly.20261203.5651", // live tests (apply with import dates, merge, S7a, S8, S8b), 2026-12-03
 ]);
 
 export type Compat = "tested" | "same-minor" | "untested";
@@ -52,12 +53,13 @@ export function organizeGate(version: string, opts: CompatOptions): void {
 /**
  * How a rehome copy follows its original when the original grows. Spike S5 (docs/spikes/S5-merge.md): T3 only continues a
  * thread from records it wrote; a merge imports a new revision and archives the old thread (proven). "refresh" (append in
- * place) is right only if S7a/S7b show the same thread growing: see docs/spikes/S7-followup-and-backdate.md.
+ * place) is right only if S7a/S7b show the same thread growing: see docs/spikes/S7-followup-and-backdate.md. S7a did on
+ * 0.1.14-nightly.20261203 (`grew-same-thread`), but not on 0.1.10, so "revision" stays: it works on both.
  */
 export const FOLLOW_MODE: "refresh" | "revision" = "revision";
 
 /**
  * Whether `thread.settle` honours an optional `settledAt` (spike S8, docs/spikes/S7-followup-and-backdate.md).
- * Measured live on 2026-11-16 (T3 Code 0.1.10-nightly.20261113) and 2026-11-22 (0.1.12-nightly.20261122): `honoured`, the stored `settledAt` equals the one sent.
+ * Measured live on 2026-11-16 (T3 Code 0.1.10-nightly.20261113) 2026-11-22 (0.1.12-nightly.20261122) and 2026-12-03 (0.1.14-nightly.20261203): `honoured`, the stored `settledAt` equals the one sent.
  */
 export const SETTLE_BACKDATE = true;

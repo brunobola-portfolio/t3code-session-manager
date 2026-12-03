@@ -19,6 +19,8 @@ All notable changes to this project are documented here. The format follows
   active or settled state; a thread you archived stays archived, and `--all` leaves it out.
 - **The code follows the cloud when nothing can be lost.** In a checkout t3sm made, a clean branch is fast-forwarded
   to the cloud's commits; anywhere else the pull only says how many commits each side has.
+- **T3 Code 0.1.14 is tested.** Imports, dates, merges and settling were checked live on
+  `0.1.14-nightly.20261203`, so it no longer shows the untested-version warning.
 
 ### Fixed
 
