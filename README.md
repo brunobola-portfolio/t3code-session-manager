@@ -37,7 +37,7 @@ npm install -g t3sm
 
 Every npm release is built by GitHub Actions from its tag and signed with
 [provenance](https://docs.npmjs.com/generating-provenance-statements) (`npm audit signatures`
-checks it). From GitHub instead: `npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.7.1` (needs git).
+checks it). From GitHub instead: `npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.8.0` (needs git).
 Installed it as `t3code-session-manager` (0.7.0 or older)? `t3sm update` switches it to `t3sm` after one yes
 ([how](docs/install.md#upgrading-from-the-old-package-name)).
 

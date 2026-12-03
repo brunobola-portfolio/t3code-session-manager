@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-03
+
 The npm package is now called `t3sm`, like the command, and `t3sm update` moves an install under the old name across
 with one yes. `accounts --init` and `--rename` ask first, and `--init` with no Claude account writes nothing.
 

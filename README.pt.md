@@ -37,7 +37,7 @@ npm install -g t3sm
 
 Cada versão no npm é construída pelo GitHub Actions a partir da sua etiqueta e assinada com
 [proveniência](https://docs.npmjs.com/generating-provenance-statements) (o `npm audit signatures` confirma-a). A partir
-do GitHub: `npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.7.1` (precisa do git).
+do GitHub: `npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.8.0` (precisa do git).
 Instalaste-o como `t3code-session-manager` (0.7.0 ou anterior)? O `t3sm update` troca-o para `t3sm` depois de um sim
 ([como](docs/install.md#upgrading-from-the-old-package-name)).
 
