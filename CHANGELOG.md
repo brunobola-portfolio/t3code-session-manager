@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Older T3 Code builds connect again.** A T3 Code that answered "websocket ticket request failed (HTTP 404)" now
+  gets the ticket the way its own app asks for it, so `t3sm doctor` and every command work there.
+
 ## [0.6.0] - 2026-11-26
 
 Sessions you started on claude.ai/code or in the Claude app come to this PC: the code on its branch, the

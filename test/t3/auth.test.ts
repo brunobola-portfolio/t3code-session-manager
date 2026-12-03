@@ -142,6 +142,35 @@ test("mintWsTicket posts to the rpc ticket endpoint with Bearer and returns the 
   assert.ok(seen!.init.signal instanceof AbortSignal);
 });
 
+test("mintWsTicket: a T3 Code without ticket audiences (404 on /rpc) gets the bare ticket path, as T3 Code's own client does", async () => {
+  const seen: { url: string; init: RequestInit }[] = [];
+  const f = (async (u: unknown, init: RequestInit) => {
+    seen.push({ url: String(u), init });
+    return String(u).endsWith("/rpc") ? Response.json({ error: "not found" }, { status: 404 }) : Response.json({ ticket: "ticket-bare-123456" });
+  }) as typeof fetch;
+  assert.equal(await mintWsTicket(ORIGIN, "TOKENTOKEN", f), "ticket-bare-123456");
+  assert.deepEqual(seen.map((c) => c.url), ["http://127.0.0.1:3773/api/auth/websocket-ticket/rpc", "http://127.0.0.1:3773/api/auth/websocket-ticket"]);
+  for (const c of seen) {
+    assert.equal(c.init.method, "POST");
+    assert.equal(c.init.redirect, "error");
+    assert.equal((c.init.headers as Record<string, string>).authorization, "Bearer TOKENTOKEN");
+  }
+});
+
+test("mintWsTicket: 404 on both paths fails with what to do; 401 on /rpc never falls back", async () => {
+  const both = (async () => Response.json({}, { status: 404 })) as typeof fetch;
+  await assert.rejects(mintWsTicket(ORIGIN, "TOKENTOKEN", both), (e: unknown) => {
+    assert.ok(e instanceof T3AuthError);
+    assert.match(e.message, /HTTP 404/);
+    assert.match(e.message, /update T3 Code/);
+    return true;
+  });
+  let calls = 0;
+  const denied = (async () => { calls++; return Response.json({}, { status: 401 }); }) as typeof fetch;
+  await assert.rejects(mintWsTicket(ORIGIN, "TOKENTOKEN", denied), T3AuthError);
+  assert.equal(calls, 1);
+});
+
 test("mintWsTicket refuses non-local origins before any request", async () => {
   let called = false;
   const f = (async () => { called = true; return Response.json({}); }) as typeof fetch;

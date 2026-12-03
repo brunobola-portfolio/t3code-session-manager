@@ -218,26 +218,34 @@ export async function revokeSession(cli: string, sessionId: string, run: Runner 
   if (token) unregisterSecret(token);
 }
 
-/** POST /api/auth/websocket-ticket/rpc (S1 2.3). Tickets live 5 min; mint one per connection. Local origins only; redirects are errors. */
+/**
+ * POST /api/auth/websocket-ticket/rpc (S1 2.3). Tickets live 5 min; mint one per connection. Local origins only;
+ * redirects are errors. A T3 Code from before ticket audiences has no `/rpc` route and answers 404: its tickets are
+ * the unbound kind, so the bare path is asked once, as T3 Code's own client does (issueWebSocketTicketWithFallback).
+ */
 export async function mintWsTicket(origin: string, token: string, fetchImpl: typeof fetch = fetch): Promise<string> {
   pinSecret(token);
   const base = parseLocalOrigin(origin);
   if (!base) throw new T3AuthError("refusing to send credentials to a non-local origin");
-  let res: Response;
-  try {
-    res = await fetchImpl(new URL("/api/auth/websocket-ticket/rpc", base).href, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}` },
-      redirect: "error",
-      signal: AbortSignal.timeout(10_000),
-    });
-  } catch (e) {
-    const timeout = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
-    throw new T3AuthError(timeout ? "websocket ticket request timed out after 10 s" : "could not reach T3 Code to mint a websocket ticket");
-  }
+  const post = async (pathname: string): Promise<Response> => {
+    try {
+      return await fetchImpl(new URL(pathname, base).href, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (e) {
+      const timeout = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+      throw new T3AuthError(timeout ? "websocket ticket request timed out after 10 s" : "could not reach T3 Code to mint a websocket ticket");
+    }
+  };
+  let res = await post("/api/auth/websocket-ticket/rpc");
+  if (res.status === 404) res = await post("/api/auth/websocket-ticket");
   if (res.status === 401 || res.status === 403) {
     throw new T3AuthError(`websocket ticket refused (HTTP ${res.status}): token expired or lacks permissions`, { hint: "token expired or lacks permissions" });
   }
+  if (res.status === 404) throw new T3AuthError("websocket ticket request failed (HTTP 404): this T3 Code has no ticket route; update T3 Code");
   if (!res.ok) throw new T3AuthError(`websocket ticket request failed (HTTP ${res.status})`);
   let body: unknown;
   try { body = await res.json(); } catch { throw new T3AuthError("websocket ticket response was not JSON"); }
