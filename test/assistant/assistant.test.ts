@@ -34,7 +34,7 @@ const HAPPY = [
 ];
 
 const EXPECTED_WRITES = [
-  "run accounts --init",
+  "run accounts --init --yes",
   "run accounts --apply --yes",
   "run accounts --rename claudeAgent Personal --color #7C3AED",
   `run projects set ${BIG} claudeAgent --yes`,
@@ -54,7 +54,7 @@ test("happy path in English: every step in order, each write right after a yes",
   assert.deepEqual(h.writes(), EXPECTED_WRITES);
   assert.deepEqual(writesFollowYes(h.events), []);
   assert.deepEqual(flow(h.calls()), [
-    "doctor", "accounts", "run accounts --init", "run accounts --apply --yes", "accounts",
+    "doctor", "accounts", "run accounts --init --yes", "run accounts --apply --yes", "accounts",
     "run accounts --rename claudeAgent Personal --color #7C3AED",
     "plan", `run projects set ${BIG} claudeAgent --yes`, "plan",
     "cleanupCounts", "run quarantine --yes", "run dedupe --yes", "plan",

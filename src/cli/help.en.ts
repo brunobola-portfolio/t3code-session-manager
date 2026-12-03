@@ -78,9 +78,9 @@ Options:
              (takes the lock; the only thing doctor ever writes)
 `,
   accounts: `Usage: t3sm accounts [--show-emails] [--allow-untested]
-       t3sm accounts --init [--force]
+       t3sm accounts --init [--force] [--yes]
        t3sm accounts --apply [--yes] [--allow-untested]
-       t3sm accounts --rename <id> "<Display Name>" [--color "#RRGGBB"]
+       t3sm accounts --rename <id> "<Display Name>" [--color "#RRGGBB"] [--yes]
 
 With no option: a read-only table of the accounts in config.json against T3 Code's instances (signed-in email, masked
 like b***@example.com; sign-in, availability, where each account was found), with a warning for shared emails,

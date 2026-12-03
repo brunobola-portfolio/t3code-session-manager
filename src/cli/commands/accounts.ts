@@ -54,7 +54,7 @@ export async function accountsCommand(args: string[], io: Io, deps: AccountsDeps
   if (modes.length > 1) { usageLine(io, "usage.onlyOneOf", { modes: modes.join(", ") }); return 2; }
   if (color !== null && !COLOR_RE.test(color)) { usageLine(io, "usage.colorFormat", { value: JSON.stringify(color) }); return 2; }
   if (color !== null && !rename) { usageLine(io, "usage.colorWithRename"); return 2; }
-  if ((flags.has("--force") && !flags.has("--init")) || (flags.has("--yes") && !flags.has("--apply"))) {
+  if ((flags.has("--force") && !flags.has("--init")) || (flags.has("--yes") && modes.length === 0)) {
     usageLine(io, "usage.forceYes");
     return 2;
   }
@@ -67,10 +67,22 @@ export async function accountsCommand(args: string[], io: Io, deps: AccountsDeps
   const allowUntested = flags.has("--allow-untested");
   const notice = (l: string) => io.stderr(`${l}\n`);
 
+  // Every mode writes (config.json, T3 Code): off a terminal only with --yes (invariant 12).
+  const yes = flags.has("--yes");
+  if (modes.length > 0 && !yes && !io.isTTY) {
+    usageLine(io, flags.has("--init") ? "accounts.needsYesInit" : "common.needsYesT3");
+    return 2;
+  }
+
   if (flags.has("--init")) {
-    if ((await loadConfig(dir, home)) !== null && !flags.has("--force")) {
+    const existing = (await loadConfig(dir, home)) !== null;
+    if (existing && !flags.has("--force")) {
       io.stderr(`${join(dir, "config.json")} already exists. Use --force to overwrite it.\n`);
       return 2;
+    }
+    if (existing && !yes && !(await confirm(io, cliUi(io).t("accounts.confirmOverwrite")))) {
+      io.stdout(`${cliUi(io).t("common.nothingChanged")}\n`);
+      return 0;
     }
     // Existing T3 instance ids are kept when T3 Code is running (read-only session); otherwise ids come from discovery.
     let specs: InstanceSpec[] = [];
@@ -82,22 +94,23 @@ export async function accountsCommand(args: string[], io: Io, deps: AccountsDeps
       } finally { await api.close(); }
     } catch { /* T3 Code not running: ids from discovery */ }
     const cfg = defaultConfig(await resolveAccounts(home, specs, io.env));
+    // An empty account list is a config.json every later command rejects: write nothing.
+    if (cfg.accounts.length === 0) { usageLine(io, "accounts.noneFound"); return 2; }
     await saveConfig(dir, cfg, home);
     const ui = cliUi(io);
     io.stdout(noteLines(ui.s, "ok", ui.t("accounts.wrote", { path: join(dir, "config.json"), n: cfg.accounts.length, ids: cfg.accounts.map((a) => a.id).join(", ") || ui.t("accounts.noneIds") }), ui.width).join("\n") + "\n");
     return 0;
   }
 
-  if (flags.has("--apply") && !flags.has("--yes") && !io.isTTY) {
-    usageLine(io, "common.needsYesT3");
-    return 2;
-  }
-
   const needsConfig = flags.has("--apply") || rename !== null;
   const loaded = await loadConfig(dir, home);
   if (needsConfig && loaded === null) throw new ConfigError(`${join(dir, "config.json")} not found. Run \`t3sm accounts --init\` first.`);
 
-  if (rename) return renameInstance(rename, color, loaded!, { io, dir, home, now, connect, allowUntested, notice });
+  if (rename) {
+    const question = cliUi(io).t("accounts.confirmRename", { id: rename.id, name: JSON.stringify(rename.name.trim()) });
+    if (!yes && !(await confirm(io, question))) { io.stdout(`${cliUi(io).t("common.nothingChanged")}\n`); return 0; }
+    return renameInstance(rename, color, loaded!, { io, dir, home, now, connect, allowUntested, notice });
+  }
   if (flags.has("--apply")) return applyAccounts(loaded!, flags.has("--yes"), { io, dir, home, now, connect, allowUntested, notice });
 
   const api = await connect(home, { allowUntested, manageProviders: false, onNotice: notice });
