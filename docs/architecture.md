@@ -265,6 +265,36 @@ thread. A revision you continued since is kept. Rollback never leaves a session 
 plain imports are only archived when you ask (`--archive-threads`). `sync` only counts candidates unless
 `sync.autoMerge` is `true`.
 
+## Cloud sessions
+
+`t3sm cloud` lists the sessions of claude.ai/code and the Claude app through the user's own `claude` (its control
+requests, with each account's own sign-in; t3sm never holds a token). `t3sm cloud pull` fetches a session's entries,
+puts the code on its branch in a worktree, writes the conversation as a local transcript of the right account and
+imports it through the same waves as any session.
+
+A session pulled before is compared by uuid, not by time: the cloud's newest turn already in the local file means
+nothing to do. Otherwise:
+
+1. **Only the cloud went on:** the new turns arrive as a revision (the same form as a merge revision), named from the
+   cloud session and its newest turn, so a re-run writes the same file. The new thread takes the old one's title and
+   active or settled state; the old thread is archived only once the new one is listed.
+2. **Both went on:** the revision is joined. The local chain `claude --resume` continues comes first, then an
+   `isMeta` note for Claude (each side ran without seeing the other; where the code stands), then the cloud's turns
+   after the last turn both share. Turns are never interleaved by time. uuids are kept, so a later pull finds the
+   common point again.
+3. **A join could lose a turn** (a broken chain or a second local branch, no common point after a cloud compaction, a
+   tool call left open where the two sides meet): the cloud copy becomes a thread of its own, "<title> (cloud)",
+   and the local one is left as it is.
+
+A thread the user archived stays archived and `--all` leaves it out. The joined file never takes `t3-code` as its
+first entrypoint, since that would make the planner treat it as started in T3 Code.
+
+The code moves forward only when that is lossless and the checkout is t3sm's own (a `cloud-checkout` journal entry
+names it): HEAD on the session's branch, nothing uncommitted or untracked, and the branch only behind the cloud. The
+move is journaled (`cloud-code-forwarded`, the commit it started from) before
+`git merge --ff-only --no-overwrite-ignore` runs. Rollback lists it and never moves code back. Anywhere else, the
+user's own checkouts included, the pull only reports how many commits each side has.
+
 ## Sync and the watcher
 
 `t3sm sync` is one unattended cycle: fresh plan, apply without asking, under the same lock. It never creates

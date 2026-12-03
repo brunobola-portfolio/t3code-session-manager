@@ -425,14 +425,25 @@ t3sm cloud pull --all            # todas as que ainda não estão neste PC, ou s
 O pull põe o código no teu checkout do repositório (encontrado pela `origin`) ou clona-o para
 `<pasta>/<dono>/<repositório>`. A pasta é perguntada uma vez e guardada como `cloud.baseDir`. O branch da sessão fica
 numa worktree do git própria, por isso as tuas pastas de trabalho nunca são tocadas. A conversa passa a ser uma sessão
-local normal do Claude Code, importada para o T3 Code no seu projeto e pronta para `claude --resume`. Se a sessão
-continuar na cloud, volta a fazer pull: os turnos novos chegam como revisão nova, e a conversa antiga é arquivada.
+local normal do Claude Code, importada para o T3 Code no seu projeto e pronta para `claude --resume`. O `t3sm start`
+oferece o mesmo no passo da cloud.
+
+Se a sessão continuar na cloud, volta a fazer pull: os turnos novos chegam como revisão nova, que mantém o título e o
+estado ativo ou arrumado que deste à conversa antiga; a antiga é arquivada. Continuou aqui e na cloud? O pull junta as
+duas numa só conversa: os teus turnos, uma nota para o Claude a dizer que os dois lados não se viram, e depois os
+turnos da cloud. Quando juntar pudesse perder um turno, a cópia da cloud vem como conversa à parte, "<título> (cloud)",
+e a tua fica como está. Uma conversa que arquivaste continua arquivada, e o `--all` deixa-a de fora.
+
+O código também avança, mas só quando nada se pode perder: num checkout que o t3sm criou, ainda no ramo da sessão, sem
+nada por gravar nem ficheiros novos fora do git e sem commits teus que a cloud não tenha, o ramo avança (fast-forward)
+até aos commits da cloud. Em qualquer outro caso, incluindo os teus próprios checkouts, o pull só diz quantos commits
+tem cada lado.
 
 - Quem fala com a cloud é o teu próprio `claude`, com a sessão iniciada de cada conta. O t3sm nunca vê um token.
 - Nenhum modelo é chamado, por isso não gasta tokens. O `claude --teleport` pode gastar.
 - Uma sessão compactada na cloud começa na última compactação. A cloud já não tem os turnos anteriores.
 - Desfaz-se com `t3sm rollback --run <id> --archive-threads`. Os clones e worktrees ficam, porque podem ter trabalho
-  teu.
+  teu, e um ramo que avançou fica onde está.
 - Algo correu mal (sessão iniciada, git, uma sessão à espera)? O `t3sm help cloud` diz o que fazer.
 
 ## Outros comandos

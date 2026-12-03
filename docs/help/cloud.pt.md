@@ -15,7 +15,8 @@ chamado: listar e trazer não gastam tokens.
 ## Como usar
 
 - `t3sm cloud` lista as sessões de cada conta e onde cada uma está: só na cloud, neste PC, mais recente na
-  cloud ou continuada aqui.
+  cloud, continuada aqui ou continuada nos dois lados.
+- O `t3sm start` tem o mesmo no passo da cloud: lista, escolhes, e um sim traz as escolhidas.
 - `t3sm cloud pull <id>` mostra o que vai fazer e pergunta uma vez. `--dry-run` só mostra. `--all` leva todas as
   sessões que ainda não estão aqui ou que são mais recentes na cloud.
 - A primeira vez pergunta uma pasta base para os repositórios (`<pasta>/<dono>/<repositório>`) e guarda-a no
@@ -28,11 +29,20 @@ chamado: listar e trazer não gastam tokens.
 - **O git falhou:** a saída aparece no ecrã. Confirma que consegues clonar o repositório tu mesmo
   (`git clone <url>`) e tenta outra vez. Um ramo que já não existe no remoto usa a cópia principal, com um aviso.
 - **Uma sessão fica à espera:** uma sessão ativa na cloud nos últimos 10 minutos vem no próximo pull.
-- **Continuada aqui e na cloud:** nada é escrito. A cópia no T3 Code é a deste PC; continua aí.
+- **Continuada aqui e na cloud:** o pull junta os dois lados numa só conversa, com uma nota para o Claude entre os
+  teus turnos e os da cloud. Se juntar pudesse perder um turno (uma ferramenta deixada a meio, um histórico com dois
+  ramos, nenhum ponto em comum depois de uma compactação), a cópia da cloud vem como conversa à parte,
+  "<título> (cloud)", e a tua fica.
+- **O código não avançou:** só avança num checkout que o t3sm criou, no ramo da sessão, sem nada por gravar nem
+  ficheiros novos fora do git e sem commits teus que a cloud não tenha. Nos outros casos o ecrã diz quantos commits
+  tem cada lado; junta-os tu (`git merge origin/<ramo>`).
+- **Uma conversa arquivada:** o `--all` deixa-a de fora. Indica a sessão para a trazer; a conversa nova fica
+  arquivada.
 - **Neste PC mas não no T3 Code:** o ecrã diz porquê. O `t3sm sync` importa-a quando isso estiver resolvido.
 - **Uma sessão compactada:** as mensagens antes da última compactação já não estão disponíveis na cloud.
 
 ## Desfazer
 
 `t3sm rollback --run <execução> --archive-threads` remove as sessões trazidas e arquiva as suas threads. Os clones e
-as worktrees ficam: apaga-os tu se já não precisares do código.
+as worktrees ficam: apaga-os tu se já não precisares do código. Um ramo que o pull fez avançar fica onde está; o
+ecrã do `t3sm rollback` diz isso.

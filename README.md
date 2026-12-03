@@ -457,13 +457,24 @@ t3sm cloud pull --all            # every session not on this PC yet, or newer in
 A pull puts the code in your checkout of the repository (found by its `origin`) or clones it into
 `<folder>/<owner>/<repository>`. The folder is asked once and saved as `cloud.baseDir`. The session's branch gets
 its own git worktree, so your working trees are never touched. The conversation becomes a normal local Claude Code
-session, imported into T3 Code under its project and ready for `claude --resume`. Pull again after the session went
-on in the cloud: the new turns arrive as a new revision, and the old thread is archived.
+session, imported into T3 Code under its project and ready for `claude --resume`. `t3sm start` offers the same in
+its cloud step.
+
+Pull again after the session went on in the cloud: the new turns arrive as a new revision, which keeps the title and
+the active or settled state you gave the old thread; the old thread is archived. Went on both here and in the cloud?
+The pull joins the two into one thread: your turns, a note for Claude that the two sides did not see each other, then
+the cloud's turns. When a join could lose a turn, the cloud copy comes as a thread of its own, "<title> (cloud)", and
+yours stays as it is. A thread you archived stays archived, and `--all` leaves it out.
+
+The code moves on too, but only when nothing can be lost: in a checkout t3sm made, still on the session's branch,
+with nothing uncommitted or untracked and no commit of yours the cloud lacks, the branch is fast-forwarded to the
+cloud's commits. Anywhere else, your own checkouts included, the pull only says how many commits each side has.
 
 - Your own `claude` does the talking, with each account's login. t3sm never sees a token.
 - No model is asked anything, so it costs no tokens. This differs from `claude --teleport`, which can.
 - A session that was compacted in the cloud starts at its last compaction. The cloud no longer has the turns before it.
-- Undo with `t3sm rollback --run <id> --archive-threads`. Clones and worktrees stay, because they may hold your work.
+- Undo with `t3sm rollback --run <id> --archive-threads`. Clones and worktrees stay, because they may hold your work,
+  and a branch that was fast-forwarded stays where it is.
 - Something went wrong (sign-in, git, a session that waits)? `t3sm help cloud` says what to do.
 
 ## Other commands

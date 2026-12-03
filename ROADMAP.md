@@ -53,6 +53,7 @@ notifications, the `/t3sm` commands inside T3 Code, and no longer refusing an un
 | Titles written by T3 Code at import | `t3sm organize --ai-titles` covers imported titles that stay technical, but only after the import | The same opt-in in `t3sm apply`, with the same rules (a cap per run, the count and the model shown first, never in unattended sync) | planned |
 | Origin tags | T3 Code cannot filter by where a conversation came from | `thread.tag.set` with `vscode`, `cli`, `codex` or the account, once T3 Code filters by tag | depends on T3 Code |
 | `/t3sm` for other agents | The in-T3 commands exist only for Claude Code | The same commands for Codex and other agents T3 Code supports, once they have a command format | depends on T3 Code |
+| Sending a session to the cloud | `t3sm cloud pull` brings cloud sessions here, but a session continued here cannot go back to claude.ai/code | Push the branch, then start a cloud session from the local transcript, if Claude Code offers a way that costs no tokens | needs design |
 | Installers | Installing needs Node.js and an `npx` or `npm install -g` line | A winget package for Windows and a Homebrew formula for macOS and Linux | planned |
 
 ## Ideas

@@ -68,7 +68,7 @@ conversation a new title or show it inside its project.
 ## The rule that matters most
 
 These commands change files or T3 Code: `apply`, `dedupe`, `quarantine`, `merge --all`,
-`merge --session <id>`, `recover <session id>`, `cloud pull <id...>` (or `cloud pull --all`: clones repositories and writes sessions), `rollback`, `accounts --apply`, `accounts --rename`,
+`merge --session <id>`, `recover <session id>`, `cloud pull <id...>` (or `cloud pull --all`: clones repositories, writes sessions, joins a session continued on both sides into one thread, and may fast-forward a branch in a checkout t3sm itself made), `rollback`, `accounts --apply`, `accounts --rename`,
 `accounts --init`, `schedule install`, `schedule remove`, `schedule restart`, `sync` (without `--dry-run`),
 `organize` (with or without `--ai-titles`), `organize --undo`, `projects rename --suggest`, `projects set`, `projects unset`,
 `doctor --repair`, `journal compact` (it rewrites t3sm's journal, keeping a backup) and `update` without `--check` or
