@@ -260,6 +260,8 @@ export const OPENCODE_QUERIES = {
 } as const;
 
 const iso = (ms: number): string => new Date(ms).toISOString();
+/** A time column OpenCode writes as epoch milliseconds (SQLite does not enforce the type: text or NULL can be there). */
+const isTime = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 8.64e15;
 
 // ---------- reading ----------
 
@@ -304,6 +306,7 @@ function readTranscript(db: DatabaseSync, id: string, now: number): CanonicalTra
   const s = db.prepare(SESSION_BY_ID_SQL).get(id) as
     { id: string; directory: string | null; title: string | null; time_created: number; time_updated: number } | undefined;
   if (!s) throw new Error(`opencode session ${id} not found`);
+  if (!isTime(s.time_created) || !isTime(s.time_updated)) throw new HarnessSchemaError("opencode", `opencode: session ${id} has a time that is not a number (OpenCode schema changed; tested with 1.19.5)`);
   if (isActive(s.time_updated, now)) throw new SessionActiveError(`opencode session ${id} was updated ${Math.max(0, Math.round((now - s.time_updated) / 1000))} s ago; it may be in use`);
   const parts = new Map<string, string[]>();
   for (const r of db.prepare(PARTS_OF_SESSION_SQL).all(id) as { message_id: string; data: string }[]) {
@@ -319,6 +322,7 @@ function readTranscript(db: DatabaseSync, id: string, now: number): CanonicalTra
     if (role !== "user" && role !== "assistant") continue;
     const texts = parts.get(m.id);
     if (!texts) continue; // nothing renderable (a reasoning-only step): no empty bubble
+    if (!isTime(m.time_created)) throw new HarnessSchemaError("opencode", `opencode: message ${m.id} of session ${id} has a time that is not a number (OpenCode schema changed; tested with 1.19.5)`);
     messages.push({ role, text: texts.join("\n\n"), timestamp: iso(m.time_created) });
   }
   return {
@@ -435,6 +439,10 @@ export function createOpenCodeAdapter(opts: OpenCodeAdapterOptions = {}): OpenCo
       if (env.readOnly) await dropReadOnlyDir(); // read-only discovery leaves nothing behind
       for (const r of rows) {
         if (r.messages === 0) continue; // an opened-and-abandoned session: nothing to convert
+        if (!isTime(r.time_created) || !isTime(r.time_updated)) {
+          adapter.lastErrors.push({ path, error: `opencode: session ${r.id} has a time that is not a number; it is left out` });
+          continue;
+        }
         const flags: SessionFlag[] = [];
         if (r.parent_id) flags.push("subagent"); // a subagent's child session belongs to its parent's conversation
         if (!r.directory) flags.push("no-cwd");

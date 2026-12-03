@@ -386,3 +386,16 @@ test("opencode snapshot: reuse marks it used (mtime = last use); a reader whose 
   assert.equal(t.nativeId, "ses_a");
   assert.equal(k.calls.length, 2, "re-pinned once");
 });
+
+test("opencode: a session or message row whose time is not a number is reported (discover) or a HarnessSchemaError naming it (read); the other sessions are still discovered", async () => {
+  const c = setup();
+  const w = new DatabaseSync(c.db);
+  try {
+    w.prepare("UPDATE session SET time_updated = 'not-a-time' WHERE id = 'ses_b'").run();
+    w.prepare("UPDATE message SET time_created = 'later' WHERE session_id = 'ses_a'").run();
+  } finally { w.close(); }
+  const all = await collect(c.adapter, c.env);
+  assert.deepEqual(all.map((s) => s.nativeId), ["ses_a", "ses_child", "ses_hidden"], "every other session, in order");
+  assert.deepEqual(c.adapter.lastErrors.map((e) => e.error), ["opencode: session ses_b has a time that is not a number; it is left out"]);
+  await assert.rejects(c.adapter.read(all[0]!), (e: Error) => e instanceof HarnessSchemaError && /ses_a/.test(e.message));
+});
