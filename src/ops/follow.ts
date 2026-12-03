@@ -53,7 +53,7 @@ import { failureText } from "../organize/apply.ts";
 import { JournalWriteError } from "./quarantine.ts";
 import { IMPORT_THREAD, standingMerges } from "./merge.ts";
 import { readBranch } from "./mergeBranch.ts";
-import { appendOrStop, importRevision, publishRevision, removeIfOurs, swapThreads, type RevisionImportOutcome } from "./revision.ts";
+import { appendOrStop, carryThreadState, importRevision, publishRevision, removeIfOurs, swapThreads, type RevisionImportOutcome } from "./revision.ts";
 
 /** sync follows at most this many rehome copies per cycle (each one is a wave of its own). */
 export const FOLLOWS_PER_CYCLE = 10;
@@ -404,29 +404,8 @@ export async function followRehomed(ctx: FollowCtx): Promise<FollowOutcome> {
       return true;
     };
     const carry = async (fresh: T3Thread): Promise<void> => {
-      const changes: { kind: "title" | "unsettle" | "settle"; previous: unknown; next: unknown; write: () => Promise<void> }[] = [];
-      if (old.title.trim() !== "" && fresh.title !== old.title) {
-        changes.push({ kind: "title", previous: fresh.title, next: old.title, write: () => api.setThreadTitle(fresh.id, old.title) });
-      }
-      const want = old.settledOverride ?? null;
-      const have = fresh.settledOverride ?? null;
-      if ((want === "settled" || want === "active") && have !== "unknown" && have !== want) {
-        // Journaled as the change it is (settle: -> "settled", unsettle: -> "active"), so undo and the planner read it.
-        changes.push(want === "settled"
-          ? { kind: "settle", previous: have, next: want, write: () => api.settleThread(fresh.id) }
-          : { kind: "unsettle", previous: have, next: want, write: () => api.unsettleThread(fresh.id) });
-      }
-      for (const ch of changes) {
-        try {
-          await ch.write();
-        } catch (e) {
-          const error = failureText(msg(e));
-          await record({ t: "organize-failed", runId: rid, kind: ch.kind, target: fresh.id, projectId: project.id, error }, `nothing (${ch.kind} failed)`);
-          fail(`carry-failed: ${ch.kind}`, revFile);
-          continue;
-        }
-        await record({ t: "organize-change", runId: rid, kind: ch.kind, target: fresh.id, previous: ch.previous, next: ch.next }, `${ch.kind} ${fresh.id}`);
-      }
+      const failed = await carryThreadState({ api, journal: j, runId: rid, from: old, to: fresh, projectId: project.id, errorText: (e) => failureText(msg(e)) });
+      for (const kind of failed) fail(`carry-failed: ${kind}`, revFile);
     };
     const swapped = await swapThreads({ api, journal: j, runId: rid, oldThreadId: old.id, newThreadId, beforeArchive });
     if (swapped === "cancelled") {

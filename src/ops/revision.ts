@@ -202,6 +202,46 @@ export async function swapThreads(o: {
 }
 
 /**
+ * Carries what the user set on `from` to `to` (a revision's new thread): its title (when not empty and different) and
+ * its settled override (settled or active; never unknown), each journaled as the organize-change it is (settle ->
+ * "settled", unsettle -> "active"), so undo and the planner read it. A refused change is journaled organize-failed and
+ * returned; the others still go. A pin cannot be carried (T3 Code has no thread pin call).
+ */
+export async function carryThreadState(o: {
+  api: T3Api; journal: Journal; runId: string; from: T3Thread; to: T3Thread; projectId: string | null;
+  /** The title to give instead of `from`'s (cloud side by side: the title plus " (cloud)"). */
+  title?: string;
+  errorText?: (e: unknown) => string;
+}): Promise<("title" | "settle" | "unsettle")[]> {
+  const { api, from, to } = o;
+  const title = o.title ?? from.title;
+  const changes: { kind: "title" | "unsettle" | "settle"; previous: unknown; next: unknown; write: () => Promise<void> }[] = [];
+  if (title.trim() !== "" && to.title !== title) {
+    changes.push({ kind: "title", previous: to.title, next: title, write: () => api.setThreadTitle(to.id, title) });
+  }
+  const want = from.settledOverride ?? null;
+  const have = to.settledOverride ?? null;
+  if ((want === "settled" || want === "active") && have !== "unknown" && have !== want) {
+    changes.push(want === "settled"
+      ? { kind: "settle", previous: have, next: want, write: () => api.settleThread(to.id) }
+      : { kind: "unsettle", previous: have, next: want, write: () => api.unsettleThread(to.id) });
+  }
+  const failed: ("title" | "settle" | "unsettle")[] = [];
+  for (const ch of changes) {
+    try {
+      await ch.write();
+    } catch (e) {
+      const error = (o.errorText ?? ((x) => (x instanceof Error ? x.message : String(x))))(e);
+      await appendOrStop(o.journal, { t: "organize-failed", runId: o.runId, kind: ch.kind, target: to.id, projectId: o.projectId, error }, `nothing (${ch.kind} failed)`);
+      failed.push(ch.kind);
+      continue;
+    }
+    await appendOrStop(o.journal, { t: "organize-change", runId: o.runId, kind: ch.kind, target: to.id, previous: ch.previous, next: ch.next }, `${ch.kind} ${to.id}`);
+  }
+  return failed;
+}
+
+/**
  * Journals a change T3 Code already holds. A failure is a JournalWriteError: the run stops (merge, follow and sync
  * never go on with T3 holding a change the journal did not hear of, which no rollback could undo).
  */

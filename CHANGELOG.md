@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A cloud session continued both here and in the cloud becomes one thread.** `t3sm cloud pull` joins your turns
+  and the cloud's, with a note between them for Claude; when a join could lose a turn, both threads stay instead.
+
+### Changed
+
+- **Pulling a cloud session again keeps what you set in T3 Code.** The new thread takes the old one's title and
+  active or settled state; a thread you archived stays archived, and `--all` leaves it out.
+
 ### Fixed
 
 - **Imported threads keep their real date.** A session from the last 20 days shows in T3 Code when it really

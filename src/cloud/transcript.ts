@@ -10,9 +10,17 @@ import type { CloudEntry } from "./decode.ts";
 
 export const CLOUD_PROVENANCE_TYPE = "t3sm-cloud-provenance";
 
-/** The local session id of a cloud session: the first pull, or the revision holding `entries` entries. */
+/** The local session id of a cloud session: the first pull, or the revision holding `entries` entries (0.6.0). */
 export function cloudLocalId(cloudId: string, entries?: number): string {
   return uuidV5(entries === undefined ? `cloud:${cloudId}` : `cloud:${cloudId}:${entries}`);
+}
+
+/**
+ * The local session id of a revision: by the cloud's newest turn (a compaction can bring the entry count back to an
+ * earlier value; the leaf never repeats). Without a leaf, by the entry count.
+ */
+export function cloudRevisionId(cloudId: string, leaf: string | null, entries: number): string {
+  return leaf === null ? cloudLocalId(cloudId, entries) : uuidV5(`cloud:${cloudId}:${leaf}`);
 }
 
 export interface CloudProvenance {
@@ -20,6 +28,8 @@ export interface CloudProvenance {
   fromAccount: string;
   lastEventAt: string | null;
   entries: number;
+  /** The revision joins the turns made here with the cloud's (spec 2026-11-28 §4.2). */
+  joined?: boolean;
 }
 
 export interface LocalTranscriptOptions {
@@ -30,7 +40,7 @@ export interface LocalTranscriptOptions {
 }
 
 export function cloudProvenanceLine(p: CloudProvenance): string {
-  return JSON.stringify({ type: CLOUD_PROVENANCE_TYPE, fromCloudSession: p.fromCloudSession, fromAccount: p.fromAccount, lastEventAt: p.lastEventAt, entries: p.entries, writtenBy: WRITTEN_BY });
+  return JSON.stringify({ type: CLOUD_PROVENANCE_TYPE, fromCloudSession: p.fromCloudSession, fromAccount: p.fromAccount, lastEventAt: p.lastEventAt, entries: p.entries, ...(p.joined === true ? { joined: true } : {}), writtenBy: WRITTEN_BY });
 }
 
 /** One entry with the local values: existing keys keep their position, missing ones are appended. */

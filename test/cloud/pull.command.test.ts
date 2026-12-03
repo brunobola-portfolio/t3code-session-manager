@@ -3,8 +3,8 @@
 // grew in the cloud (a revision; the old thread archived), and rolled back (the transcripts go, the folder stays).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { cloudCommand, type CloudDeps } from "../../src/cli/commands/cloud.ts";
 import { rollbackCommand } from "../../src/cli/commands/rollback.ts";
 import type { CloudProc, SpawnCloud } from "../../src/cloud/client.ts";
@@ -162,4 +162,88 @@ test("cloud pull --dry-run: a branch's worktree is announced only for when the b
   assert.equal(await cloudCommand(["pull", "01PqRsTu", "--base", base, "--dry-run"], dry, deps), 0, dry.text());
   assert.match(dry.text(), /Worktree/);
   assert.match(dry.text().replace(/ ?[|│] ?/g, " ").replace(/\s+/g, " "), /only if that branch is not checked out already/);
+});
+
+/** Two turns typed here after the pull, chained to the copy's leaf, with an old file time (not in use). */
+function continueHere(file: string, leaf: string, branches = false): void {
+  const recs = branches
+    ? [{ type: "user", uuid: "h1", parentUuid: leaf, message: { role: "user", content: "invented here a" } }, { type: "user", uuid: "h2", parentUuid: leaf, message: { role: "user", content: "invented here b" } }]
+    : [{ type: "user", uuid: "h1", parentUuid: leaf, entrypoint: "t3-code", message: { role: "user", content: "invented here 1" } }, { type: "assistant", uuid: "h2", parentUuid: "h1", message: { role: "assistant", content: "invented here 2" } }];
+  writeFileSync(file, readFileSync(file, "utf8") + recs.map((r) => JSON.stringify({ sessionId: "x", timestamp: new Date(Date.now() - 2.5 * DAY).toISOString(), ...r })).join("\n") + "\n");
+  const t = new Date(Date.now() - 2.5 * DAY);
+  utimesSync(file, t, t);
+}
+
+test("cloud pull: continued on both sides is joined into one thread that keeps the title and state set in T3 Code", async () => {
+  const { t, f, base, deps, journal, grow } = world({ answered: true });
+  const first = io(t.state);
+  assert.equal(await cloudCommand(["pull", "01PqRsTu", "--base", base, "--yes"], first, deps), 0, first.text());
+  const w1 = (await journal()).find((e) => e.t === "file-written") as Extract<JournalEntry, { t: "file-written" }>;
+  const id1 = basename(w1.path, ".jsonl");
+  const old = f.threads.get(`import:claudeAgent:${id1}`)!;
+  assert.ok(old, `${[...f.threads.keys()].join(",")} ${first.text()}`);
+  old.title = "Release notes, my way";
+  old.settledOverride = "active";
+  old.pinnedAt = new Date().toISOString();
+  continueHere(w1.path, "e3");
+
+  grow(6, 2);
+  const second = io(t.state);
+  assert.equal(await cloudCommand(["pull", "01PqRsTu", "--base", base, "--yes"], second, deps), 0, second.text());
+  assert.match(second.text(), /joined in one thread, 2 turns from here and 2 from the cloud/);
+  assert.match(second.text(), /pin the new one in T3 Code/);
+  const w2 = (await journal()).filter((e): e is Extract<JournalEntry, { t: "file-written" }> => e.t === "file-written").at(-1)!;
+  assert.equal(w2.cloudOf?.joined, true);
+  const id2 = basename(w2.path, ".jsonl");
+  const fresh = f.threads.get(`import:claudeAgent:${id2}`);
+  assert.ok(fresh, "the joined revision is imported (never skipped as a merge revision)");
+  assert.equal(fresh.archived, false);
+  assert.equal(fresh.title, "Release notes, my way");
+  assert.equal(fresh.settledOverride, "active");
+  assert.equal(f.threads.get(`import:claudeAgent:${id1}`)?.archived, true);
+  assert.match(readFileSync(w1.path, "utf8"), /invented here 2/, "the local copy is only read");
+
+  // Rollback of the join: the old thread comes back, the joined file goes.
+  const rb = io(t.state);
+  assert.equal(await rollbackCommand(["--run", w2.runId, "--yes", "--archive-threads"], rb, { home: t.home, connect: async () => f.api, signals: new NoSignals() } as never), 0, rb.text());
+  assert.equal(existsSync(w2.path), false);
+  assert.equal(f.threads.get(`import:claudeAgent:${id1}`)?.archived, false);
+});
+
+test("cloud pull: a join that would drop a local turn keeps both threads, the cloud's titled \"(cloud)\"", async () => {
+  const { t, f, base, deps, journal, grow } = world({ answered: true });
+  const first = io(t.state);
+  assert.equal(await cloudCommand(["pull", "01PqRsTu", "--base", base, "--yes"], first, deps), 0, first.text());
+  const w1 = (await journal()).find((e) => e.t === "file-written") as Extract<JournalEntry, { t: "file-written" }>;
+  const id1 = basename(w1.path, ".jsonl");
+  f.threads.get(`import:claudeAgent:${id1}`)!.title = "Notes";
+  continueHere(w1.path, "e3", true);
+  grow(6, 2);
+  const second = io(t.state);
+  assert.equal(await cloudCommand(["pull", "01PqRsTu", "--base", base, "--yes"], second, deps), 0, second.text());
+  assert.match(second.text(), /thread of their own/);
+  const id2 = basename((await journal()).filter((e): e is Extract<JournalEntry, { t: "file-written" }> => e.t === "file-written").at(-1)!.path, ".jsonl");
+  assert.equal(f.threads.get(`import:claudeAgent:${id1}`)?.archived, false);
+  assert.equal(f.threads.get(`import:claudeAgent:${id2}`)?.title, "Notes (cloud)");
+});
+
+test("cloud pull: a session whose thread the user archived is left out of --all; named, its new thread stays archived", async () => {
+  const { t, f, base, deps, journal, grow } = world({ answered: true });
+  const first = io(t.state);
+  assert.equal(await cloudCommand(["pull", "01PqRsTu", "--base", base, "--yes"], first, deps), 0, first.text());
+  const w1 = (await journal()).find((e) => e.t === "file-written") as Extract<JournalEntry, { t: "file-written" }>;
+  const id1 = basename(w1.path, ".jsonl");
+  f.threads.get(`import:claudeAgent:${id1}`)!.archived = true;
+  grow(6, 2);
+  const all = io(t.state);
+  assert.equal(await cloudCommand(["pull", "--all", "--base", base, "--yes"], all, deps), 0, all.text());
+  assert.match(all.text(), /1 session archived in T3 Code was left out/);
+  assert.equal((await journal()).filter((e) => e.t === "file-written").length, 1);
+
+  const named = io(t.state);
+  assert.equal(await cloudCommand(["pull", "01PqRsTu", "--base", base, "--yes"], named, deps), 0, named.text());
+  assert.match(named.text(), /archived too/);
+  const id2 = basename((await journal()).filter((e): e is Extract<JournalEntry, { t: "file-written" }> => e.t === "file-written").at(-1)!.path, ".jsonl");
+  assert.equal(f.threads.get(`import:claudeAgent:${id2}`)?.archived, true);
+  assert.equal(f.threads.get(`import:claudeAgent:${id1}`)?.archived, true);
 });

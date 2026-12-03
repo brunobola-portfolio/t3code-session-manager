@@ -1,11 +1,11 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
 import { CloudRequestError, CloudSchemaError, CloudUnavailable, decodeListPage, decodeTranscriptPage, isCloudOnly, type CloudEntry, type CloudSession } from "../../src/cloud/decode.ts";
 import { cloudChildEnv, getCloudTranscript, listCloudSessions, openCloud, type CloudProc, type SpawnCloud } from "../../src/cloud/client.ts";
-import { cloudLocalId, isCompacted, messageCount, toLocalTranscript, CLOUD_PROVENANCE_TYPE } from "../../src/cloud/transcript.ts";
+import { cloudLocalId, cloudRevisionId, isCompacted, messageCount, toLocalTranscript, CLOUD_PROVENANCE_TYPE } from "../../src/cloud/transcript.ts";
 import { githubRepoOf, originOf, findCheckout, planCheckout, plausibleBranch, prepareCheckout, safeSegment, CheckoutRefused, type Git, type GitResult } from "../../src/cloud/checkout.ts";
 import { cloudWrites, localState } from "../../src/cloud/state.ts";
 import { cloudTarget, previewPull, writePulls } from "../../src/cloud/pull.ts";
@@ -217,7 +217,7 @@ test("prepareCheckout: a branch already checked out is used where it is; a branc
 
 const account = (home: string): AccountConfig => ({ id: "default", home, displayName: "Personal", accentColor: null });
 
-test("writePulls: journaled before publish, file time from the cloud, then nothing / newer / continued / conflict", async () => {
+test("writePulls: journaled before publish, file time from the cloud, then nothing / newer / continued in both (joined)", async () => {
   const d = scratch();
   const home = join(d, ".claude");
   const base = join(d, "base");
@@ -258,17 +258,83 @@ test("writePulls: journaled before publish, file time from the cloud, then nothi
   items = await previewPull([{ account: account(home), session: s2 }], { base, roots: [], writes, platform: P });
   assert.equal(items[0]!.todo, "update");
   const [second] = await writePulls(items, { ...deps, runId: "run-2" });
-  assert.ok(second!.outcome.kind === "written" && second!.outcome.revisionOf === w.localId && second!.outcome.localId === cloudLocalId(s1.id, 6));
+  // Its id comes from the cloud's newest turn (a compaction can repeat an entry count; a leaf never repeats).
+  assert.ok(second!.outcome.kind === "written" && second!.outcome.revisionOf === w.localId && second!.outcome.localId === cloudRevisionId(s1.id, "u5", 6) && second!.outcome.mode === "updated");
 
-  // Continued here (the newest copy changed) and newer in the cloud: a conflict, nothing written.
+  // Newer only by its time again, the newest turn already here: nothing written (the leaf decides, not the count).
+  const w2 = cloudWrites(await journal.readAll());
+  items = await previewPull([{ account: account(home), session: session({ last_event_at: "2026-11-21T11:00:00.000Z" }) }], { base, roots: [], writes: w2, platform: P });
+  assert.equal(items[0]!.todo, "update");
+  assert.deepEqual((await writePulls(items, { ...deps, runId: "run-2b" }))[0]!.outcome, { kind: "skipped", why: "nothing" });
+
+  // Continued here (two turns chained to the copy's leaf) and newer in the cloud: joined into one revision.
   const latest = second!.outcome.kind === "written" ? second!.outcome.file : "";
-  writeFileSync(latest, readFileSync(latest, "utf8") + "{\"type\":\"user\",\"uuid\":\"local\"}\n");
+  const here = [
+    { type: "user", uuid: "h1", parentUuid: "u5", sessionId: "x", timestamp: "2026-11-21T12:00:00.000Z", message: { role: "user", content: "invented here 1" } },
+    { type: "assistant", uuid: "h2", parentUuid: "h1", sessionId: "x", timestamp: "2026-11-21T12:00:01.000Z", message: { role: "assistant", content: "invented here 2" } },
+  ];
+  writeFileSync(latest, readFileSync(latest, "utf8") + here.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  utimesSync(latest, new Date("2026-11-21T12:00:02.000Z"), new Date("2026-11-21T12:00:02.000Z"));
+  served = entries(8);
   const s3 = session({ last_event_at: "2026-11-22T10:00:00.000Z" });
   const w3 = cloudWrites(await journal.readAll());
   assert.equal((await localState(s3, w3.get(s1.id))).state, "continued");
   items = await previewPull([{ account: account(home), session: s3 }], { base, roots: [], writes: w3, platform: P });
-  assert.equal(items[0]!.todo, "conflict");
-  assert.equal((await writePulls(items, deps))[0]!.outcome.kind, "skipped");
+  assert.equal(items[0]!.todo, "join");
+  const [third] = await writePulls(items, { ...deps, runId: "run-3" });
+  assert.ok(third!.outcome.kind === "written", JSON.stringify(third!.outcome));
+  const j = third!.outcome.kind === "written" ? third!.outcome : null!;
+  assert.equal(j.mode, "joined");
+  assert.equal(j.localTurns, 2);
+  assert.equal(j.cloudTurns, 2);
+  assert.equal(j.revisionOf, path.basename(latest, ".jsonl"));
+  const ids = readFileSync(j.file, "utf8").trim().split("\n").map((l) => (JSON.parse(l) as { uuid?: string }).uuid);
+  assert.deepEqual(ids.slice(1, 9), ["u0", "u1", "u2", "u3", "u4", "u5", "h1", "h2"]);
+  assert.deepEqual(ids.slice(10, 12), ["u6", "u7"]);
+  const fw3 = (await journal.readAll()).filter((e): e is Extract<JournalEntry, { t: "file-written" }> => e.t === "file-written").at(-1)!;
+  assert.equal(fw3.cloudOf?.joined, true);
+  assert.equal(fw3.revisionOf, undefined, "never marked as a merge revision");
+  // The local copy is untouched (only read).
+  assert.match(readFileSync(latest, "utf8"), /invented here 2/);
+  // A joined revision that grew again in the cloud joins again (todo join).
+  const w4 = cloudWrites(await journal.readAll());
+  items = await previewPull([{ account: account(home), session: session({ last_event_at: "2026-11-23T10:00:00.000Z" }) }], { base, roots: [], writes: w4, platform: P });
+  assert.equal(items[0]!.todo, "join");
+});
+
+test("writePulls: a join that would drop a local turn is written apart; a copy in use here waits", async () => {
+  const d = scratch();
+  const home = join(d, ".claude");
+  const journal = new Journal(join(d, "journal.jsonl"));
+  const now = Date.parse("2026-11-26T12:00:00.000Z");
+  const git: Git = async (a) => (a[2] === "rev-parse" ? bad("") : okr());
+  let served = entries(4);
+  const conn = async () => ({ request: async (r: Record<string, unknown>) => (r["subtype"] === "get_cloud_session_transcript" ? { status: "ok", entries: served } : {}), close: async () => {} });
+  const deps = { journal, runId: "r1", now: () => now, platform: P, conn, git };
+  const s = session({ repository: null });
+  const t = { account: account(home), session: s };
+  const [first] = await writePulls(await previewPull([t], { base: join(d, "b"), roots: [], writes: new Map(), platform: P }), deps);
+  const file = first!.outcome.kind === "written" ? first!.outcome.file : "";
+  // A second branch here (two leaves with messages): a join would drop one of them.
+  const extra = [
+    { type: "user", uuid: "a1", parentUuid: "u3", message: { role: "user", content: "invented a" } },
+    { type: "user", uuid: "b1", parentUuid: "u3", message: { role: "user", content: "invented b" } },
+  ];
+  writeFileSync(file, readFileSync(file, "utf8") + extra.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  utimesSync(file, new Date("2026-11-21T00:00:00.000Z"), new Date("2026-11-21T00:00:00.000Z"));
+  served = entries(6);
+  const later = { account: account(home), session: session({ repository: null, last_event_at: "2026-11-22T10:00:00.000Z" }) };
+  let items = await previewPull([later], { base: join(d, "b"), roots: [], writes: cloudWrites(await journal.readAll()), platform: P });
+  assert.equal(items[0]!.todo, "join");
+  // In use here (written in the last 10 minutes): waits, before any network work.
+  utimesSync(file, new Date(now - 60_000), new Date(now - 60_000));
+  assert.deepEqual((await writePulls(items, { ...deps, runId: "r2" }))[0]!.outcome, { kind: "deferred", why: "active" });
+  utimesSync(file, new Date("2026-11-21T00:00:00.000Z"), new Date("2026-11-21T00:00:00.000Z"));
+  const [apart] = await writePulls(items, { ...deps, runId: "r3" });
+  assert.ok(apart!.outcome.kind === "written" && apart!.outcome.mode === "apart" && apart!.outcome.apartWhy === "local-chain", JSON.stringify(apart!.outcome));
+  const fw = (await journal.readAll()).filter((e): e is Extract<JournalEntry, { t: "file-written" }> => e.t === "file-written").at(-1)!;
+  assert.equal(fw.cloudOf?.joined, undefined);
+  assert.match(readFileSync(file, "utf8"), /invented b/);
 });
 
 test("writePulls: active in the cloud in the last 10 minutes waits; a file t3sm did not write is never replaced", async () => {

@@ -122,7 +122,7 @@ export type JournalEntry =
      */
     rehomeOf?: { path: string; nativeId: string; cwd: string; size: number; mtimeMs: number };
     /** A cloud session written by `t3sm cloud pull` (spec 2026-11-26 §4.3): which one, and how far it went then. */
-    cloudOf?: { account: string; sessionId: string; lastEventAt: string | null; entries: number } }
+    cloudOf?: { account: string; sessionId: string; lastEventAt: string | null; entries: number; joined?: boolean } }
   // A `file-written` whose file was never published (the target appeared meanwhile, or a refresh was skipped at the
   // last moment): cancels the latest `file-written` of the same run and path (journal.effectiveWrites).
   | { t: "file-write-aborted"; runId: string; path: string }

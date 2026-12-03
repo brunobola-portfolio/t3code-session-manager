@@ -33,6 +33,11 @@ const later = (a: string | null, b: string | null): boolean => {
   return Number.isFinite(x) && (!Number.isFinite(y) || x > y + 1000);
 };
 
+/** The cloud session had turns after the standing local copy was written (by `last_event_at`, 1 s of slack). */
+export function grewInCloud(s: CloudSession, w: CloudWrite | null): boolean {
+  return w !== null && later(s.lastEventAt, w.cloudOf.lastEventAt);
+}
+
 /** One session's state, reading its local file's hash when there is one. */
 export async function localState(s: CloudSession, w: CloudWrite | undefined): Promise<{ state: CloudLocalState; write: CloudWrite | null }> {
   if (!w || (await statSafe(w.path)) === null) return { state: "remote", write: null };

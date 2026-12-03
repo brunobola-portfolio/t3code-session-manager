@@ -69,6 +69,17 @@ async function* fileLines(file: string): AsyncGenerator<Line> {
   if (pendingLen > 0) yield { offset: start, buf: Buffer.concat(pending) };
 }
 
+/** Every line of a buffer with its byte offset (the last one may lack its newline). */
+function* bufferLines(all: Buffer): Generator<Line> {
+  let start = 0;
+  while (start < all.length) {
+    const nl = all.indexOf(0x0a, start);
+    const end = nl === -1 ? all.length : nl + 1;
+    yield { offset: start, buf: all.subarray(start, end) };
+    start = end;
+  }
+}
+
 export function parseLine(buf: Buffer, offset: number): Record<string, unknown> | null {
   let text = buf.toString("utf8");
   if (offset === 0 && text.charCodeAt(0) === 0xfeff) text = text.slice(1);
@@ -87,13 +98,22 @@ export function parseLine(buf: Buffer, offset: number): Record<string, unknown> 
  * terminal work on it after `importedSize` (the baseline: the transcript's size when t3sm imported or last merged it).
  */
 export async function readBranch(file: string, opts: { importedSize?: number | null } = {}): Promise<TranscriptBranch> {
+  return branchOf(fileLines(file), opts);
+}
+
+/** readBranch over a file already in memory (one consistent snapshot: offsets index into `buf`). */
+export function readBranchOf(buf: Buffer, opts: { importedSize?: number | null } = {}): Promise<TranscriptBranch> {
+  return branchOf(bufferLines(buf), opts);
+}
+
+async function branchOf(lines: AsyncIterable<Line> | Iterable<Line>, opts: { importedSize?: number | null }): Promise<TranscriptBranch> {
   const nodes = new Map<string, BranchNode>();
   const lastPrompts: string[] = [];
   const corruptAt: number[] = [];
   let lastNode: string | null = null;
   let t3MarkerAfter = false;
   const baseline = opts.importedSize ?? 0;
-  for await (const { offset, buf } of fileLines(file)) {
+  for await (const { offset, buf } of lines) {
     const o = parseLine(buf, offset);
     if (o === null) {
       if (buf.toString("utf8").trim() !== "") corruptAt.push(offset);

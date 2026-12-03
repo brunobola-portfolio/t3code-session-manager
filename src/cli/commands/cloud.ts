@@ -22,8 +22,9 @@ import { resolveAccounts } from "../../ops/discoverAccounts.ts";
 import { findOnPath } from "../../ops/doctorDeps.ts";
 import { defaultRunner } from "../../t3/auth.ts";
 import { applyPlan, type ApplyResult, type SignalSource } from "../../apply/apply.ts";
-import { connectT3, type T3Api } from "../../t3/api.ts";
-import { swapThreads } from "../../ops/revision.ts";
+import { connectT3, type T3Api, type T3Thread } from "../../t3/api.ts";
+import { appendOrStop, carryThreadState, swapThreads } from "../../ops/revision.ts";
+import type { ApartWhy } from "../../cloud/join.ts";
 import { IMPORT_THREAD } from "../../ops/merge.ts";
 import type { SourceAdapter } from "../../sources/types.ts";
 import type { FolderEnv } from "../../plan/folders.ts";
@@ -31,7 +32,7 @@ import { shownText } from "../../plan/names.ts";
 import { cloudChildEnv, listCloudSessions, openCloud, type CloudConn, type SpawnCloud } from "../../cloud/client.ts";
 import { CloudRequestError, CloudSchemaError, CloudUnavailable, isArchived, isCloudOnly, type CloudSession } from "../../cloud/decode.ts";
 import { GIT_TIMEOUT_MS, shortCloudId, type Git } from "../../cloud/checkout.ts";
-import { cloudWrites, localState, type CloudLocalState } from "../../cloud/state.ts";
+import { cloudWrites, grewInCloud, localState, type CloudLocalState } from "../../cloud/state.ts";
 import { previewPull, writePulls, type PreviewItem, type PullOutcome, type PullTarget } from "../../cloud/pull.ts";
 import { freshPlan } from "./plan.ts";
 import { defaultFolderEnv } from "./apply.ts";
@@ -93,8 +94,8 @@ function parse(args: string[], io: Io): Parsed | null {
   return p;
 }
 
-const STATE_KEY: Record<CloudLocalState, CliKey> = {
-  remote: "cloud.state.remote", local: "cloud.state.local", newer: "cloud.state.newer", continued: "cloud.state.continued",
+const STATE_KEY: Record<CloudLocalState | "both", CliKey> = {
+  remote: "cloud.state.remote", local: "cloud.state.local", newer: "cloud.state.newer", continued: "cloud.state.continued", both: "cloud.state.both",
 };
 
 interface Ctx {
@@ -158,10 +159,10 @@ async function listCommand(c: Ctx, p: Parsed, bin: string): Promise<number> {
   let r: Awaited<ReturnType<typeof listAll>>;
   try { r = await listAll(c, pool, p.flags.has("--all")); } finally { await pool.closeAll(); }
   const writes = cloudWrites(await new Journal(join(c.dir, "journal.jsonl")).readAll().catch(() => []));
-  const rows: { account: AccountConfig; s: CloudSession; state: CloudLocalState; localId: string | null }[] = [];
+  const rows: { account: AccountConfig; s: CloudSession; state: CloudLocalState; both: boolean; localId: string | null }[] = [];
   for (const l of r.listed) for (const s of l.sessions) {
     const st = await localState(s, writes.get(s.id));
-    rows.push({ account: l.account, s, state: st.state, localId: st.write ? st.write.path.replace(/^.*[\\/]/, "").replace(/\.jsonl$/, "") : null });
+    rows.push({ account: l.account, s, state: st.state, both: st.state === "continued" && grewInCloud(s, st.write), localId: st.write ? st.write.path.replace(/^.*[\\/]/, "").replace(/\.jsonl$/, "") : null });
   }
   if (p.flags.has("--json")) {
     io.stdout(JSON.stringify({
@@ -182,12 +183,12 @@ async function listCommand(c: Ctx, p: Parsed, bin: string): Promise<number> {
       { header: ui.t("cloud.col.repo"), get: (x) => (x as typeof rows[number]).s.repo?.name ?? "—", priority: 3, min: 12 },
       { header: ui.t("cloud.col.branch"), get: (x) => (x as typeof rows[number]).s.branch ?? "—", priority: 1, truncate: "middle", min: 10 },
       { header: ui.t("cloud.col.last"), get: (x) => { const t = (x as typeof rows[number]).s.lastEventAt; return t ? ui.f.ago(t) : "—"; }, priority: 2, min: 10 },
-      { header: ui.t("cloud.col.here"), get: (x) => { const y = x as typeof rows[number]; const tone = y.state === "remote" ? "accent" : y.state === "local" ? "ok" : "warn"; return ui.s(tone, ui.t(STATE_KEY[y.state])); }, priority: 6, min: 24 },
+      { header: ui.t("cloud.col.here"), get: (x) => { const y = x as typeof rows[number]; const tone = y.state === "remote" ? "accent" : y.state === "local" ? "ok" : "warn"; return ui.s(tone, ui.t(STATE_KEY[y.both ? "both" : y.state])); }, priority: 6, min: 24 },
     ], mine, Math.max(1, width - 4));
     out.push(...panel(ui.s, { title, body }, width), "");
   }
   for (const f of r.failed) out.push(...cloudErrorLines(ui, f.account, f.error), "");
-  const pending = rows.filter((x) => x.state === "remote" || x.state === "newer").length;
+  const pending = rows.filter((x) => x.state === "remote" || x.state === "newer" || x.both).length;
   if (rows.length > 0) {
     out.push(...noteLines(ui.s, "info", pending > 0
       ? ui.t("cloud.list.next", { n: rows.length, pending })
@@ -230,12 +231,13 @@ function previewLines(ui: CliUi, items: PreviewItem[], home: string, platform: N
       }
     }
     const todoKey: Record<PreviewItem["todo"], CliKey> = {
-      pull: "cloud.todo.pull", update: "cloud.todo.update", nothing: "cloud.todo.nothing", conflict: "cloud.todo.conflict", refused: "cloud.todo.refused",
+      pull: "cloud.todo.pull", update: "cloud.todo.update", join: "cloud.todo.join", nothing: "cloud.todo.nothing", refused: "cloud.todo.refused",
     };
     rows.push([ui.t("cloud.row.todo"), it.todo === "refused" && !it.checkout.ok ? `${ui.t(todoKey.refused)} (${shownText(it.checkout.message, 200)})` : ui.t(todoKey[it.todo])]);
+    if (it.archived && (it.todo === "update" || it.todo === "join")) rows.push(["", ui.s("muted", ui.t("cloud.todo.archived"))]);
     const title = shownText(s.title || ui.t("cloud.untitled"), 80);
     const body = kv(ui.s, rows, Math.max(1, width - 4));
-    out.push(...panel(ui.s, { title, body, tone: it.todo === "conflict" || it.todo === "refused" ? "warn" : "plain" }, snugWidth(title, body, width)), "");
+    out.push(...panel(ui.s, { title, body, tone: it.todo === "refused" ? "warn" : "plain" }, snugWidth(title, body, width)), "");
   }
   return out;
 }
@@ -304,13 +306,25 @@ async function pullCommand(c: Ctx, p: Parsed, bin: string): Promise<number> {
     if (picked.missing.length > 0 || picked.ambiguous.length > 0) return 2;
     const journal = new Journal(join(c.dir, "journal.jsonl"));
     const writes = cloudWrites(await journal.readAll().catch(() => []));
-    let items = await previewPull(picked.targets, { base, roots, writes, platform });
+    // A thread the user archived in T3 Code: --all leaves its session out; named, it is pulled and stays archived.
+    const shell = await api.listThreads().catch(() => null);
+    const archivedOf = (localId: string): boolean => {
+      const mine = (shell ?? []).filter((t) => IMPORT_THREAD.exec(t.id)?.[2] === localId || t.nativeSessionId === localId);
+      return mine.length > 0 && mine.every((t) => t.archived);
+    };
+    let items = await previewPull(picked.targets, { base, roots, writes, platform, archivedOf });
+    const isWork = (i: PreviewItem): boolean => i.todo === "pull" || i.todo === "update" || i.todo === "join";
+    let leftArchived = 0;
     // --all: only what needs work; named sessions are all shown (so "nothing to do" is said).
-    if (p.flags.has("--all")) items = items.filter((i) => i.todo === "pull" || i.todo === "update" || i.todo === "conflict");
+    if (p.flags.has("--all")) {
+      leftArchived = items.filter((i) => isWork(i) && i.archived).length;
+      items = items.filter((i) => isWork(i) && !i.archived);
+    }
+    if (leftArchived > 0) say(noteLines(ui.s, "info", ui.t("cloud.archivedLeftOut", { n: leftArchived }), width));
     if (items.length === 0) { say(noteLines(ui.s, "ok", ui.t("cloud.nothingToPull"), width)); return 0; }
     say(previewLines(ui, items, home, platform));
-    const work = items.filter((i) => i.todo === "pull" || i.todo === "update");
-    if (work.length === 0) { say(noteLines(ui.s, "info", ui.t("cloud.nothingToPull"), width)); return items.some((i) => i.todo === "conflict" || i.todo === "refused") ? 5 : 0; }
+    const work = items.filter(isWork);
+    if (work.length === 0) { say(noteLines(ui.s, "info", ui.t("cloud.nothingToPull"), width)); return items.some((i) => i.todo === "refused") ? 5 : 0; }
     say(noteLines(ui.s, "info", ui.t("cloud.costs"), width));
     if (dryRun) { say(["", ...noteLines(ui.s, "info", ui.t("cloud.dryDone", { n: work.length }), width)]); return 0; }
     if (!yes) {
@@ -345,6 +359,8 @@ async function pullCommand(c: Ctx, p: Parsed, bin: string): Promise<number> {
     let applied: ApplyResult | null = null;
     let importError: unknown = null;
     const left = new Map<string, SkipReason | "missing">();
+    /** What happened to each revision's threads after the import, for the result lines. */
+    const afterNotes = new Map<string, Set<"archivedKept" | "pinned" | "carryFailed">>();
     if (written.length > 0) {
       const wanted = new Set(written.map((x) => x.w.localId));
       const bar = importProgress(io, ui, now, { silent: false, verbose: false });
@@ -374,14 +390,38 @@ async function pullCommand(c: Ctx, p: Parsed, bin: string): Promise<number> {
           confirm: async () => true,
           afterApply: async (ctx) => {
             if (ctx.runId === null) return;
+            const runId2 = ctx.runId;
             const threads = await ctx.api.listThreads();
             for (const x of written) {
               if (x.w.revisionOf === null) continue;
               // A thread of a session: its import id (import:<instance>:<session>) or the session T3 Code says it holds.
               const of = (t: { id: string; nativeSessionId?: string | null }, id: string): boolean => IMPORT_THREAD.exec(t.id)?.[2] === id || t.nativeSessionId === id;
-              const old = threads.find((t) => of(t, x.w.revisionOf!) && !t.archived);
+              const olds = threads.filter((t) => of(t, x.w.revisionOf!));
+              const old = olds.find((t) => !t.archived) ?? olds[0];
               const fresh = threads.find((t) => of(t, x.w.localId));
-              if (old && fresh) await swapThreads({ api: ctx.api, journal: ctx.journal, runId: ctx.runId, oldThreadId: old.id, newThreadId: fresh.id });
+              if (!old || !fresh) continue;
+              const notes = afterNotes.get(x.w.localId) ?? new Set<"archivedKept" | "pinned" | "carryFailed">();
+              afterNotes.set(x.w.localId, notes);
+              if (old.pinnedAt) notes.add("pinned");
+              const carry = async (to: T3Thread, title?: string): Promise<void> => {
+                const failed = await carryThreadState({ api: ctx.api, journal: ctx.journal, runId: runId2, from: old, to, projectId: to.projectId, ...(title !== undefined ? { title } : {}) });
+                if (failed.length > 0) notes.add("carryFailed");
+              };
+              if (x.w.mode === "apart") {
+                // Side by side: both threads stay; the cloud's gets the old title marked " (cloud)".
+                const t = old.title.trim();
+                await carry(fresh, t === "" ? "" : / \(cloud\)$/.test(t) ? t : `${t} (cloud)`);
+              } else if (!olds.some((t) => !t.archived)) {
+                // The user archived the conversation in T3 Code: the newest turns go where they put it.
+                await carry(fresh);
+                if (!fresh.archived) {
+                  await ctx.api.archiveThread(fresh.id);
+                  await appendOrStop(ctx.journal, { t: "thread-archived", runId: runId2, threadId: fresh.id }, `the archive of ${fresh.id}`);
+                }
+                notes.add("archivedKept");
+              } else {
+                await swapThreads({ api: ctx.api, journal: ctx.journal, runId: runId2, oldThreadId: old.id, newThreadId: fresh.id, beforeArchive: async (f) => { await carry(f); } });
+              }
             }
           },
         });
@@ -404,7 +444,7 @@ async function pullCommand(c: Ctx, p: Parsed, bin: string): Promise<number> {
     // ---------- the result ----------
     if (applied && applied.status === "locked") reportLockBusy(io);
     else if (applied) say(renderApplyResult(ui, applied));
-    say(resultLines(ui, results, home, platform));
+    say(resultLines(ui, results, home, platform, afterNotes));
     const notImported = written.length > 0 && (importError !== null || applied === null || applied.status === "locked" || applied.status === "aborted");
     if (importError !== null) say(renderError(importError, ui, platform));
     if (notImported) say(noteLines(ui.s, "warn", ui.t("cloud.notImported"), width));
@@ -449,16 +489,27 @@ const FAIL_KEY: Record<Extract<PullOutcome, { kind: "failed" }>["why"], CliKey> 
   transcript: "cloud.fail.transcript", checkout: "cloud.fail.checkout", "target-exists": "cloud.fail.targetExists", write: "cloud.fail.write", empty: "cloud.fail.empty",
 };
 
-function resultLines(ui: CliUi, results: { item: PreviewItem; outcome: PullOutcome }[], home: string, platform: NodeJS.Platform): string[] {
+const APART_KEY: Record<ApartWhy, CliKey> = { "local-chain": "cloud.apart.localChain", "no-fork": "cloud.apart.noFork", "open-tool-call": "cloud.apart.openToolCall" };
+
+const NOTE_KEY: Record<"archivedKept" | "pinned" | "carryFailed", CliKey> = {
+  archivedKept: "cloud.note.archivedKept", pinned: "cloud.note.pinned", carryFailed: "cloud.note.carryFailed",
+};
+
+function resultLines(ui: CliUi, results: { item: PreviewItem; outcome: PullOutcome }[], home: string, platform: NodeJS.Platform, after: ReadonlyMap<string, ReadonlySet<"archivedKept" | "pinned" | "carryFailed">> = new Map()): string[] {
   const width = Math.max(1, ui.width);
   const out: string[] = [""];
   for (const { item, outcome: o } of results) {
     const title = shownText(item.target.session.title || shortCloudId(item.target.session.id), 80);
     if (o.kind === "written") {
-      out.push(...noteLines(ui.s, "ok", ui.t(o.revisionOf ? "cloud.done.updated" : "cloud.done.pulled", { title, n: o.messages, path: tildePath(o.cwd, home, platform) }), width));
+      const at = tildePath(o.cwd, home, platform);
+      const line = o.mode === "joined" ? ui.t("cloud.done.joined", { title, local: o.localTurns ?? 0, cloud: o.cloudTurns ?? 0, path: at })
+        : o.mode === "apart" ? ui.t("cloud.done.apart", { title, why: ui.t(APART_KEY[o.apartWhy ?? "local-chain"]) })
+        : ui.t(o.mode === "updated" ? "cloud.done.updated" : "cloud.done.pulled", { title, n: o.messages, path: at });
+      out.push(...noteLines(ui.s, o.mode === "apart" ? "warn" : "ok", line, width));
       out.push(`    ${ui.s.sym.arrow} ${ui.s("key", `cd "${tildePath(o.cwd, home, platform)}" && claude --resume ${o.localId}`)}`);
       if (o.compacted) out.push(...noteLines(ui.s, "info", ui.t("cloud.note.compacted"), width).map((l) => `  ${l}`));
       if (o.branchGone) out.push(...noteLines(ui.s, "warn", ui.t("cloud.note.branchGone"), width).map((l) => `  ${l}`));
+      for (const n of after.get(o.localId) ?? []) out.push(...noteLines(ui.s, n === "archivedKept" ? "info" : "warn", ui.t(NOTE_KEY[n]), width).map((l) => `  ${l}`));
     } else if (o.kind === "deferred") out.push(...noteLines(ui.s, "warn", ui.t("cloud.done.active", { title }), width));
     else if (o.kind === "failed") out.push(...noteLines(ui.s, "err", ui.t(FAIL_KEY[o.why], { title, detail: shownText(o.detail, 300) }), width));
   }
