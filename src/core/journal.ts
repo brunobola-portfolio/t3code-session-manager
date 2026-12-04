@@ -163,6 +163,27 @@ export function importedIndex(entries: JournalEntry[]): Map<string, Extract<Jour
   return m;
 }
 
+/**
+ * "harness:nativeId" -> the thread of its newest `imported` entry, for the sessions T3 Code refused (`not-imported`) later
+ * in the journal. Journal order decides "later". A later successful import clears it.
+ */
+export function refusedAfterImport(entries: JournalEntry[]): Map<string, string> {
+  const imported = new Map<string, string>();
+  const out = new Map<string, string>();
+  for (const e of entries) {
+    if (e.t === "imported") {
+      const k = `${e.harness}:${e.nativeId}`;
+      imported.set(k, e.threadId);
+      out.delete(k);
+    } else if (e.t === "import-failed" && e.reason === "not-imported") {
+      const k = `${e.harness}:${e.nativeId}`;
+      const thread = imported.get(k);
+      if (thread !== undefined) out.set(k, thread);
+    }
+  }
+  return out;
+}
+
 /** The `organize-failed` entries of one run (journal order): why each change the run could not make failed. */
 export function organizeFailures(entries: JournalEntry[], runId: string): Extract<JournalEntry, { t: "organize-failed" }>[] {
   return entries.filter((e): e is Extract<JournalEntry, { t: "organize-failed" }> => e.t === "organize-failed" && e.runId === runId);

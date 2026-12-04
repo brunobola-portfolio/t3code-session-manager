@@ -1179,3 +1179,49 @@ test("an orphan under a rehome:<folder> override is copied into that folder", as
     assert.equal(a.targetFile.replace(/\\/g, "/"), `${HOME}/.claude/projects/C--Users-demo-code-app/${u}.jsonl`);
   }
 });
+
+// ---------- imported, gone from T3 Code, refused (spec 2026-12-04) ----------
+const gone = (s: DiscoveredSession, threadId = `import:claudeAgent:${s.nativeId}`, runId = "20261101-100000-aaaa"): JournalEntry =>
+  ({ t: "imported", runId, harness: s.harness, nativeId: s.nativeId, threadId, source: { path: s.file.path, size: s.file.size, mtimeMs: s.file.mtimeMs } });
+const refused = (s: DiscoveredSession, reason = "not-imported", runId = "20261105-100000-bbbb"): JournalEntry =>
+  ({ t: "import-failed", runId, harness: s.harness, nativeId: s.nativeId, reason });
+const removed = { kind: "skip", reason: "removed-in-t3" };
+
+test("removed-in-t3: imported, its thread gone, then refused", async () => {
+  const s = sess();
+  assert.deepEqual(only(await plan({ sessions: [s], journal: [gone(s), refused(s)] })).action, removed);
+});
+
+test("removed-in-t3 needs proof of refusal: a T3 Code reset, a later success or another failure kind still import", async () => {
+  const s = sess();
+  for (const journal of [[gone(s)], [refused(s), gone(s)], [gone(s), refused(s), gone(s)], [refused(s)],
+    [gone(s), refused(s, "instance-unavailable")], [gone(s), refused(s, "convert: read-failed")]]) {
+    assert.equal(only(await plan({ sessions: [s], journal })).action.kind, "import", JSON.stringify(journal.map((e) => e.t)));
+  }
+});
+
+test("removed-in-t3: a thread still listed (archived) is already in T3", async () => {
+  const s = sess();
+  const p = await plan({ sessions: [s], journal: [gone(s), refused(s)], threads: [thread(`import:claudeAgent:${s.nativeId}`, { archived: true })] });
+  assert.deepEqual(only(p).action, { kind: "skip", reason: "already-in-t3" });
+});
+
+test("removed-in-t3: a session changed after the refusal stays out", async () => {
+  const s = sess({ mtimeMs: NOW - 1 * DAY }); // 11-10, after the 11-05 refusal
+  assert.deepEqual(only(await plan({ sessions: [s], journal: [gone(s), refused(s)] })).action, removed);
+});
+
+test("removed-in-t3: a Codex session imported natively, now compressed, is not converted into a new thread", async () => {
+  const id = "0190aaaa-0000-7000-8000-00000000dead";
+  const s = { ...sess({ harness: "codex", accountId: null, nativeId: id, flags: ["compressed"] }), mode: "convert" as const, cwdOffsetBytes: 0 };
+  assert.equal(only(await plan({ sessions: [s], journal: [gone(s, `import:codex:${id}`)] })).action.kind, "convert-import", "after a reset it converts");
+  assert.deepEqual(only(await plan({ sessions: [s], journal: [gone(s, `import:codex:${id}`), refused(s)] })).action, removed);
+});
+
+test("recover ignores removed-in-t3: asked for by name, the copy is planned", async () => {
+  const { uuidV5 } = await import("../../src/core/uuid.ts");
+  const s = t3sess(undefined);
+  const u = uuidV5(`claude-orphan:${s.nativeId}`);
+  const p = await buildPlan({ ...input({ sessions: [s], journal: [gone(s, `import:claudeAgent:${u}`), refused(s)] }), recover: new Set([s.nativeId]) });
+  assert.equal(only(p).action.kind, "convert-import");
+});

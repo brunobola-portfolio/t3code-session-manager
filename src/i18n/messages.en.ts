@@ -210,6 +210,7 @@ export const en = {
   "plan.skip.undecided": "waits for your decision",
   "plan.skip.orphanedInT3": "deleted in T3 Code",
   "plan.skip.t3NativeUnknown": "started in T3 Code",
+  "plan.skip.removedInT3": "gone from T3 Code, refused again",
 
   // ---------- t3sm apply / sync: progress and result ----------
   "apply.importing": "Importing {n} {n|conversation|conversations} {sep} {p} {p|project|projects}",

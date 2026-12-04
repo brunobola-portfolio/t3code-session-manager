@@ -219,6 +219,7 @@ export const pt: Record<keyof typeof en, string> = {
   "plan.skip.undecided": "à espera da tua decisão",
   "plan.skip.orphanedInT3": "apagada no T3 Code",
   "plan.skip.t3NativeUnknown": "começada no T3 Code",
+  "plan.skip.removedInT3": "saiu do T3 Code e foi recusada",
 
   // ---------- t3sm apply / sync: progresso e resultado ----------
   "apply.importing": "A importar {n} {n|conversa|conversas} {sep} {p} {p|projeto|projetos}",

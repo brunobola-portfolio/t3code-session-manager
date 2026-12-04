@@ -38,6 +38,7 @@ export const SKIP_EXPLANATION: Record<SkipReason, string> = {
   "undecided": "in a category whose question was never answered (see Decisions pending); run `t3sm start` to choose",
   "orphaned-in-t3": "started in T3 Code, and its thread there was deleted, so T3 Code will not import it again; `organize.sessions.orphaned` is \"skip\" in config.json (set it to \"copy\", or answer the question in `t3sm start`, to bring it back as a copy)",
   "t3-native-unknown": "started in T3 Code, but the transcript does not say which T3 thread it belongs to, so t3sm never copies it by itself; if T3 Code no longer shows it, bring it back with `t3sm recover <id>`",
+  "removed-in-t3": "no longer in T3 Code, and T3 Code refused to import it again; the conversation is still in its agent",
 };
 
 /** What each `organize.decided` question is about (plan.md's Decisions pending table). */
@@ -323,6 +324,7 @@ export const SKIP_WORDS: Record<SkipReason, CliKey> = {
   "converted": "plan.skip.converted", "revision": "plan.skip.revision", "automated": "plan.skip.automated",
   "temp-folder": "plan.skip.tempFolder", "system-folder": "plan.skip.systemFolder", "t3-refused": "plan.skip.t3Refused",
   "undecided": "plan.skip.undecided", "orphaned-in-t3": "plan.skip.orphanedInT3", "t3-native-unknown": "plan.skip.t3NativeUnknown",
+  "removed-in-t3": "plan.skip.removedInT3",
 };
 
 export interface TerminalSummaryOptions {

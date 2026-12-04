@@ -56,7 +56,9 @@ export type SkipReason = "already-in-t3" | "cwd-missing" | "duplicate" | "mirror
   | "automated" | "temp-folder" | "system-folder" | "t3-refused" | "undecided"
   // A session started in T3 Code whose T3 thread was deleted (T3 Code will not import it again), kept out because
   // `organize.sessions.orphaned` is "skip"; and one started in T3 Code whose thread id is unknown (never copied).
-  | "orphaned-in-t3" | "t3-native-unknown";
+  | "orphaned-in-t3" | "t3-native-unknown"
+  // Imported before, no longer in T3 Code, and T3 Code refused to import it again (journal.refusedAfterImport).
+  | "removed-in-t3";
 export type Action =
   | { kind: "import"; projectRoot: string; instanceId: string; expectedThreadId: string }
   | { kind: "convert-import"; projectRoot: string; instanceId: string; expectedThreadId: string; uuid: string; targetFile: string;

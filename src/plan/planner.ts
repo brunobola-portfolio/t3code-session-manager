@@ -15,7 +15,7 @@ import { projectTitle } from "./names.ts";
 import { classifyFolder, isT3Refused, type FolderEnv } from "./folders.ts";
 import { categoryRules, PENDING_KEYS, resolveGeneralFolder, routeOf, type PendingKey, type Route } from "./categories.ts";
 import { inferProjectRoot as realInferRoot, type RehomeGuess } from "./rehome.ts";
-import { effectiveWrites, importedIndex, near } from "../core/journal.ts";
+import { effectiveWrites, importedIndex, near, refusedAfterImport } from "../core/journal.ts";
 import { revisionUuid, uuidV5 } from "../core/uuid.ts";
 import type { T3Project, T3Thread } from "../t3/api.ts";
 import { compareCopies as realCompare, labelRecords as realLabels, projectAccount, readVscodePin as realReadPin, type CopyRelation } from "./ownership.ts";
@@ -280,6 +280,7 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
     return p ? canonicalRoot(p.workspaceRoot) : null;
   };
   const imported = importedIndex(input.journal);
+  const refusedAgain = refusedAfterImport(input.journal);
   const converted = new Map<string, { updatedAt: string; messageCount: number }>();
   // Faithful copies (spec §4.3): the original as copied. A record without a timestamp (a rename) changes neither
   // updatedAt nor messageCount, so its size and time are compared too.
@@ -585,6 +586,11 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
       note(s, "in-t3-under-other-account");
       return skip("already-in-t3");
     }
+    // Imported once, its thread gone, and refused since: proposing it again fails every time, and in another form (a
+    // new id) it could come back unasked. `t3sm recover <id>` still names it. After a T3 Code reset no refusal exists
+    // yet, so it is imported.
+    const goneThread = refusedAgain.get(`${s.harness}:${s.nativeId}`);
+    if (goneThread !== undefined && !threadById.has(goneThread) && !recovering(s)) return skip("removed-in-t3");
     const hold = orphanHold ?? (route.kind === "skip" ? route : null);
     if (hold !== null) {
       if (hold.badTarget !== undefined) warnings.push(`organize.overrides: rehome:${hold.badTarget} is not a folder T3 Code can hold a project in (refused, temporary or system); its sessions are skipped`);

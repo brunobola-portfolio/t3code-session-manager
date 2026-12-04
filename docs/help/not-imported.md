@@ -18,3 +18,9 @@ session file is where it was, and t3sm put every file time back.
 2. If it fails again, run `t3sm plan` and read `plan.md`: a folder that moved can be mapped with `remap` in
    config.json.
 3. `t3sm runs` lists every run and what it imported; the conversation stays retryable.
+
+## Imported before, and now left out
+
+A conversation t3sm imported, that is no longer in T3 Code and that T3 Code then refused to import again, is
+left out (`removed-in-t3` in `plan.md`). `t3sm sync` and `t3sm apply` do not try it again. The conversation is
+still in its agent.

@@ -119,6 +119,7 @@ test("helpTopicFor: every reason a screen shows maps to one of the topic constan
   assert.equal(helpTopicFor("cwd-unreadable-in-t3"), "cwd-unreadable");
   assert.equal(helpTopicFor("read-failed: x"), "convert");
   assert.equal(helpTopicFor("orphaned-in-t3"), "orphaned");
+  assert.equal(helpTopicFor("removed-in-t3"), "not-imported");
   assert.equal(helpTopicFor("t3-native-unknown"), "t3-native");
   assert.equal(helpTopicFor("undecided"), "decisions");
   assert.equal(helpTopicFor("something new"), "errors");

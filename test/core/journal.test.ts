@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Journal, effectiveWrites, importedIndex, near, newRunId, recoverPendingMtimes } from "../../src/core/journal.ts";
+import { Journal, effectiveWrites, importedIndex, near, newRunId, recoverPendingMtimes, refusedAfterImport } from "../../src/core/journal.ts";
 import type { JournalEntry } from "../../src/core/types.ts";
 
 async function tmp(): Promise<string> {
@@ -339,4 +339,11 @@ test("B16: a torn mtime-bump as the journal's last line (crash while appending, 
     assert.deepEqual(es.map((e) => e.t), ["run-start", "run-end"], "the next entry is not glued onto the torn tail");
     assert.equal(j.lastReadCorruptLines, 1, "the torn line is now a corrupt middle line, reported");
   } finally { await rm(d, { recursive: true, force: true }); }
+});
+
+test("refusedAfterImport: the thread of the newest import, only when T3 Code refused the session afterwards", () => {
+  const src = { path: "/s", size: 1, mtimeMs: 2 };
+  const imp = (nativeId: string): JournalEntry => ({ t: "imported", runId: R, harness: "claude", nativeId, threadId: `t-${nativeId}`, source: src });
+  const fail = (nativeId: string, reason: string): JournalEntry => ({ t: "import-failed", runId: R, harness: "claude", nativeId, reason });
+  assert.deepEqual(refusedAfterImport([imp("a"), fail("a", "not-imported"), imp("b"), fail("b", "project-mismatch"), fail("c", "not-imported")]), new Map([["claude:a", "t-a"]]));
 });

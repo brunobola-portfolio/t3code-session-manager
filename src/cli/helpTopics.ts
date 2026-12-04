@@ -43,6 +43,7 @@ export function helpTopicFor(reason: string): HelpTopic {
   if (r === "cwd-unreadable" || r === "no-cwd") return "cwd-unreadable";
   if (r === "harness-unavailable") return "instance-unavailable";
   if (r === "orphaned-in-t3" || r === "orphaned") return "orphaned";
+  if (r === "removed-in-t3") return "not-imported";
   if (r === "t3-native-unknown" || r === "t3-native") return "t3-native";
   if (r === "held" || r === "project-in-use" || r === "active" || r === "in-use") return "held";
   if (r === "undecided" || r === "decisions") return "decisions";

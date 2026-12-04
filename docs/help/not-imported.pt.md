@@ -18,3 +18,9 @@ o ficheiro da sessão está onde estava e o t3sm repôs todas as datas dos fiche
 2. Se voltar a falhar, corre `t3sm plan` e lê o `plan.md`: uma pasta que mudou de sítio pode ser mapeada com `remap`
    no config.json.
 3. `t3sm runs` lista cada execução e o que importou; a conversa continua a poder ser tentada outra vez.
+
+## Importada antes e agora deixada de fora
+
+Uma conversa que o t3sm importou, que já não está no T3 Code e que o T3 Code depois recusou importar outra vez,
+fica de fora (`removed-in-t3` no `plan.md`). O `t3sm sync` e o `t3sm apply` não voltam a tentá-la. A conversa
+continua no seu agente.
