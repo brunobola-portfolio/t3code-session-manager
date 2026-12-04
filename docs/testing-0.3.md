@@ -557,7 +557,7 @@ Once A or B is done, T3 Code is where you work; t3sm keeps it up to date in the 
   and in `t3sm apply --dry-run`) and asking once for the whole plan, and `t3sm projects set` asks first.
 - **What to check in `t3sm status`**: "All good" (exit 0) means nothing waits for you. "Needs you" (exit 10) lists
   each item with the command that fixes it: questions to answer (`t3sm start`), a watcher that is not running or
-  late (`t3sm schedule restart`), a failed update. Below it: pending imports, the last and next sync, the watcher
-  (running, with its pid and version), the t3sm plugin per account and T3 Code. Projects that wait because a
+  late (`t3sm schedule restart`), a failed update. Below it: pending imports (only when something waits), the last
+  and next sync, the watcher (running, with its pid and version), the t3sm plugin per account and T3 Code. Projects that wait because a
   conversation is in use, and a newer release, are listed under "Worth knowing". Sessions continued in a terminal are
   counted by `t3sm doctor` ("Continued sessions") and listed by `t3sm merge`.

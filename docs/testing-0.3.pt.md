@@ -571,7 +571,7 @@ Depois do A ou do B, é no T3 Code que trabalhas; o t3sm mantém-no em dia em se
   `t3sm apply --dry-run`) e de perguntar uma vez pelo plano todo, e o `t3sm projects set` pergunta primeiro.
 - **O que ver no `t3sm status`**: "Tudo bem" (saída 0) quer dizer que nada espera por ti. "Precisa de ti" (saída 10)
   lista cada ponto com o comando que o resolve: perguntas por responder (`t3sm start`), um vigilante parado ou
-  atrasado (`t3sm schedule restart`), uma atualização falhada. Por baixo: as importações pendentes, a última e a
-  próxima sincronização, o vigilante (a correr, com o processo e a versão), o plugin do t3sm por conta e o T3 Code.
+  atrasado (`t3sm schedule restart`), uma atualização falhada. Por baixo: as importações pendentes (só quando há
+  alguma à espera), a última e a próxima sincronização, o vigilante (a correr, com o processo e a versão), o plugin do t3sm por conta e o T3 Code.
   Os projetos à espera porque uma conversa está em uso, e uma versão mais nova, aparecem em "Bom saber". As sessões
   continuadas num terminal são contadas pelo `t3sm doctor` ("Sessões continuadas") e listadas pelo `t3sm merge`.
