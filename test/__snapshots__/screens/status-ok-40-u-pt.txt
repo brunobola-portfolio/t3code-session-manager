@@ -1,7 +1,6 @@
 ✓ Tudo bem
   o t3sm não precisa de nada de ti
 
-Importações pendentes  nenhuma
 Última sincronização
   há 3 min, ok (execução
   20261115-115700-a1b2)

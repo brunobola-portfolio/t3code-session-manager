@@ -14,7 +14,6 @@ x O config.json do t3sm não pode ser
   integer 1..1440 (got 0).
   > t3sm doctor
 
-Importações pendentes  nenhuma
 Última sincronização
   há 3 min, ok (execução
   20261115-115700-a1b2)

@@ -13,12 +13,11 @@
   integer 1..1440 (got 0).
   › t3sm doctor
 
-Pending imports  none
-Last sync        3 min ago, ok (run
-                 20261115-115700-a1b2)
-Next sync        in 7 min (watcher)
-Watcher          not running
-t3sm             0.3.0
-t3sm plugin      Claude Personal:
-                 installed (0.3.0)
-T3 Code          running (0.1.9)
+Last sync    3 min ago, ok (run
+             20261115-115700-a1b2)
+Next sync    in 7 min (watcher)
+Watcher      not running
+t3sm         0.3.0
+t3sm plugin  Claude Personal: installed
+             (0.3.0)
+T3 Code      running (0.1.9)

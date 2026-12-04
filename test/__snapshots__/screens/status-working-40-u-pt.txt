@@ -2,7 +2,6 @@
   execução do t3sm em curso (processo
   9876, começou há 2 min)
 
-Importações pendentes  nenhuma
 Última sincronização
   há 3 min, ok (execução
   20261115-115700-a1b2)

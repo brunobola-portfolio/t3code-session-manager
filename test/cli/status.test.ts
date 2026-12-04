@@ -637,6 +637,112 @@ test("keep failing: a session the newest plan skips for another reason (started 
   assert.match(fails[0]!.text, /^2 conversations keep failing to import \(not-imported\): demo \(claude s-1\), demo \(claude s-6\)$/);
 });
 
+// ---------- status believes the newer look (spec 2026-12-04) ----------
+
+const seenAs = (nativeId: string, folder: string) => ({ harness: "claude", nativeId, folder });
+const look = (o: object = {}) => ({ at: ago(5 * MIN), pending: 0, heldFailed: [], removed: [], orphaned: [], nativeUnknown: [], failing: [], ...o });
+const old = (state: string, items: unknown[]): void => writePlan(state, "20261027-100000-aaaa", { createdAt: ago(18 * 24 * HOUR), items });
+const importItem = (nativeId: string, folder: string) => ({ session: { harness: "claude", nativeId, cwd: `C:/work/${folder}` }, action: { kind: "import" }, notes: [] });
+async function journaled(state: string, rows: [runId: string, t: "imported" | "import-failed", nativeId: string][]): Promise<void> {
+  const j = new Journal(join(state, "journal.jsonl"));
+  for (const [runId, t, nativeId] of rows) {
+    await j.append((t === "imported" ? { t, runId, harness: "claude", nativeId, threadId: `t-${nativeId}` } : { t, runId, harness: "claude", nativeId, reason: "not-imported" }) as never);
+  }
+}
+
+test("a look newer than the plan: no stale pending count, and no empty pending row", async () => {
+  const s = setup();
+  s.status({ ...LIVE, look: look() });
+  old(s.state, [{ action: { kind: "import" } }, { action: { kind: "import" } }]);
+  const r = await report(s);
+  assert.deepEqual(r.j["pendingImports"], { count: 0, source: "sync", at: ago(5 * MIN) });
+  const screen = setup();
+  screen.status({ ...LIVE, look: look() });
+  old(screen.state, [{ action: { kind: "import" } }]);
+  await screen.run();
+  assert.doesNotMatch(screen.out(), /Pending imports/);
+});
+
+test("sessions sync holds are named after one failed run; removed ones are named without a command", async () => {
+  const s = setup();
+  s.status({ ...LIVE, look: look({ pending: 1, heldFailed: [seenAs("s-1", "demo")], removed: [seenAs("s-2", "old-app")], failing: [seenAs("s-1", "demo")] }) });
+  await journaled(s.state, [["r1", "import-failed", "s-1"], ["r0", "imported", "s-2"], ["r1", "import-failed", "s-2"]]);
+  const r = await report(s);
+  const held = r.j.items.find((i) => i.key === "held-failed")!;
+  assert.equal(held.level, "info");
+  assert.equal(held.command, "t3sm apply");
+  assert.match(held.text, /^1 conversation is held back after a failed import: demo \(claude s-1\); sync does not retry it, `t3sm apply` tries once more$/);
+  const gone = r.j.items.find((i) => i.key === "removed-in-t3")!;
+  assert.equal(gone.level, "info");
+  assert.equal(gone.command, null);
+  assert.match(gone.text, /^1 conversation is no longer in T3 Code, and T3 Code refused to import it again: old-app \(claude s-2\); t3sm leaves it out, and it is still in its agent$/);
+  assert.doesNotMatch(gone.text, /delete/i);
+  assert.equal(r.j.level, "ok");
+});
+
+test("a plan newer than the look wins, and a session imported since is not held", async () => {
+  const s = setup();
+  s.status({ ...LIVE, look: look({ at: ago(HOUR), heldFailed: [seenAs("s-1", "demo"), seenAs("s-2", "demo")] }) });
+  writePlan(s.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), items: [importItem("s-1", "demo"), importItem("s-2", "demo"), skipItem("s-3", "old-app", "removed-in-t3")] });
+  await journaled(s.state, [["r1", "import-failed", "s-1"], ["r2", "imported", "s-1"], ["r1", "import-failed", "s-2"], ["r0", "imported", "s-3"], ["r1", "import-failed", "s-3"]]);
+  const r = await report(s);
+  assert.deepEqual(r.j["pendingImports"], { count: 2, source: "plan", at: ago(10 * MIN) });
+  const held = r.j.items.find((i) => i.key === "held-failed")!;
+  assert.match(held.text, /^1 conversation .*demo \(claude s-2\)/);
+  assert.doesNotMatch(held.text, /s-1/);
+  assert.match(r.j.items.find((i) => i.key === "removed-in-t3")!.text, /old-app \(claude s-3\)/);
+  // The newer plan no longer tries a held session (deleted since, or skipped): it is not listed.
+  const gone = setup();
+  gone.status({ ...LIVE, look: look({ at: ago(HOUR), heldFailed: [seenAs("s-2", "demo")] }) });
+  writePlan(gone.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), items: [] });
+  await journaled(gone.state, [["r1", "import-failed", "s-2"]]);
+  assert.equal((await report(gone)).j.items.some((i) => i.key === "held-failed"), false);
+});
+
+test("a session the two-run item lists is not repeated as held", async () => {
+  const s = setup();
+  s.status({ ...LIVE, look: look({ pending: 1, heldFailed: [seenAs("s-1", "demo")], failing: [seenAs("s-1", "demo")] }) });
+  await journaled(s.state, [["r1", "import-failed", "s-1"], ["r2", "import-failed", "s-1"]]);
+  const r = await report(s);
+  assert.deepEqual(r.j.items.filter((i) => i.key.startsWith("import-failing")).map((i) => i.text), ["1 conversation keeps failing to import (not-imported): demo (claude s-1)"]);
+  assert.equal(r.j.items.some((i) => i.key === "held-failed"), false);
+});
+
+test("the lists of orphaned and unknown sessions come from the newer look", async () => {
+  const s = setup();
+  s.status({ ...LIVE, look: look({ nativeUnknown: [seenAs("s-2", "lost-app")] }) });
+  old(s.state, [skipItem("s-1", "old-app", "orphaned-in-t3")]);
+  const r = await report(s);
+  assert.equal(r.j.items.some((i) => i.key === "orphaned-in-t3"), false);
+  assert.match(r.j.items.find((i) => i.key === "t3-native-unknown")!.text, /lost-app \(claude s-2\)/);
+});
+
+test("an over-limit result older than a newer plan does not override it", async () => {
+  const s = setup();
+  s.status({ ...LIVE, lastCycleAt: ago(HOUR), lastResult: { outcome: "over-limit", pending: 250, limit: 200 } });
+  writePlan(s.state, "20261114-115900-aaaa", { createdAt: ago(MIN), items: [{ action: { kind: "import" } }] });
+  assert.deepEqual((await report(s)).j["pendingImports"], { count: 1, source: "plan", at: ago(MIN) });
+});
+
+test("without a readable look, status uses the newest plan", async () => {
+  for (const bad of [undefined, { at: 5 }]) {
+    const s = setup();
+    s.status({ ...LIVE, look: bad });
+    old(s.state, [{ action: { kind: "import" } }, { action: { kind: "import" } }]);
+    const r = await report(s);
+    assert.equal(r.code, 0);
+    assert.deepEqual(r.j["pendingImports"], { count: 2, source: "plan", at: ago(18 * 24 * HOUR) });
+  }
+});
+
+test("a merge-pending count in sync.log is not a pending import count", async () => {
+  const s = setup();
+  mkdirSync(join(s.state, "logs"));
+  writeFileSync(join(s.state, "logs", "sync.log"), `${ago(MIN)} ok run=20261114-a imported=0 failed=0 merge-pending=3\n`);
+  s.status({ look: look() });
+  assert.deepEqual((await report(s)).j["pendingImports"], { count: 0, source: "sync", at: ago(5 * MIN) });
+});
+
 test("organize failures of the last run need you; an earlier run's do not", async () => {
   const s = setup();
   s.status(LIVE);

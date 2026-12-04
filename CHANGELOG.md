@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+`t3sm status` now reports what the last sync really saw: no stale pending count, and the conversations held back
+or left out are named.
+
+### Fixed
+
+- **The pending count is no longer stale.** It used to come from the last `t3sm plan`, however old; the newer of
+  that plan and the last sync now wins.
+- **A conversation held after one failed import shows in `status`.** Before, it needed a second failed run, which
+  `sync` never makes.
+- **A conversation T3 Code no longer shows and refused to take back is left out.** `plan`, `sync` and `apply` stop
+  proposing it, including as a new conversion; it is still in its agent.
+- **A merge count is no longer read as pending imports.** A `merge-pending=` line in `sync.log` showed as that many
+  sessions waiting.
+
 ## [0.7.2] - 2026-12-04
 
 The npm package keeps its name, `t3code-session-manager`, so updates from npm and GitHub go on as before, with no

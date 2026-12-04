@@ -2,7 +2,8 @@
 // discovery cache, no T3 Code (it never connects, and never probes the network; "T3 Code is not running" comes from
 // T3's own runtime file and its pid). Reads <state>/sync-status.json (the watcher's heartbeat and what each sync cycle
 // recorded), logs/sync.log, the journal, the newest plan, update.json / update.pending.json, the lock file and the
-// install's package.json / build stamp.
+// install's package.json / build stamp. What waits and which sessions stay out come from the newer of the last cycle
+// that looked and the newest plan.
 //
 // It leads with one level: "ok" (all good), "needs-you" (with the count) or "working" (a run holds the lock), then the
 // items, every needs-you item before every info item, each with the command that settles it (spec §5.5). Info items
@@ -27,6 +28,7 @@ import { installChangedAt, installRoot, installStamp, type InstallStamp } from "
 import type { Config, JournalEntry, Plan } from "../../core/types.ts";
 import { REPEATED_FAILURES, readSyncStatus, readUpdateFailure, recordsUndecided, updateFailureText, type NeedsAttention, type UpdateFailure } from "../../ops/syncStatus.ts";
 import { pidAlive, readHeartbeat } from "../../ops/watch.ts";
+import { seenKey, viewOfItems, type PlanView, type SeenSession } from "../../ops/seen.ts";
 import { watcherHealth, type WatcherHealth } from "../../ops/watcherHealth.ts";
 import { TASK_NAME, schedulerRefused } from "../../ops/schedule.ts";
 import { classify, readPendingUpdate, readUpdateState } from "../../ops/updater.ts";
@@ -205,7 +207,8 @@ async function lastLogLine(dir: string): Promise<SyncSeen | null> {
   const m = line ? /^(\S+) (\S+)(.*)$/.exec(line) : null;
   if (!m || time(m[1]) === null) return null;
   const run = /\brun=(\S+)/.exec(m[3]!)?.[1];
-  const pending = /\bpending=(\d+)/.exec(m[3]!)?.[1];
+  // Only an over-limit line counts imports (`merge-pending=` on another line is a merge count).
+  const pending = m[2] === "over-limit" ? /\bpending=(\d+)/.exec(m[3]!)?.[1] : undefined;
   return { at: m[1]!, outcome: m[2]!, runId: run && run !== "-" ? run : null, pending: pending ? Number(pending) : null, rest: m[3]!.trim() };
 }
 
@@ -219,18 +222,13 @@ async function newestPlan(dir: string): Promise<Plan | null> {
   } catch { return null; }
 }
 
-const sessionKey = (harness: string, nativeId: string): string => `${harness}:${nativeId}`;
-
-/** Plan skip reasons that are failures themselves: such a session still counts as failing to import. */
-const FAILURE_SKIPS: ReadonlySet<string> = new Set(["compare-failed"]);
-
 /** Sessions whose import failed in two or more runs since they were last imported, grouped by reason. */
 function repeatedFailures(entries: JournalEntry[]): Map<string, { harness: string; nativeId: string }[]> {
   const failing = new Map<string, { harness: string; nativeId: string; reason: string; runs: Set<string> }>();
   for (const e of entries) {
-    if (e.t === "imported") failing.delete(sessionKey(e.harness, e.nativeId));
+    if (e.t === "imported") failing.delete(seenKey(e));
     else if (e.t === "import-failed") {
-      const k = sessionKey(e.harness, e.nativeId);
+      const k = seenKey(e);
       const f = failing.get(k) ?? { harness: e.harness, nativeId: e.nativeId, reason: e.reason, runs: new Set<string>() };
       f.reason = e.reason;
       f.runs.add(e.runId);
@@ -331,13 +329,20 @@ export async function collectStatus(dir: string, home: string, d: Required<Statu
   // Only the per-cycle field: each cycle that looked replaces it, so a stopped watcher's old result is never shown.
   const waiting: StatusReport["waiting"] = fields.held.map((h) => ({ project: shownText(h.project, 120), title: h.title === null ? null : shownText(h.title, 120), modifiedAt: h.modifiedAt, since: h.since ?? h.modifiedAt }));
 
-  let pendingImports: StatusReport["pendingImports"] = null;
-  if (seen && seen.pending !== null) pendingImports = { count: seen.pending, source: "sync", at: seen.at };
-  else if (plan) pendingImports = { count: plan.items.filter((i) => i.action.kind !== "skip").length, source: "plan", at: plan.createdAt };
+  // The view: what the last cycle that looked saw, or the newest plan when it is newer (or nothing looked).
+  const look = fields.look ?? null;
+  const planAt = plan ? time(plan.createdAt) : null;
+  const planWins = plan !== null && (look === null || (planAt !== null && planAt > time(look.at)!));
+  const view: (PlanView & { source: "plan" | "sync"; at: string }) | null = planWins
+    ? { ...viewOfItems(plan!.items), source: "plan", at: plan!.createdAt }
+    : look ? { ...look, source: "sync", at: look.at } : null;
+  // An over-limit result carries its own count: it stands unless the view is newer.
+  const pendingImports: StatusReport["pendingImports"] = seen && seen.pending !== null && (view === null || time(seen.at)! >= (time(view.at) ?? -Infinity))
+    ? { count: seen.pending, source: "sync", at: seen.at }
+    : view ? { count: view.pending, source: view.source, at: view.at } : null;
 
   // Undecided: whichever looked last, the last cycle or the newest plan; the plan whenever no cycle can have recorded
   // them (a 0.2.1 watcher, without a version, never writes `undecided`; nor does a file no cycle wrote it into).
-  const planAt = plan ? time(plan.createdAt) : null;
   const cycleAt = seen ? time(seen.at) : null;
   const cycleRecords = (await recordsUndecided(dir)) && !(hb !== null && (typeof hb.version !== "string" || parseSemver(hb.version) === null));
   const fromPlan = plan !== null && (!cycleRecords || (planAt !== null && (cycleAt === null || planAt > cycleAt)));
@@ -451,42 +456,47 @@ export async function collectStatus(dir: string, home: string, d: Required<Statu
   }
   if (na?.reason === "over-limit") items.push(item("needs-you", "attention:over-limit", (w) => shownText(attentionText(na, w.lang), 300), shownText(na.command, 200), shownText(na.detail, 300)));
 
-  // Sessions are named by their project folder (the plan knows it; a folder name, never its path) and a short id.
-  const folders = new Map<string, string>();
-  for (const i of plan?.items ?? []) {
-    const s = i.session as Partial<Plan["items"][number]["session"]> | undefined;
-    const folder = typeof s?.cwd === "string" ? s.cwd.split(/[\\/]+/).filter((x) => x !== "").pop() : undefined;
-    if (s && typeof s.harness === "string" && typeof s.nativeId === "string" && folder) folders.set(sessionKey(s.harness, s.nativeId), folder);
-  }
-  const nameOf = (harness: string, nativeId: string): string => {
-    const id = `${shownText(harness, 20)} ${shownText(nativeId.slice(0, 8), 8)}`;
-    const f = folders.get(sessionKey(harness, nativeId));
-    return f !== undefined ? `${shownText(f, 60)} (${id})` : id;
+  // Sessions are named by their project folder (a folder name, never its path) and a short id.
+  const nameOf = (x: SeenSession): string => {
+    const id = `${shownText(x.harness, 20)} ${shownText(x.nativeId.slice(0, 8), 8)}`;
+    return x.folder === null ? id : `${shownText(x.folder, 60)} (${id})`;
   };
-  // The plan's items with a readable session (plan.json is read as written, item by item it may hold anything).
-  const planItems = (plan?.items ?? []).filter((i) => i && typeof i === "object" && i.session && typeof i.session.harness === "string"
-    && typeof i.session.nativeId === "string" && i.action && typeof i.action === "object");
-  // Only sessions the newest plan still tries to import (one deleted since, or no plan at all, is nothing to act on). A
-  // session it skips for a reason other than a failure (started in T3 Code, already in T3 Code, in use, ...) is not
-  // failing now, whatever earlier runs journaled: the plan's own item says why it stays out.
-  const inPlan = new Set(planItems
-    .filter((i) => i.action.kind !== "skip" || FAILURE_SKIPS.has(i.action.reason))
-    .map((i) => sessionKey(i.session.harness, i.session.nativeId)));
+  // A session whose last journaled result is a success: what an earlier look said about its failure no longer holds.
+  const importedSince = new Set<string>();
+  for (const e of entries) {
+    if (e.t === "imported") importedSince.add(seenKey(e));
+    else if (e.t === "import-failed") importedSince.delete(seenKey(e));
+  }
+  // Only sessions the view still tries to import (one deleted since, or nothing looked at all, is nothing to act on). A
+  // session skipped for a reason other than a failure (started in T3 Code, already in T3 Code, in use, ...) is not
+  // failing now, whatever earlier runs journaled: its skip reason says why it stays out.
+  const failing = new Map((view?.failing ?? []).map((x) => [seenKey(x), x]));
+  const keptFailing = new Set<string>();
   for (const [reason, all] of repeatedFailures(entries)) {
-    const sessions = all.filter((x) => inPlan.has(sessionKey(x.harness, x.nativeId)));
+    const sessions = all.flatMap((x) => failing.get(seenKey(x)) ?? []);
     if (sessions.length === 0) continue;
+    for (const x of sessions) keptFailing.add(seenKey(x));
     const why = shownText(maskHome(reason, home), 120);
-    const names = sessions.map((s) => nameOf(s.harness, s.nativeId));
+    const names = sessions.map(nameOf);
     items.push(item("needs-you", `import-failing:${why}`, (w) => w.t("status.importFailing", { n: sessions.length, why, names: w.list(names) }), "t3sm doctor"));
   }
-  const skipped = (reason: string): string[] => planItems
-    .filter((i) => i.action.kind === "skip" && i.action.reason === reason)
-    .map((i) => nameOf(i.session.harness, i.session.nativeId));
-  const orphaned = skipped("orphaned-in-t3");
+  // Held by sync after one failure: only a cycle knows. A newer plan that no longer tries the session drops it.
+  const held = (fields.look?.heldFailed ?? []).filter((x) => {
+    const k = seenKey(x);
+    return !importedSince.has(k) && !keptFailing.has(k) && (view?.source !== "plan" || failing.has(k));
+  }).map(nameOf);
+  if (held.length > 0) {
+    items.push(item("info", "held-failed", (w) => w.t("status.heldFailed", { n: held.length, names: w.list(held) }), "t3sm apply"));
+  }
+  const removed = (view?.removed ?? []).filter((x) => !importedSince.has(seenKey(x))).map(nameOf);
+  if (removed.length > 0) {
+    items.push(item("info", "removed-in-t3", (w) => w.t("status.removedInT3", { n: removed.length, names: w.list(removed) }), null));
+  }
+  const orphaned = (view?.orphaned ?? []).map(nameOf);
   if (orphaned.length > 0) {
     items.push(item("info", "orphaned-in-t3", (w) => w.t("status.orphaned", { n: orphaned.length, names: w.list(orphaned) }), null));
   }
-  const unknown = skipped("t3-native-unknown");
+  const unknown = (view?.nativeUnknown ?? []).map(nameOf);
   if (unknown.length > 0) {
     items.push(item("info", "t3-native-unknown", (w) => w.t("status.nativeUnknown", { n: unknown.length, names: w.list(unknown) }), null));
   }
@@ -581,10 +591,9 @@ export function renderStatus(r: StatusReport, o: { ui: CliUi; now: number; versi
   }
 
   const rows: [string, string][] = [];
-  if (r.pendingImports) {
+  if (r.pendingImports && r.pendingImports.count > 0) {
     const p = r.pendingImports;
-    rows.push([t("status.label.pending"), p.count === 0 ? t("status.pending.none")
-      : p.source === "plan" ? t("status.pending.fromPlan", { n: p.count, age: age(p.at) }) : t("status.pending.sessions", { n: p.count })]);
+    rows.push([t("status.label.pending"), p.source === "plan" ? t("status.pending.fromPlan", { n: p.count, age: age(p.at) }) : t("status.pending.sessions", { n: p.count })]);
   }
   const ls = r.lastSync;
   rows.push([t("status.label.lastSync"), ls
