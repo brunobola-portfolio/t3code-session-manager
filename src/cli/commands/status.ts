@@ -222,6 +222,20 @@ async function newestPlan(dir: string): Promise<Plan | null> {
   } catch { return null; }
 }
 
+/**
+ * The plan's items minus those a run started since the plan was made has imported (`apply` writes no new plan). An older
+ * import proves nothing: T3 Code may have been reset, and the plan lists the session because it is gone.
+ */
+function notImportedSince(items: Plan["items"], imported: ReadonlyMap<string, string>, planAt: number | null): Plan["items"] {
+  if (planAt === null) return items;
+  const from = Math.floor(planAt / 1000) * 1000; // run ids carry no milliseconds
+  return items.filter((i) => {
+    const s = (i as Partial<Plan["items"][number]> | null)?.session;
+    const run = s && typeof s.harness === "string" && typeof s.nativeId === "string" ? imported.get(seenKey(s)) : undefined;
+    return run === undefined || (runIdTime(run) ?? -Infinity) < from;
+  });
+}
+
 /** Sessions whose import failed in two or more runs since they were last imported, grouped by reason. */
 function repeatedFailures(entries: JournalEntry[]): Map<string, { harness: string; nativeId: string }[]> {
   const failing = new Map<string, { harness: string; nativeId: string; reason: string; runs: Set<string> }>();
@@ -329,12 +343,19 @@ export async function collectStatus(dir: string, home: string, d: Required<Statu
   // Only the per-cycle field: each cycle that looked replaces it, so a stopped watcher's old result is never shown.
   const waiting: StatusReport["waiting"] = fields.held.map((h) => ({ project: shownText(h.project, 120), title: h.title === null ? null : shownText(h.title, 120), modifiedAt: h.modifiedAt, since: h.since ?? h.modifiedAt }));
 
+  // Sessions whose last journaled result is a success, with the run that imported them: what an earlier look said about
+  // their failure no longer holds.
+  const importedSince = new Map<string, string>();
+  for (const e of entries) {
+    if (e.t === "imported") importedSince.set(seenKey(e), e.runId);
+    else if (e.t === "import-failed") importedSince.delete(seenKey(e));
+  }
   // The view: what the last cycle that looked saw, or the newest plan when it is newer (or nothing looked).
   const look = fields.look ?? null;
   const planAt = plan ? time(plan.createdAt) : null;
   const planWins = plan !== null && (look === null || (planAt !== null && planAt > time(look.at)!));
   const view: (PlanView & { source: "plan" | "sync"; at: string }) | null = planWins
-    ? { ...viewOfItems(plan!.items), source: "plan", at: plan!.createdAt }
+    ? { ...viewOfItems(plan!.items), pending: viewOfItems(notImportedSince(plan!.items, importedSince, planAt)).pending, source: "plan", at: plan!.createdAt }
     : look ? { ...look, source: "sync", at: look.at } : null;
   // An over-limit result carries its own count: it stands unless the view is newer.
   const pendingImports: StatusReport["pendingImports"] = seen && seen.pending !== null && (view === null || time(seen.at)! >= (time(view.at) ?? -Infinity))
@@ -461,12 +482,6 @@ export async function collectStatus(dir: string, home: string, d: Required<Statu
     const id = `${shownText(x.harness, 20)} ${shownText(x.nativeId.slice(0, 8), 8)}`;
     return x.folder === null ? id : `${shownText(x.folder, 60)} (${id})`;
   };
-  // A session whose last journaled result is a success: what an earlier look said about its failure no longer holds.
-  const importedSince = new Set<string>();
-  for (const e of entries) {
-    if (e.t === "imported") importedSince.add(seenKey(e));
-    else if (e.t === "import-failed") importedSince.delete(seenKey(e));
-  }
   // Only sessions the view still tries to import (one deleted since, or nothing looked at all, is nothing to act on). A
   // session skipped for a reason other than a failure (started in T3 Code, already in T3 Code, in use, ...) is not
   // failing now, whatever earlier runs journaled: its skip reason says why it stays out.

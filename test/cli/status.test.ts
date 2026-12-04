@@ -699,6 +699,26 @@ test("a plan newer than the look wins, and a session imported since is not held"
   assert.equal((await report(gone)).j.items.some((i) => i.key === "held-failed"), false);
 });
 
+test("what a run imported after the newest plan was made is no longer pending", async () => {
+  const createdAt = new Date(NOW - 10 * MIN + 500).toISOString(); // 11:50:00.500
+  const s = setup();
+  s.status({ ...LIVE, look: look({ at: ago(HOUR), pending: 3 }) });
+  writePlan(s.state, "20261114-115000-aaaa", { createdAt, items: [importItem("s-1", "demo"), importItem("s-2", "demo"), importItem("s-3", "demo"), importItem("s-4", "demo")] });
+  await journaled(s.state, [
+    ["20261001-090000-cccc", "imported", "s-2"], // before the plan: T3 Code was reset since, it waits again
+    ["20261114-115500-bbbb", "imported", "s-1"], // apply, after the plan
+    ["20261114-115000-dddd", "imported", "s-3"], // within the plan's second (run ids have no milliseconds)
+    ["20261114-115500-bbbb", "import-failed", "s-4"], // still not in T3 Code
+  ]);
+  assert.deepEqual((await report(s)).j["pendingImports"], { count: 2, source: "plan", at: createdAt });
+  const all = setup();
+  all.status(LIVE);
+  writePlan(all.state, "20261114-115000-aaaa", { createdAt, items: [importItem("s-1", "demo")] });
+  await journaled(all.state, [["20261114-115500-bbbb", "imported", "s-1"]]);
+  await all.run();
+  assert.doesNotMatch(all.out(), /Pending imports/);
+});
+
 test("a session the two-run item lists is not repeated as held", async () => {
   const s = setup();
   s.status({ ...LIVE, look: look({ pending: 1, heldFailed: [seenAs("s-1", "demo")], failing: [seenAs("s-1", "demo")] }) });
