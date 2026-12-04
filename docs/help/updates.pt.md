@@ -26,6 +26,5 @@ etiquetas de versão do GitHub para uma instalação a partir do GitHub, ou uma 
   mudou.
 - `t3sm update --auto off` desliga as atualizações automáticas (`--auto on` volta a ligá-las).
 - `t3sm update --source npm` passa uma instalação do GitHub para o registo do npm; `--source github` volta atrás.
-- A partir da 0.8.0, o pacote do npm chama-se `t3sm`. Quando houver uma versão com esse nome, o `t3sm status` avisa e
-  o `t3sm update` troca esta instalação para ela depois de um sim; a atualização automática nunca o faz e, a partir do
-  GitHub, fica na última versão com o nome antigo até lá.
+- O pacote do npm mantém o nome `t3code-session-manager`; o comando é `t3sm`. A mudança para um pacote chamado `t3sm`,
+  anunciada na 0.7.1, foi abandonada (o npm recusa esse nome), por isso não há nada para trocar.

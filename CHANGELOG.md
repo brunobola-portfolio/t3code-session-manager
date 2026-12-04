@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **The npm package keeps its name, `t3code-session-manager`.** npm refuses the name `t3sm` as too close to others,
+  so the switch 0.7.1 prepared is gone: `t3sm update` and the automatic update take every release as before, from
+  npm or GitHub, and `t3sm status` no longer offers a switch.
+
 - **`accounts --init` and `--rename` ask before they write.** Off a terminal they need `--yes`; on a terminal,
   `--init --force` and a rename ask first, like every other command that writes.
 

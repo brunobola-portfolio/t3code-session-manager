@@ -32,7 +32,6 @@ import { notifyOnce, systemNotifier, updateNotice, UPDATE_FAILED_REASON, type No
 import { recordUpdateOutcome } from "../../ops/syncStatus.ts";
 import { appendSyncLog } from "../../ops/sync.ts";
 import { TASK_NAME, defaultBinPath, schedulerRefused } from "../../ops/schedule.ts";
-import { LEGACY_PACKAGE_NAMES, beforeRename, isLegacyPackage, renamedRelease, switchPackage, type SwitchOutcome } from "../../ops/switchPackage.ts";
 import { stopWatcher } from "../../ops/watcherControl.ts";
 import { realClock, type Clock, type Heartbeat } from "../../ops/watch.ts";
 import { defaultRunner } from "../../t3/auth.ts";
@@ -175,8 +174,6 @@ export interface UpdateCheckView {
   installed: string; kind: "checkout" | "npx" | "global"; root: string; latest: string | null; skipped: boolean; auto: string | null;
   source: UpdateSource | null; automatic: boolean | undefined; lastCheckAt: string | null;
   lastUpdate: { from: string; to: string; outcome: string; error?: string | undefined } | null; pending: PendingUpdate | null;
-  /** Installed under the old npm name (t3code-session-manager): `t3sm update` switches it. */
-  renamed?: boolean;
 }
 
 const OUTCOME_WORDS: Record<string, CliKey> = {
@@ -211,7 +208,6 @@ export function renderUpdateCheck(ui: CliUi, v: UpdateCheckView, width: number =
     }, width));
   }
   if (v.latest !== null && classify(v.installed, v.latest) !== "none" && v.kind === "global") out.push("", ...noteLines(s, "info", t("update.toInstall"), width));
-  if (v.renamed === true && v.kind === "global") out.push("", ...noteLines(s, "info", t("status.update.renamed"), width));
   return out;
 }
 
@@ -230,7 +226,7 @@ async function check(c: Ctx): Promise<number> {
     auto: versions === null ? null : autoTarget(installed, versions, state?.skip ?? []),
     source, automatic: config === undefined ? undefined : updateAuto(config), lastCheckAt: state?.lastCheckAt ?? null,
     lastUpdate: lastUpdate && lastUpdate.t === "update" ? { from: lastUpdate.from, to: lastUpdate.to, outcome: lastUpdate.outcome, error: lastUpdate.error } : null,
-    pending: await readPendingUpdate(c.dir), renamed: isLegacyPackage(c.packageName) && latest !== null && renamedRelease([latest]) !== null,
+    pending: await readPendingUpdate(c.dir),
   };
   c.io.stdout(renderUpdateCheck(cliUi(c.io, { now: () => c.clock.now() }), view).join("\n") + "\n");
   return 0;
@@ -280,11 +276,7 @@ async function autoRun(c: Ctx): Promise<number> {
   const state = await readUpdateState(c.dir);
   const source = state?.source ?? c.defaultSource;
   if (source === null) return 0;
-  // An install under the old package name that updates from GitHub or a folder would get a release under the new name,
-  // which npm refuses next to the old one: it takes only the releases before the rename by itself, and `t3sm update`
-  // switches it after a yes (status says so).
-  const found = await releaseVersions(source, c.run, c.platform);
-  const versions = found !== null && isLegacyPackage(c.packageName) && source.kind !== "npm" ? beforeRename(found) : found;
+  const versions = await releaseVersions(source, c.run, c.platform);
   const target = versions === null ? null : autoTarget(installed, versions, state?.skip ?? []);
   if (target === null) return 0; // nothing newer within this major: a major is never installed by itself
   const r = await runUpdate(target, await engine(c, installed, state === null ? source : undefined));
@@ -345,7 +337,6 @@ async function manual(c: Ctx, choice: UpdateSource | "github" | "npm" | null, ye
     io.stderr(`${t("update.needsYes")}\n`);
     return 2;
   }
-  if (isLegacyPackage(c.packageName) && choice === null && await renamedExists(c)) return switchToNewName(c, installed, yes, dryRun);
   const state = await readUpdateState(c.dir);
   const source = choice === "github" ? defaultUpdateSource(c.repoUrl)
     : choice === "npm" ? (c.packageName !== "" ? { kind: "npm" as const, name: c.packageName } : null)
@@ -405,70 +396,4 @@ async function manual(c: Ctx, choice: UpdateSource | "github" | "npm" | null, ye
   }
   io.stderr(`${t("update.failed", { to: latest, error: shownText(r.error ?? t("update.unknownError"), 300), from: installed })}\n`);
   return 1;
-}
-
-// ---------- the new package name ----------
-
-/**
- * Whether a release under the new name exists where the switch would take it from: the `t3sm` package on npm, or a
- * tag from the rename on in the GitHub repository or folder. Until then `t3sm update` updates as before.
- */
-async function renamedExists(c: Ctx): Promise<boolean> {
-  const remembered = (await readUpdateState(c.dir))?.source ?? c.defaultSource;
-  const where: UpdateSource = remembered === null || remembered.kind === "npm" ? { kind: "npm", name: "t3sm" } : remembered;
-  const versions = await releaseVersions(where, c.run, c.platform);
-  return versions !== null && renamedRelease(versions) !== null;
-}
-
-/**
- * An install under the old package name (t3code-session-manager): `t3sm update` switches it to the `t3sm` package
- * first (src/ops/switchPackage.ts), at its newest release, after a yes. npm installs switch to npm, GitHub installs to
- * the same repository; an install from a folder gets the commands to run by hand.
- */
-async function switchToNewName(c: Ctx, installed: string, yes: boolean, dryRun: boolean): Promise<number> {
-  const { io } = c;
-  const ui = cliUi(io);
-  const { s, t } = ui;
-  const say = (l: string[]): void => io.stdout(l.join("\n") + "\n");
-  const note = (tone: "ok" | "warn" | "err" | "info", text: string): string[] => noteLines(s, tone, text, ui.width);
-  const state = await readUpdateState(c.dir);
-  const remembered = state?.source ?? c.defaultSource;
-  if (remembered?.kind === "folder") {
-    say(note("warn", t("update.switch.folder", { old: LEGACY_PACKAGE_NAMES[0]!, path: remembered.path })));
-    return 1;
-  }
-  const source = remembered?.kind === "github" ? { kind: "github" as const, repo: remembered.repo } : { kind: "npm" as const };
-  const from = source.kind === "github" ? `GitHub ${source.repo}` : "npm";
-  const head = t("update.switch.title");
-  const body = [t("update.switch.body", { old: LEGACY_PACKAGE_NAMES[0]!, from })];
-  say(panel(s, { title: head, body, tone: "plain" }, snugWidth(head, body, ui.width)));
-  if (dryRun) { say(["", ...note("ok", t("update.switch.dryRun"))]); return 0; }
-  if (!yes) {
-    io.stdout("\n");
-    if (!(await confirm(io, t("update.switch.confirm")))) { io.stdout(`${t("common.nothingChanged")}\n`); return 0; }
-  }
-  say(note("info", t("update.switch.running")));
-  const every = (await loadConfig(c.dir, c.home).catch(() => null))?.schedule.everyMinutes ?? DEFAULT_SCHEDULE_MINUTES;
-  let wasRunning = false;
-  const watcherFor = (binPath: string): WatcherOps => c.deps.watcher ?? watcherOps({
-    platform: c.platform, run: c.run, stateDir: c.dir, nodePath: process.execPath, binPath, home: c.home, everyMinutes: every, systemRoot: systemRoot(c.io.env),
-    stop: () => stopWatcher({ stateDir: c.dir, platform: c.platform, kill: (pid) => process.kill(pid), clock: realClock, intent: "restart" }),
-  });
-  const r: SwitchOutcome = await switchPackage({
-    stateDir: c.dir, root: c.root, installed, platform: c.platform, now: () => c.clock.now(), run: c.run, source,
-    stopWatcher: async () => { const st = await watcherFor(defaultBinPath()).stop(); wasRunning = st.how !== "none" || st.running; return st; },
-    restartWatcher: (binPath) => watcherFor(binPath).restart({ wasRunning, reinstallSchedule: true }),
-    verify: async (binPath) => {
-      const v = await c.run(process.execPath, [binPath, "--version"], { timeoutMs: QUERY_TIMEOUT_MS }).catch(() => null);
-      return v !== null && v.code === 0 ? v.stdout.trim() : null;
-    },
-  });
-  if (r.outcome === "failed") {
-    if (r.error === "busy") { reportLockBusy(io); return 0; }
-    io.stderr(`${t("update.switch.failed", { error: shownText(r.error, 400) })}\n`);
-    return 1;
-  }
-  say(note("ok", t("update.switch.done", { version: r.version })));
-  for (const w of r.warnings) say(note("warn", shownText(w, 400)));
-  return 0;
 }

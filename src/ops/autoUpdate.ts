@@ -28,7 +28,6 @@ import { defaultBinPath } from "./schedule.ts";
 import { spawnSuccessor, type SpawnLike } from "./successor.ts";
 import { appendSyncLog } from "./sync.ts";
 import { defaultUpdateSource, installKind, isRegistryInstall, ownPackageName, ownRepositoryUrl, updateRunner, type InstallKind } from "./update.ts";
-import { beforeRename, isLegacyPackage, renamedRelease } from "./switchPackage.ts";
 import { classify, newestRelease, readUpdateState, releaseVersions, writeUpdateState, type UpdateState } from "./updater.ts";
 
 export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -86,12 +85,6 @@ export interface DailyCheckDeps {
   log: (line: string) => void | Promise<void>;
   /** Announces a newly found major release (the watcher: one notification per version). */
   announce?: (version: string) => Promise<void>;
-  /**
-   * Installed under the old package name (t3code-session-manager). From GitHub or a folder, a release under the new
-   * name cannot be installed over it (npm: EEXIST): it is recorded as available for `t3sm update` to switch to, and
-   * only the releases before the rename are installed by themselves.
-   */
-  legacyName?: boolean;
   store?: UpdateStore;
   lock?: (dir: string) => Promise<Lock | null>;
 }
@@ -139,11 +132,8 @@ export function dailyUpdateCheck(d: DailyCheckDeps): { check(stopped?: () => boo
       const skip = state?.skip ?? [];
       const latest = newestRelease(versions, skip);
       const installed = d.installed();
-      const held = d.legacyName === true && source.kind !== "npm";
-      const install = autoTarget(installed, held ? beforeRename(versions) : versions, skip);
+      const install = autoTarget(installed, versions, skip);
       const major = latest !== null && classify(installed, latest) === "major" ? latest : null;
-      const renamed = held ? renamedRelease(versions) : null;
-      const available = major ?? (renamed !== null && compareSemver(renamed, installed) > 0 ? renamed : null);
 
       const lock = await (d.lock ?? acquireLock)(d.stateDir);
       if (!lock) return { kind: "skipped", why: "busy" }; // a manual update or a sync holds it: in an hour
@@ -152,7 +142,7 @@ export function dailyUpdateCheck(d: DailyCheckDeps): { check(stopped?: () => boo
         // Read again under the lock: an update that just ran may have changed the source or the previous version.
         const cur = (await store.read()) ?? { source, lastCheckAt: null, previous: null, available: null, skip: [] };
         announcedBefore = cur.available;
-        await store.write({ ...cur, lastCheckAt: new Date(now).toISOString(), available });
+        await store.write({ ...cur, lastCheckAt: new Date(now).toISOString(), available: major });
         await store.clearRetry?.().catch(() => { /* asked again by the next busy child, if any */ });
       } finally {
         await lock.release();
@@ -187,8 +177,6 @@ export interface WatcherCheckOptions {
   installed?: () => string;
   defaultSource?: UpdateSource | null;
   spawn?: SpawnLike;
-  /** Tests: this install's npm package name (default: its package.json's). */
-  packageName?: string;
 }
 
 /**
@@ -220,7 +208,6 @@ export function watcherUpdateCheck(o: WatcherCheckOptions): (stopped?: () => boo
       argv: ["update", "--auto-run", "--yes"],
     }),
     log: (line) => appendSyncLog(o.stateDir, `${new Date(o.now()).toISOString()} ${line}`).catch(() => { /* never fails the check */ }),
-    legacyName: isLegacyPackage(o.packageName ?? ownPackageName()),
     announce: async (v) => {
       if (!o.notifier) return;
       const config = await loadConfig(o.stateDir, o.home).catch(() => null);
