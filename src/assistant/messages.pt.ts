@@ -189,6 +189,12 @@ export const pt: Record<keyof typeof en, string> = {
   skip_revision: "revisão de merge por juntar",
   "skip_orphaned-in-t3": "iniciada no T3 Code, thread apagada (fica de fora)",
   "skip_t3-native-unknown": "iniciada no T3 Code, thread desconhecida",
+  skip_automated: "sessão automática",
+  "skip_temp-folder": "pasta temporária",
+  "skip_system-folder": "pasta do sistema",
+  "skip_t3-refused": "pasta que o T3 Code recusa",
+  skip_undecided: "à espera da tua decisão",
+  "skip_removed-in-t3": "saiu do T3 Code e foi recusada",
 
   // ---------- 5 decisões ----------
   decisionsNewTitle: "{n} {n|pergunta nova|perguntas novas} antes da importação",

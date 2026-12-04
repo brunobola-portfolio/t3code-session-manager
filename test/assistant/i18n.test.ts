@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { CATALOGUES, fmt, resolveLang, wrap } from "../../src/assistant/i18n.ts";
 import { en } from "../../src/assistant/messages.en.ts";
 import { pt } from "../../src/assistant/messages.pt.ts";
+import { SKIP_REASONS } from "../../src/plan/report.ts";
 
 test("fmt: {name|one|many} picks the form by the number; a missing value stays; plain placeholders still work", () => {
   assert.equal(fmt("{n} {n|file|files}", { n: 1 }), "1 file");
@@ -13,6 +14,10 @@ test("fmt: {name|one|many} picks the form by the number; a missing value stays; 
   assert.equal(fmt("{n|a|b}", {}), "{n|a|b}");
   assert.equal(fmt("{n|a|b}", { n: "many" }), "b", "not a number: the many form");
   assert.equal(fmt("{a} and {b}", { a: 1 }), "1 and {b}");
+});
+
+test("catalogues: every reason a plan leaves a session out has words, never its key", () => {
+  for (const c of [en, pt]) assert.deepEqual(SKIP_REASONS.filter((r) => !(`skip_${r}` in c)), []);
 });
 
 test("catalogues: EN and PT have the same keys, the same placeholders and the same plural switches", () => {

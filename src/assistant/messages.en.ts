@@ -188,6 +188,12 @@ export const en = {
   skip_revision: "unmerged merge revision",
   "skip_orphaned-in-t3": "started in T3 Code, thread deleted (kept out)",
   "skip_t3-native-unknown": "started in T3 Code, thread unknown",
+  skip_automated: "automated session",
+  "skip_temp-folder": "temporary folder",
+  "skip_system-folder": "system folder",
+  "skip_t3-refused": "folder T3 Code refuses",
+  skip_undecided: "waits for your decision",
+  "skip_removed-in-t3": "gone from T3 Code, refused again",
 
   // ---------- 5 decisions ----------
   decisionsNewTitle: "{n} new {n|question|questions} before the import",
