@@ -83,7 +83,7 @@ and the other agents' folders from the home folder, so `T3SM_HOME` alone still r
   `watch` (the watcher, its single-instance endpoint, token and heartbeat), `watcherControl` (`stopWatcher`: the stop
   request, then a verified pid), `successor` (starting the next watcher), `notify`, `plugin`, `elevated`,
   `watcherHealth` (the watcher's state from its heartbeat: one classification for `status` and `doctor`),
-  `syncStatus`, `schedule`, `update` (install kind, the release spec, the git/npm runner), `updater` (the update engine:
+  `syncStatus`, `seen` (what a sync cycle or a plan saw, as `status` reads it), `schedule`, `update` (install kind, the release spec, the git/npm runner), `updater` (the update engine:
   install, restart, health check, rollback), `autoUpdate` (the watcher's daily check; it starts `t3sm update --auto-run`
   in a separate process). `t3sm update` and that child are the only things that start npm.
 - `src/t3/`: the only way to T3 Code: `runtime.ts` (find the server, loopback check, `t3` CLI), `auth.ts` (session

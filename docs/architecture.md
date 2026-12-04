@@ -327,7 +327,10 @@ failure is counted and it is not retried in a loop.
 `schedule.everyMinutes`. It waits while T3 Code is closed and writes a heartbeat to `<state>/sync-status.json`. Every cycle, one-shot or watched,
 also records there what needs a person: `needsAttention` (`undecided`, `over-limit`, `signed-out`, `t3-incompatible`,
 `repeated-failures` or `update-failed`, with a short detail, the command that fixes it and `since`, the first time that
-same reason was seen), `undecided` (sessions waiting per question) and `heldRehome`. After a cycle the watcher also
+same reason was seen), `undecided` (sessions waiting per question) and `heldRehome`. A cycle that planned also records
+`look` (`src/ops/seen.ts`): when, how many imports still wait, and the sessions held after a failed import, refused
+after they left T3 Code, orphaned or unknown, by harness, id and folder name. `t3sm status` takes the pending count
+and those lists from the newer of `look` and the newest plan. After a cycle the watcher also
 runs the daily update check (`src/ops/autoUpdate.ts`): a newer patch or minor release is installed by a separate
 detached `t3sm update --auto-run --yes` (the update stops the watcher, so it never runs inside it), a major one is
 only announced, and a failed or rolled-back update is kept as `updateFailure` (versions only) behind `update-failed`.
@@ -424,7 +427,7 @@ offers nor makes a change to that setting).
   runs/<runId>/plan.json, plan.md   each plan
   cache/                            discovery caches, merge verdicts, stripped OpenCode copies
   logs/sync.log                     one line per sync cycle (rotated at 1 MiB, 3 kept)
-  sync-status.json                  watcher heartbeat, what needs you, held projects
+  sync-status.json                  watcher heartbeat, what needs you, held projects, what the last cycle saw
   watcher.token                     the running watcher's stop token (owner-only; removed when it stops)
   update.json                       update source, last check, previous version, skipped versions
   update.pending.json               an update in progress, or one that was interrupted
