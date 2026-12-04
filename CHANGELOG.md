@@ -12,7 +12,7 @@ or left out are named.
 ### Fixed
 
 - **The pending count is no longer stale.** It used to come from the last `t3sm plan`, however old; the newer of
-  that plan and the last sync now wins, and what `apply` imported since the plan is no longer counted.
+  that plan and the last sync now wins, and what was imported since is no longer counted.
 - **A conversation held after one failed import shows in `status`.** Before, it needed a second failed run, which
   `sync` never makes.
 - **A conversation T3 Code no longer shows and refused to take back is left out.** `plan`, `sync` and `apply` stop

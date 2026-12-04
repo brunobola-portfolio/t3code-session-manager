@@ -359,10 +359,16 @@ export async function collectStatus(dir: string, home: string, d: Required<Statu
   const view: (PlanView & { source: "plan" | "sync"; at: string }) | null = planWins
     ? { ...viewOfItems(plan!.items), pending: viewOfItems(notImportedSince(plan!.items, importedSince, planAt)).pending, source: "plan", at: plan!.createdAt }
     : look ? { ...look, source: "sync", at: look.at } : null;
+  // A sync counted at a time; what runs started after that imported is no longer waiting (`apply` of an older plan
+  // records nothing a status could count again). The counting cycle's own run started before: strictly after its second.
+  const stillWaiting = (count: number, at: string): number => {
+    const second = Math.floor(time(at)! / 1000) * 1000;
+    return Math.max(0, count - [...importedSince.values()].filter((run) => (runIdTime(run) ?? -Infinity) > second).length);
+  };
   // An over-limit result carries its own count: it stands unless the view is newer.
   const pendingImports: StatusReport["pendingImports"] = seen && seen.pending !== null && (view === null || time(seen.at)! >= (time(view.at) ?? -Infinity))
-    ? { count: seen.pending, source: "sync", at: seen.at }
-    : view ? { count: view.pending, source: view.source, at: view.at } : null;
+    ? { count: stillWaiting(seen.pending, seen.at), source: "sync", at: seen.at }
+    : view === null ? null : { count: view.source === "sync" ? stillWaiting(view.pending, view.at) : view.pending, source: view.source, at: view.at };
 
   // Undecided: whichever looked last, the last cycle or the newest plan; the plan whenever no cycle can have recorded
   // them (a 0.2.1 watcher, without a version, never writes `undecided`; nor does a file no cycle wrote it into).

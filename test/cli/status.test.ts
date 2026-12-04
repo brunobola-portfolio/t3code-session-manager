@@ -741,6 +741,29 @@ test("a look dated in the future is not believed (the clock moved back): the pla
   assert.equal(r.j.items.some((i) => i.key === "held-failed"), false);
 });
 
+test("what a later run imported comes off a count from a sync", async () => {
+  const counted = ago(5 * MIN); // 11:55:00
+  const runs: [string, "imported", string][] = [
+    ["20261114-090000-aaaa", "imported", "s-1"], // before the count
+    ["20261114-115500-bbbb", "imported", "s-2"], // the counting cycle's own run (same second)
+    ["20261114-115600-cccc", "imported", "s-3"], // `apply` of an older plan, afterwards
+    ["20261114-115700-dddd", "imported", "s-4"],
+  ];
+  const over = setup();
+  over.status({ ...LIVE, lastCycleAt: counted, lastResult: { outcome: "over-limit", pending: 250, limit: 200 }, look: look({ at: counted, pending: 250 }) });
+  await journaled(over.state, runs);
+  assert.deepEqual((await report(over)).j["pendingImports"], { count: 248, source: "sync", at: counted });
+  const plain = setup();
+  plain.status({ ...LIVE, look: look({ at: counted, pending: 2 }) });
+  await journaled(plain.state, runs);
+  assert.deepEqual((await report(plain)).j["pendingImports"], { count: 0, source: "sync", at: counted });
+  // No look (an older watcher's over-limit), and no count goes below zero.
+  const bare = setup();
+  bare.status({ ...LIVE, lastCycleAt: counted, lastResult: { outcome: "over-limit", pending: 1, limit: 0 } });
+  await journaled(bare.state, runs);
+  assert.deepEqual((await report(bare)).j["pendingImports"], { count: 0, source: "sync", at: counted });
+});
+
 test("a session the two-run item lists is not repeated as held", async () => {
   const s = setup();
   s.status({ ...LIVE, look: look({ pending: 1, heldFailed: [seenAs("s-1", "demo")], failing: [seenAs("s-1", "demo")] }) });
