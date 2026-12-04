@@ -608,7 +608,7 @@ export function renderStatus(r: StatusReport, o: { ui: CliUi; now: number; versi
   const rows: [string, string][] = [];
   if (r.pendingImports && r.pendingImports.count > 0) {
     const p = r.pendingImports;
-    rows.push([t("status.label.pending"), p.source === "plan" ? t("status.pending.fromPlan", { n: p.count, age: age(p.at) }) : t("status.pending.sessions", { n: p.count })]);
+    rows.push([t("status.label.pending"), p.source === "plan" ? t("status.pending.fromPlan", { n: p.count, age: age(p.at) }) : t("status.pending.sessions", { n: p.count, age: age(p.at) })]);
   }
   const ls = r.lastSync;
   rows.push([t("status.label.lastSync"), ls

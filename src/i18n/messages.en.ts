@@ -63,7 +63,7 @@ export const en = {
   "status.label.lastOrganize": "Last organize",
   "status.label.plugin": "t3sm plugin",
   "status.label.t3Code": "T3 Code",
-  "status.pending.sessions": "{n} {n|session|sessions}",
+  "status.pending.sessions": "{n} {n|session|sessions} (sync from {age})",
   "status.pending.fromPlan": "{n} {n|session|sessions} (plan from {age})",
   "status.lastSync.value": "{age}, {outcome}",
   "status.lastSync.valueRun": "{age}, {outcome} (run {runId})",

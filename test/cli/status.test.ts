@@ -719,6 +719,18 @@ test("what a run imported after the newest plan was made is no longer pending", 
   assert.doesNotMatch(all.out(), /Pending imports/);
 });
 
+test("a pending count from a sync says how old it is, in both languages", async () => {
+  const s = setup();
+  s.status({ ...LIVE, lastResult: { outcome: "t3-down" }, look: look({ at: ago(14 * 24 * HOUR), pending: 3 }) });
+  await s.run();
+  assert.match(s.out(), /Pending imports +3 sessions \(sync from 14 days ago\)/);
+  const p = setup();
+  p.io.lang = "pt";
+  p.status({ ...LIVE, look: look({ pending: 1 }) });
+  await p.run();
+  assert.match(p.out(), /Importações pendentes +1 sessão \(sync de há 5 min\)/);
+});
+
 test("a session the two-run item lists is not repeated as held", async () => {
   const s = setup();
   s.status({ ...LIVE, look: look({ pending: 1, heldFailed: [seenAs("s-1", "demo")], failing: [seenAs("s-1", "demo")] }) });

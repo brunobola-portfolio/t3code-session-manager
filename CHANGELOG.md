@@ -17,6 +17,7 @@ or left out are named.
   `sync` never makes.
 - **A conversation T3 Code no longer shows and refused to take back is left out.** `plan`, `sync` and `apply` stop
   proposing it, including as a new conversion; it is still in its agent.
+- **A pending count from a sync says how old it is.** With T3 Code closed for days, an old count looked current.
 - **`t3sm start` names why sessions stay out.** Six reasons showed as their internal names, such as
   `removed-in-t3`.
 - **A merge count is no longer read as pending imports.** A `merge-pending=` line in `sync.log` showed as that many

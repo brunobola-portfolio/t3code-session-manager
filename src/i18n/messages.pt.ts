@@ -72,7 +72,7 @@ export const pt: Record<keyof typeof en, string> = {
   "status.label.lastOrganize": "Última organização",
   "status.label.plugin": "Plugin do t3sm",
   "status.label.t3Code": "T3 Code",
-  "status.pending.sessions": "{n} {n|sessão|sessões}",
+  "status.pending.sessions": "{n} {n|sessão|sessões} (sync de {age})",
   "status.pending.fromPlan": "{n} {n|sessão|sessões} (plano de {age})",
   "status.lastSync.value": "{age}, {outcome}",
   "status.lastSync.valueRun": "{age}, {outcome} (execução {runId})",
