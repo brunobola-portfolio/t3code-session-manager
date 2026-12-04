@@ -882,7 +882,9 @@ test("readSyncStatus drops a look it cannot read", async () => {
   const t = tempHome();
   mkdirSync(t.state, { recursive: true });
   const put = (look: unknown): void => writeFileSync(join(t.state, "sync-status.json"), JSON.stringify({ look }));
-  for (const bad of [5, {}, { at: "x", pending: "3" }]) {
+  const lists = { heldFailed: [], removed: [], orphaned: [], nativeUnknown: [], failing: [] };
+  const count = (pending: number) => ({ at: "2026-11-14T10:00:00.000Z", pending, ...lists });
+  for (const bad of [5, {}, { at: "x", pending: "3" }, count(-1), count(2.5)]) {
     put(bad);
     assert.equal((await readSyncStatus(t.state)).look, undefined, JSON.stringify(bad));
   }

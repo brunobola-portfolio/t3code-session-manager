@@ -105,6 +105,8 @@ const RECENT_INSTALL_MS = 7 * DAY;
 const RESTART_RUN_MS = 30 * MIN;
 /** Clock slack between the update's run id and the watcher's stop time. */
 const START_SLACK_MS = MIN;
+/** How far ahead of the clock a recorded look may be dated; further than that the clock moved back, and it is ignored. */
+const LOOK_SLACK_MS = MIN;
 /** Titles named in one item at most. */
 const NAMES_SHOWN = 3;
 /** Caps for an item's text and command (shownText cuts the middle). */
@@ -351,7 +353,7 @@ export async function collectStatus(dir: string, home: string, d: Required<Statu
     else if (e.t === "import-failed") importedSince.delete(seenKey(e));
   }
   // The view: what the last cycle that looked saw, or the newest plan when it is newer (or nothing looked).
-  const look = fields.look ?? null;
+  const look = fields.look && time(fields.look.at)! <= now + LOOK_SLACK_MS ? fields.look : null;
   const planAt = plan ? time(plan.createdAt) : null;
   const planWins = plan !== null && (look === null || (planAt !== null && planAt > time(look.at)!));
   const view: (PlanView & { source: "plan" | "sync"; at: string }) | null = planWins
@@ -496,7 +498,7 @@ export async function collectStatus(dir: string, home: string, d: Required<Statu
     items.push(item("needs-you", `import-failing:${why}`, (w) => w.t("status.importFailing", { n: sessions.length, why, names: w.list(names) }), "t3sm doctor"));
   }
   // Held by sync after one failure: only a cycle knows. A newer plan that no longer tries the session drops it.
-  const held = (fields.look?.heldFailed ?? []).filter((x) => {
+  const held = (look?.heldFailed ?? []).filter((x) => {
     const k = seenKey(x);
     return !importedSince.has(k) && !keptFailing.has(k) && (view?.source !== "plan" || failing.has(k));
   }).map(nameOf);

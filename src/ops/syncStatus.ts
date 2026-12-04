@@ -98,7 +98,7 @@ function lookOf(v: unknown): CycleLook | undefined {
   if (v === null || typeof v !== "object") return undefined;
   const o = v as Record<string, unknown>;
   const at = o["at"], pending = o["pending"];
-  if (typeof at !== "string" || !Number.isFinite(Date.parse(at)) || typeof pending !== "number" || !Number.isFinite(pending)) return undefined;
+  if (typeof at !== "string" || !Number.isFinite(Date.parse(at)) || typeof pending !== "number" || !Number.isInteger(pending) || pending < 0) return undefined;
   const lists: SeenSession[][] = [];
   for (const k of ["heldFailed", "removed", "orphaned", "nativeUnknown", "failing"]) {
     const list = o[k];

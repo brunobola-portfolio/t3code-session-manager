@@ -731,6 +731,16 @@ test("a pending count from a sync says how old it is, in both languages", async 
   assert.match(p.out(), /Importações pendentes +1 sessão \(sync de há 5 min\)/);
 });
 
+test("a look dated in the future is not believed (the clock moved back): the plan wins", async () => {
+  const s = setup();
+  s.status({ ...LIVE, look: look({ at: ago(-24 * HOUR), pending: 3, heldFailed: [seenAs("s-1", "demo")] }) });
+  old(s.state, [{ action: { kind: "import" } }]);
+  await journaled(s.state, [["r1", "import-failed", "s-1"]]);
+  const r = await report(s);
+  assert.deepEqual(r.j["pendingImports"], { count: 1, source: "plan", at: ago(18 * 24 * HOUR) });
+  assert.equal(r.j.items.some((i) => i.key === "held-failed"), false);
+});
+
 test("a session the two-run item lists is not repeated as held", async () => {
   const s = setup();
   s.status({ ...LIVE, look: look({ pending: 1, heldFailed: [seenAs("s-1", "demo")], failing: [seenAs("s-1", "demo")] }) });
