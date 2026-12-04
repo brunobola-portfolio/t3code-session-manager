@@ -37,7 +37,7 @@ depends on it) or the package page on npmjs.com shows which commit and workflow 
 ### From GitHub instead
 
 ```bash
-npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.7.2
+npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.7.3
 ```
 
 npm clones the release (the `#v…` suffix is npm's syntax for a git tag) and builds it with Node alone (no TypeScript

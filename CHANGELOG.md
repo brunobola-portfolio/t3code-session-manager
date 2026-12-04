@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-04
+
 `t3sm status` now reports what the last sync really saw: no stale pending count, and the conversations held back
 or left out are named.
 
