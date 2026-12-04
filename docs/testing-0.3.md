@@ -69,7 +69,7 @@ is `t3code-session-manager`), `~` your home folder; on macOS or Linux use a path
 From GitHub, once the release you test is published there:
 
 ```bash
-npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.7.1
+npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.7.2
 ```
 
 (Use the tag of the release you test: the line in the README always names the current one.)

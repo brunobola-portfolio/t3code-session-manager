@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-04
+
+The npm package keeps its name, `t3code-session-manager`, so updates from npm and GitHub go on as before, with no
+switch. `t3sm status` now says when the watcher could not restart after an update, and how to fix it.
+
 ### Changed
 
 - **The npm package keeps its name, `t3code-session-manager`.** npm refuses the name `t3sm` as too close to others,
