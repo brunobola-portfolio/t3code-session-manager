@@ -62,6 +62,7 @@ import { applyOrganize, failureText } from "../organize/apply.ts";
 import { resolveGeneralFolder } from "../plan/categories.ts";
 import { notifyAfterCycle, type ImportSummary, type Notifier } from "./notify.ts";
 import { markHistoryPass, readLastHistoryAt, recordSyncStatus, type AttentionFacts, type FollowConflictEntry, type NeedsAttention, type Observed } from "./syncStatus.ts";
+import { seenKey, seenSession, viewOfItems, type CycleLook } from "./seen.ts";
 import type { OrganizePlan } from "../organize/types.ts";
 import { describeError } from "./errorCodes.ts";
 import { DEFERRED_REASONS, FAILED_REASONS, MERGES_PER_CYCLE, appendOrStop, executeMerges, findMergeCandidates, readMergePending, setMergePending, type MergeDeps } from "./merge.ts";
@@ -179,6 +180,8 @@ export interface SyncFilterOptions {
 
 export interface SyncFilterResult {
   plan: Plan; heldForDedupe: number; heldForAccounts: number; heldFailed: number;
+  /** The items counted by heldFailed. */
+  failedItems: PlanItem[];
   /** Rehome copies (and imports into the same folder) held: their destination project is not in T3. */
   heldRehome: number;
   /** plan.decisionsPending as {question key: sessions}. */
@@ -193,7 +196,7 @@ export function filterForSync(plan: Plan, o: SyncFilterOptions): SyncFilterResul
 
   let heldForDedupe = 0;
   let heldForAccounts = 0;
-  let heldFailed = 0;
+  const failedItems: PlanItem[] = [];
   let heldRehome = 0;
   const existing = (root: string): T3Project | undefined => o.projects.find((p) => !p.deleted && key(p.workspaceRoot) === key(root));
   // Where a copy from a refused folder (spec 4.3) would go: the General folder or a project inferred from its paths.
@@ -210,7 +213,7 @@ export function filterForSync(plan: Plan, o: SyncFilterOptions): SyncFilterResul
     // Changed since the failure? A convert-mode session is judged by its own activity (updatedAt): its source may be
     // shared (OpenCode's db: any session's change moves its mtime) or rewritten unchanged (a Codex compressed rollout).
     const changedAt = isConvertSession(it.session) ? Date.parse(it.session.updatedAt) : it.session.file.mtimeMs;
-    if (failedAt !== undefined && failedAt > changedAt) { heldFailed++; continue; }
+    if (failedAt !== undefined && failedAt > changedAt) { failedItems.push(it); continue; }
     items.push(it);
   }
   const importRoots = new Set(items.flatMap((i) => (i.action.kind === "skip" ? [] : [key(i.action.projectRoot)])));
@@ -218,7 +221,8 @@ export function filterForSync(plan: Plan, o: SyncFilterOptions): SyncFilterResul
   return {
     heldForDedupe,
     heldForAccounts,
-    heldFailed,
+    heldFailed: failedItems.length,
+    failedItems,
     heldRehome,
     undecided: Object.fromEntries((plan.decisionsPending ?? []).map((d) => [d.key, d.sessions])),
     plan: {
@@ -327,6 +331,8 @@ interface CycleInfo {
   undecided: Record<string, number>; heldRehome: number; signedOut: number; planned: { projects: number; newProjects: string[] };
   /** Set when the follow step ran: the conflicts it found (an empty list clears them in sync-status.json). */
   followConflicts?: FollowConflictEntry[];
+  /** Set once the cycle planned: what it saw, as it stands after the cycle's imports. */
+  look?: Omit<CycleLook, "at">;
 }
 
 export async function runSyncCycle(deps: SyncCycleDeps): Promise<CycleOutcome> {
@@ -386,6 +392,7 @@ function observe(o: CycleOutcome, info: CycleInfo): Observed | null {
     cycle: cycleKind, attention: attentionOf(o, info), undecided: info.undecided, heldRehome: info.heldRehome,
     held: "held" in o ? (o.held ?? []).map((h) => ({ project: h.project, title: h.title, modifiedAt: h.modifiedAt })) : [],
     ...(info.followConflicts !== undefined ? { followConflicts: info.followConflicts } : {}),
+    ...(info.look !== undefined ? { look: info.look } : {}),
   };
 }
 
@@ -432,14 +439,18 @@ async function cycle(deps: SyncCycleDeps, recovered: { restored: number; failed:
       // sync never creates instances, but a drifted claudeAgent must still stop it (exit 2) before any write.
       if (fp.plan.instancesToCreate.length > 0) await planInstances(api, fp.plan.instancesToCreate, defaultClaudeHome(deps.home));
       const journal = await new Journal(join(deps.stateDir, "journal.jsonl")).readAll();
+      const failedBefore = failedImports(journal);
       const f = filterForSync(fp.plan, {
-        liveMirrorPaths: await liveMirrorPaths(fp.plan, now()), projects: fp.projects, platform, failedBefore: failedImports(journal),
+        liveMirrorPaths: await liveMirrorPaths(fp.plan, now()), projects: fp.projects, platform, failedBefore,
         generalFolder: resolveGeneralFolder(fp.config, deps.lang ?? resolveLang(null, { ...env, T3SM_HOME: deps.stateDir }, fp.config.language), fp.projects.filter((p) => !p.deleted).map((p) => p.workspaceRoot), { platform, home: deps.home }),
       });
       counts.heldForDedupe = f.heldForDedupe;
       counts.heldForAccounts = f.heldForAccounts;
       counts.heldFailed = f.heldFailed;
       counts.heldRehome = f.heldRehome;
+      // What waits is what the unfiltered plan wants: held back is still not in T3 Code.
+      const view = viewOfItems(fp.plan.items);
+      info.look = { ...view, heldFailed: f.failedItems.map((i) => seenSession(i.session)), failing: view.failing.filter((s) => failedBefore.has(seenKey(s))) };
       if (Object.keys(f.undecided).length > 0) counts.undecided = f.undecided;
       info.undecided = f.undecided;
       info.heldRehome = f.heldRehome;
@@ -454,7 +465,10 @@ async function cycle(deps: SyncCycleDeps, recovered: { restored: number; failed:
       const pending = f.plan.items.filter((i) => i.action.kind !== "skip").length;
       const limit = fp.config.sync.maxUnattendedImports ?? DEFAULT_MAX_UNATTENDED_IMPORTS;
       if (pending > limit) {
-        if (!deps.dryRun) throw new OverLimit(pending, limit);
+        if (!deps.dryRun) {
+          info.look.pending = pending; // the number the outcome and the notification report
+          throw new OverLimit(pending, limit);
+        }
         overLimit = limit;
       }
       return f.plan;
@@ -685,6 +699,17 @@ async function cycle(deps: SyncCycleDeps, recovered: { restored: number; failed:
       onNotice: notice, lang: noticeLang, onProgress: deps.onProgress, onImportStart: deps.onImportStart, onWave: deps.onWave, failureTitles: deps.failureTitles,
     });
     if (r.status === "locked") return { kind: "locked" };
+    if (info.look) {
+      info.look.pending = Math.max(0, info.look.pending - r.imported - r.alreadyInT3);
+      // What failed just now is held from the next cycle on: say so at once.
+      const held = new Set(info.look.heldFailed.map(seenKey));
+      for (const x of r.failures) {
+        if (held.has(seenKey(x))) continue;
+        held.add(seenKey(x));
+        const item = fullItems.find((i) => i.action.kind !== "skip" && seenKey(i.session) === seenKey(x));
+        info.look.heldFailed.push(seenSession(item?.session ?? x));
+      }
+    }
     recovered.restored += r.recovered?.restored.length ?? 0;
     recovered.failed += r.recovered?.failed.length ?? 0;
     Object.assign(counts, {

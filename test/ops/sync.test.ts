@@ -9,6 +9,8 @@ import { defaultConfig, saveConfig } from "../../src/core/config.ts";
 import { createClaudeAdapter } from "../../src/sources/claude.ts";
 import { RpcClosed } from "../../src/t3/errors.ts";
 import { acquireLock } from "../../src/core/lock.ts";
+import { Journal } from "../../src/core/journal.ts";
+import { readSyncStatus } from "../../src/ops/syncStatus.ts";
 import type { Config, Plan, PlanItem } from "../../src/core/types.ts";
 import type { T3Api, T3Project } from "../../src/t3/api.ts";
 import type { SourceAdapter } from "../../src/sources/types.ts";
@@ -67,6 +69,7 @@ test("filterForSync: a session that failed after its last change waits for `t3sm
   const r = filterForSync(plan([failed, changed, fresh]), { liveMirrorPaths: new Set(), projects: [], platform: "win32", failedBefore });
   assert.equal(r.heldFailed, 1);
   assert.deepEqual(r.plan.items.map((i) => i.session.nativeId).sort(), [changed, fresh].map((i) => i.session.nativeId).sort());
+  assert.deepEqual(r.failedItems.map((i) => i.session.nativeId), [failed.session.nativeId]);
 });
 
 test("filterForSync: a failed convert-mode session backs off on its own updatedAt, not the shared db's mtime", () => {
@@ -798,16 +801,94 @@ test("the watcher's heartbeat keeps what the cycles recorded in sync-status.json
   const { recordSyncStatus, writeHeartbeatMerged } = await import("../../src/ops/syncStatus.ts");
   const t = tempHome();
   mkdirSync(t.state, { recursive: true });
-  await recordSyncStatus(t.state, { cycle: "ok", attention: { reason: "undecided", detail: "d", command: "t3sm start" }, undecided: { home: 2 }, heldRehome: 1 }, new Date("2026-11-14T10:00:00Z"));
+  await recordSyncStatus(t.state, { cycle: "ok", attention: { reason: "undecided", detail: "d", command: "t3sm start" }, undecided: { home: 2 }, heldRehome: 1, look: { pending: 3, heldFailed: [], removed: [], orphaned: [], nativeUnknown: [], failing: [] } }, new Date("2026-11-14T10:00:00Z"));
   await writeHeartbeatMerged(t.state, { pid: 1, startedAt: "x", lastCycleAt: null, lastResult: null, nextCycleAt: null });
   const s = JSON.parse(readFileSync(join(t.state, "sync-status.json"), "utf8"));
   assert.equal(s.pid, 1);
   assert.equal(s.needsAttention.since, "2026-11-14T10:00:00.000Z");
   assert.deepEqual(s.undecided, { home: 2 });
   assert.equal(s.heldRehome, 1);
+  assert.equal(s.look.pending, 3);
+  assert.equal(s.look.at, "2026-11-14T10:00:00.000Z");
   const before = readFileSync(join(t.state, "sync-status.json"), "utf8");
   await recordSyncStatus(t.state, { cycle: "ok", attention: { reason: "undecided", detail: "d", command: "t3sm start" }, undecided: { home: 2 }, heldRehome: 1 }, new Date("2026-11-14T11:00:00Z"));
   assert.equal(readFileSync(join(t.state, "sync-status.json"), "utf8"), before, "an unchanged cycle writes nothing");
+});
+
+// ---------- what a cycle saw, for status (spec 2026-12-04) ----------
+
+test("runSyncCycle records what it saw: waiting, held as failed (this cycle's too) and removed-in-t3", async () => {
+  const f = fakeT3({ never: new Set<string>() });
+  const e = cycleEnv(f);
+  const base = Date.now();
+  const left = transcript(f, e.dir, ROOT, base - 5 * DAY);
+  const stuck = transcript(f, e.dir, ROOT, base - 4 * DAY);
+  const fine = transcript(f, e.dir, ROOT, base - 3 * DAY);
+  f.opts.never!.add(`import:claudeAgent:${stuck.session.nativeId}`);
+  // Already in T3 Code (a planner skip): it must never be subtracted from what waits.
+  const there = transcript(f, e.dir, ROOT, base - 6 * DAY);
+  const thereId = `import:claudeAgent:${there.session.nativeId}`;
+  f.threads.set(thereId, { id: thereId, projectId: "p0", instanceId: "claudeAgent", archived: false, title: "t", updatedAt: base });
+  const j = new Journal(join(e.state, "journal.jsonl"));
+  const id = left.session.nativeId;
+  await j.append({ t: "imported", runId: "20261101-100000-aaaa", harness: "claude", nativeId: id, threadId: `import:claudeAgent:${id}`, source: { path: left.session.file.path, size: left.session.file.size, mtimeMs: left.session.file.mtimeMs } });
+  await j.append({ t: "import-failed", runId: "20261102-100000-bbbb", harness: "claude", nativeId: id, reason: "not-imported" });
+  const items = [left, stuck, fine, there];
+  const ids = (l: { nativeId: string }[]): string[] => l.map((x) => x.nativeId);
+  for (const cycle of [1, 2]) {
+    await runSyncCycle(e.deps(items));
+    const look = (await readSyncStatus(e.state)).look!;
+    assert.equal(look.pending, 1, `cycle ${cycle}`);
+    assert.deepEqual(ids(look.heldFailed), [stuck.session.nativeId], `cycle ${cycle}`);
+    assert.deepEqual(look.removed, [{ harness: "claude", nativeId: id, folder: "demo" }]);
+  }
+  assert.deepEqual(ids((await readSyncStatus(e.state)).look!.failing), [stuck.session.nativeId]);
+  assert.doesNotMatch(readFileSync(join(e.state, "sync-status.json"), "utf8"), /\.jsonl|C:[\\/]+work/, "no path");
+});
+
+test("runSyncCycle: a cycle that did not look keeps the previous look", async () => {
+  const f = fakeT3();
+  const e = cycleEnv(f);
+  const items = [transcript(f, e.dir, ROOT, Date.now() - 3 * DAY)];
+  await runSyncCycle(e.deps(items));
+  const look = (await readSyncStatus(e.state)).look;
+  assert.ok(look, "the cycle that looked recorded it");
+  const more = [...items, transcript(f, e.dir, ROOT, Date.now() - 4 * DAY)];
+  assert.equal((await runSyncCycle(e.deps(more, { isT3Running: async () => false }))).kind, "t3-down");
+  assert.deepEqual((await readSyncStatus(e.state)).look, look, "T3 Code closed");
+  assert.equal((await runSyncCycle(e.deps(more, { dryRun: true }))).kind, "dry-run");
+  assert.deepEqual((await readSyncStatus(e.state)).look, look, "--dry-run");
+  const lock = await acquireLock(e.state);
+  try {
+    assert.equal((await runSyncCycle(e.deps(more))).kind, "locked");
+  } finally { await lock!.release(); }
+  assert.deepEqual((await readSyncStatus(e.state)).look, look, "lock held");
+});
+
+test("runSyncCycle: an over-limit cycle records its look with the number it reports", async () => {
+  const f = fakeT3();
+  const e = cycleEnv(f);
+  await writeConfig(e.home, e.state, { maxUnattendedImports: 1 });
+  const base = Date.now();
+  const items = [transcript(f, e.dir, ROOT, base - 3 * DAY), transcript(f, e.dir, ROOT, base - 4 * DAY)];
+  const o = await runSyncCycle(e.deps(items, { now: () => base }));
+  assert.deepEqual(o, { kind: "over-limit", pending: 2, limit: 1 });
+  const look = (await readSyncStatus(e.state)).look!;
+  assert.equal(look.pending, 2);
+  assert.equal(look.at, new Date(base).toISOString());
+});
+
+test("readSyncStatus drops a look it cannot read", async () => {
+  const t = tempHome();
+  mkdirSync(t.state, { recursive: true });
+  const put = (look: unknown): void => writeFileSync(join(t.state, "sync-status.json"), JSON.stringify({ look }));
+  for (const bad of [5, {}, { at: "x", pending: "3" }]) {
+    put(bad);
+    assert.equal((await readSyncStatus(t.state)).look, undefined, JSON.stringify(bad));
+  }
+  const kept = { harness: "claude", nativeId: "a", folder: null };
+  put({ at: "2026-11-14T10:00:00.000Z", pending: 1, heldFailed: [{ harness: 1 }, kept], removed: [], orphaned: [], nativeUnknown: [], failing: [] });
+  assert.deepEqual((await readSyncStatus(t.state)).look, { at: "2026-11-14T10:00:00.000Z", pending: 1, heldFailed: [kept], removed: [], orphaned: [], nativeUnknown: [], failing: [] });
 });
 
 test("rollbackRun of a sync run undoes the organize archive and the import together, journaling one rolled-back", async () => {

@@ -9,6 +9,9 @@
 //   followConflicts rehome copies continued both in T3 Code and outside it (src/ops/follow.ts): both titles and the
 //                   session ids of the original and the copy, never a path. Replaced by every cycle that ran the
 //                   follow step; absent when there is none.
+//   look            what the last cycle that looked saw (src/ops/seen.ts): when, how many imports still wait, and the
+//                   sessions held as failed, refused after they left T3 Code, orphaned, unknown or failing, by harness,
+//                   id and folder name. A cycle that could not look keeps it.
 //   lastHistoryAt   ISO time of sync's last complete daily pass of the history rule (src/ops/sync.ts): the next one runs
 //                   24 h later; absent when none ran yet, or when a pass left changes for the next cycle.
 //   updateFailure   the last t3sm update that failed, was rolled back or was interrupted ({ from, to, outcome, at }:
@@ -16,7 +19,7 @@
 //                   interrupted one raises `update-failed` (the lowest reason) until an update installs
 //                   (recordUpdateOutcome); a rolled-back one never does (t3sm recovered: `status` shows it as info).
 // Written by both a one-shot `sync` and the watcher: every write merges into what the file holds, and nothing is written
-// when nothing changed (a quiet cycle leaves the file alone). Never holds paths, the heartbeat's `lastResult` included
+// when nothing changed (a cycle that looked records when, in `look`). Never holds paths, the heartbeat's `lastResult` included
 // (sync.resultSummary keeps a held project's name, title and time only); held conversation titles are kept for
 // `t3sm status`.
 
@@ -25,6 +28,7 @@ import { join } from "node:path";
 import { atomicWrite } from "../core/fsutil.ts";
 import { parseSemver } from "../core/semver.ts";
 import { cliT } from "../i18n/cli.ts";
+import type { CycleLook, SeenSession } from "./seen.ts";
 
 export type AttentionReason = "undecided" | "over-limit" | "signed-out" | "t3-incompatible" | "repeated-failures" | "update-failed";
 /**
@@ -68,6 +72,8 @@ export interface SyncStatusFields {
   failures: number;
   /** Present only when there is at least one. */
   followConflicts?: FollowConflictEntry[];
+  /** What the last cycle that looked saw; absent before any did, or when the file's cannot be read. */
+  look?: CycleLook;
 }
 
 /** Highest first: the one reason a person sees when several apply (a specific cause beats a generic streak). */
@@ -85,6 +91,26 @@ async function readRaw(stateDir: string): Promise<Record<string, unknown>> {
     const v: unknown = JSON.parse(await readFile(join(stateDir, FILE), "utf8"));
     return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
   } catch { return {}; }
+}
+
+/** The recorded look, strictly (the file may come from another version): a bad entry is dropped, a bad shape is no look. */
+function lookOf(v: unknown): CycleLook | undefined {
+  if (v === null || typeof v !== "object") return undefined;
+  const o = v as Record<string, unknown>;
+  const at = o["at"], pending = o["pending"];
+  if (typeof at !== "string" || !Number.isFinite(Date.parse(at)) || typeof pending !== "number" || !Number.isFinite(pending)) return undefined;
+  const lists: SeenSession[][] = [];
+  for (const k of ["heldFailed", "removed", "orphaned", "nativeUnknown", "failing"]) {
+    const list = o[k];
+    if (!Array.isArray(list)) return undefined;
+    lists.push((list as unknown[]).flatMap((e) => {
+      const s = e as Record<string, unknown> | null;
+      return s && typeof s === "object" && typeof s["harness"] === "string" && typeof s["nativeId"] === "string" && (s["folder"] === null || typeof s["folder"] === "string")
+        ? [{ harness: s["harness"], nativeId: s["nativeId"], folder: s["folder"] }] : [];
+    }));
+  }
+  const [heldFailed, removed, orphaned, nativeUnknown, failing] = lists as [SeenSession[], SeenSession[], SeenSession[], SeenSession[], SeenSession[]];
+  return { at, pending, heldFailed, removed, orphaned, nativeUnknown, failing };
 }
 
 function fieldsOf(raw: Record<string, unknown>): SyncStatusFields {
@@ -110,6 +136,7 @@ function fieldsOf(raw: Record<string, unknown>): SyncStatusFields {
       followConflicts.push({ originalId: o["originalId"], copyId: o["copyId"], originalTitle: o["originalTitle"], copyTitle: o["copyTitle"] });
     }
   }
+  const look = lookOf(raw["look"]);
   return {
     held,
     needsAttention: ok ? (() => {
@@ -121,6 +148,7 @@ function fieldsOf(raw: Record<string, unknown>): SyncStatusFields {
     heldRehome: typeof raw["heldRehome"] === "number" ? raw["heldRehome"] : 0,
     failures: typeof raw["failures"] === "number" ? raw["failures"] : 0,
     ...(followConflicts.length > 0 ? { followConflicts } : {}),
+    ...(look ? { look } : {}),
   };
 }
 
@@ -141,6 +169,8 @@ export interface Observed {
   held?: HeldEntry[];
   /** Set when the follow step ran (an empty list clears the field); undefined: keep what the file says. */
   followConflicts?: FollowConflictEntry[];
+  /** Set when the cycle planned: what it saw, recorded with the cycle's time; undefined: keep what the file says. */
+  look?: Omit<CycleLook, "at">;
   /** "failed": one more failing cycle; "ok": the streak ends; "unchanged": neither (aborted). */
   cycle: "failed" | "ok" | "unchanged";
 }
@@ -180,6 +210,8 @@ export async function recordSyncStatus(stateDir: string, o: Observed, now: Date)
   };
   const conflicts = o.followConflicts ?? prev.followConflicts ?? [];
   if (conflicts.length > 0) next.followConflicts = conflicts;
+  const look = o.look ? { ...o.look, at: now.toISOString() } : prev.look;
+  if (look) next.look = look;
   // A cycle that looked always leaves the `undecided` key (even {}): `status` reads its presence as "a 0.3 cycle
   // recorded the questions" (a 0.2.1 watcher never writes it), so a file without it must get it now.
   if (!same(prev, next) || (o.undecided !== undefined && !("undecided" in raw))) {
@@ -194,7 +226,7 @@ export async function recordSyncStatus(stateDir: string, o: Observed, now: Date)
 export async function writeHeartbeatMerged(stateDir: string, heartbeat: object): Promise<void> {
   const raw = await readRaw(stateDir);
   const keep: Record<string, unknown> = {};
-  for (const k of ["needsAttention", "undecided", "heldRehome", "held", "failures", "lastNotified", "followConflicts", "lastHistoryAt", "updateFailure"]) if (k in raw) keep[k] = raw[k];
+  for (const k of ["needsAttention", "undecided", "heldRehome", "held", "failures", "lastNotified", "followConflicts", "lastHistoryAt", "updateFailure", "look"]) if (k in raw) keep[k] = raw[k];
   await atomicWrite(join(stateDir, FILE), JSON.stringify({ ...keep, ...heartbeat }, null, 2) + "\n");
 }
 
