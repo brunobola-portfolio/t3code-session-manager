@@ -878,6 +878,24 @@ test("runSyncCycle: an over-limit cycle records its look with the number it repo
   assert.equal(look.at, new Date(base).toISOString());
 });
 
+test("runSyncCycle: a failed or interrupted cycle keeps the previous look", async () => {
+  let interrupt = false;
+  let ctrlC = (): void => {};
+  const f = fakeT3({ onScan: () => { if (interrupt) ctrlC(); } });
+  const e = cycleEnv(f);
+  const items = [transcript(f, e.dir, ROOT, Date.now() - 3 * DAY)];
+  const signals = { on(s: string, h: () => void) { if (s === "SIGINT") ctrlC = h; }, off() {} };
+  await runSyncCycle(e.deps(items));
+  const look = (await readSyncStatus(e.state)).look;
+  assert.ok(look);
+  const more = [...items, transcript(f, e.dir, ROOT, Date.now() - 4 * DAY)];
+  assert.equal((await runSyncCycle(e.deps(more, { connect: async () => { throw new T3Incompatible("9.9.9", "T3Code 9.9.9 is not a tested version."); } }))).kind, "error");
+  assert.deepEqual((await readSyncStatus(e.state)).look, look, "error");
+  interrupt = true;
+  assert.equal((await runSyncCycle(e.deps(more, { signals: signals as never }))).kind, "aborted");
+  assert.deepEqual((await readSyncStatus(e.state)).look, look, "interrupted");
+});
+
 test("readSyncStatus drops a look it cannot read", async () => {
   const t = tempHome();
   mkdirSync(t.state, { recursive: true });

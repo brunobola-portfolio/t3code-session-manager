@@ -764,6 +764,16 @@ test("what a later run imported comes off a count from a sync", async () => {
   assert.deepEqual((await report(bare)).j["pendingImports"], { count: 0, source: "sync", at: counted });
 });
 
+test("the held and refused items are told in Portuguese", async () => {
+  const s = setup();
+  s.io.lang = "pt";
+  s.status({ ...LIVE, look: look({ pending: 1, heldFailed: [seenAs("s-1", "demo")], removed: [seenAs("s-2", "old-app"), seenAs("s-3", "old-app")], failing: [seenAs("s-1", "demo")] }) });
+  await s.run();
+  const screen = flat(s.out());
+  assert.match(screen, /1 conversa está retida após uma importação falhada: demo \(claude s-1\); o sync não volta a tentar, `t3sm apply` tenta mais uma vez/);
+  assert.match(screen, /2 conversas já não estão no T3 Code, e o T3 Code recusou importá-las outra vez: old-app \(claude s-2\), old-app \(claude s-3\); o t3sm deixa-as de fora, e continuam nos seus agentes/);
+});
+
 test("a session the two-run item lists is not repeated as held", async () => {
   const s = setup();
   s.status({ ...LIVE, look: look({ pending: 1, heldFailed: [seenAs("s-1", "demo")], failing: [seenAs("s-1", "demo")] }) });
