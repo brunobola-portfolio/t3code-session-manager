@@ -155,7 +155,7 @@ test("garbage frames are ignored; close() is idempotent", async () => {
 test("buildWsUrl follows S1, encodes the ticket and derives ws/wss from the parsed origin", () => {
   assert.equal(buildWsUrl("http://127.0.0.1:3773", "a b+c"), "ws://127.0.0.1:3773/ws?orchestrationProtocol=2&wsTicket=a%20b%2Bc");
   assert.ok(buildWsUrl("https://localhost", "t").startsWith("wss://localhost/ws?"));
-  assert.throws(() => buildWsUrl("http://evil.example.com", "t"), T3AuthError);
+  assert.throws(() => buildWsUrl("http://evil.example.com", "t"), (e: unknown) => e instanceof T3AuthError && e.step === "ticket" && e.reason === "rejected");
   assert.throws(() => buildWsUrl("http://user:pw@127.0.0.1:3773", "t"), T3AuthError);
 });
 

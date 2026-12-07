@@ -5,7 +5,7 @@
 Only the latest release receives fixes. Update with `t3sm update` (an `npm install -g` of the newest release), or run
 `npx -y t3code-session-manager@<version> …` with the newer version. Every npm release is published from its GitHub tag
 by the Release workflow, with provenance; from GitHub, the pinned command is
-`npx -y github:brunobola-portfolio/t3code-session-manager#v0.7.3 …`.
+`npx -y github:brunobola-portfolio/t3code-session-manager#v0.8.0 …`.
 
 ## Reporting a vulnerability
 
@@ -44,12 +44,15 @@ in `t3sm start` runs `claude plugin` commands, after your yes. Nothing about you
   `.vscode/settings.json` of known projects, `CLAUDE_CONFIG_DIR`), Codex session files (compressed ones decompressed
   in memory, never on disk), Pi session files, and OpenCode's database (through a copy, see below). It never reads
   Claude credentials or API keys.
+- From T3 Code, through its API: the lists of projects and conversations, and the details of Claude conversations that
+  have run. Of those details it keeps only session ids; nothing else of them is logged or written.
 
 ### What it writes, and where
 
 | Where | What |
 | :-- | :-- |
-| `~/.t3code-session-manager/` (or `T3SM_HOME`) | `config.json`, `journal.jsonl`, `journal.<run>.bak.jsonl` (the journal before a compaction), `lock`, `runs/<id>/plan.json`, `plan.md` and (with `--html`) `plan.html`, `cache/`, `logs/sync.log`, `sync-status.json`, `watcher.token`, `update.json`, `update.pending.json`, `schedule/` |
+| `~/.t3code-session-manager/` (or `T3SM_HOME`) | `config.json`, `journal.jsonl`, `journal.<run>.bak.jsonl` (the journal before a compaction), `lock`, `runs/<id>/plan.json`, `plan.md` and (with `--html`) `plan.html`, `cache/`, `logs/sync.log`, `sync-status.json`, `t3-sessions.json` (T3 Code's environment id, thread and session ids, for each thread T3 Code's change time of it and the time t3sm read it, a mark, with its time, for a detail that did not decode or was too large, and a mark for a thread T3 Code no longer lists; no titles, paths or content), `watcher.token`, `update.json`, `update.pending.json`, `schedule/` |
+| Old `<name>.<pid>.<hex>.tmp` files in that folder, its `runs/`, `cache/` and `logs/`, and each run's folder in `runs/` | Only t3sm's own leftovers of an interrupted write, deleted by `t3sm doctor --repair` when they are over 10 minutes old; nothing in an agent's folder or in T3 Code |
 | `<account home>/projects/<folder>/<uuid>.jsonl` | Only files t3sm writes itself: converted sessions (OpenCode, compressed Codex sessions), copies of conversations run from a folder T3 Code refuses (rehome copies) and the revisions that follow their original, `t3sm recover` copies, `t3sm merge` revisions and transcripts pulled by `t3sm cloud pull`. All new files, journaled with their hash, never over an existing file |
 | New project folders | The General folder and the destination folders of rehome copies that `t3sm apply` creates, journaled |
 | `cloud.baseDir` (asked on the first `t3sm cloud pull`) | Clones and linked worktrees of your cloud sessions' repositories, only when you run `t3sm cloud pull`. In a checkout t3sm itself created, still on the session's branch and with nothing uncommitted, it may fast-forward that branch (journaled first). Your own checkouts are never changed |
@@ -74,7 +77,8 @@ when needed. `doctor` and `sync --dry-run` use a temporary folder removed at exi
 
 `plan.md` and `plan.json` contain folder paths, project names (including the titles of existing T3 Code projects),
 session ids, file sizes and times, and counts; `journal.jsonl` holds paths, ids, hashes and file times; the sync log
-holds only counts and run ids. `sync-status.json` also stores the titles of the conversations a project is held for
+holds only counts and run ids, and for a failed cycle the closed words of its cause (`step=`, `reason=`, `errno=`), never
+an error message, path or title. `sync-status.json` also stores the titles of the conversations a project is held for
 (because one is in use) and project names, never folder or transcript paths (the watcher's heartbeat in it
 included). The journal of an organize run holds the titles and
 project names t3sm replaced, so that `--undo` can put them back. System notifications (`notify`) carry only project

@@ -2,8 +2,10 @@
 
 ## O que quer dizer
 
-O comando parou e diz o que aconteceu. Nada fica a meio: as datas dos ficheiros são repostas, e cada alteração feita
-até ali fica no diário e pode ser desfeita com `t3sm rollback --run <id>`.
+O comando parou e diz o que aconteceu. Cada alteração feita até ali foi registada primeiro no diário e pode ser desfeita
+com `t3sm rollback --run <id>`. Um comando que para por um erro repõe as datas dos ficheiros que mexeu. Um que é morto
+(uma falha, um corte de energia), ou que não as conseguiu repor, deixa-as mudadas: o próximo comando do t3sm que escreve
+repõe-nas primeiro, e o `t3sm doctor` lista-as como `pending-mtimes` até lá.
 
 ## Os mais comuns
 
@@ -14,10 +16,15 @@ até ali fica no diário e pode ser desfeita com `t3sm rollback --run <id>`.
 - Um problema de uso ou de configuração (saída 2): faz o que a mensagem diz. Um comando que escreve precisa de `--yes`
   quando não corre num terminal. Quatro não levam `--yes` e escrevem logo que correm: `t3sm sync`,
   `t3sm doctor --repair`, `t3sm projects unset` e `t3sm update --auto on|off`.
+- O t3sm não conseguiu escrever o diário (saída 1): durante uma importação ou uma conversão, o disco estava cheio ou a
+  pasta de estado não se podia escrever. O t3sm para antes de esse passo mudar a data de um ficheiro, e a mensagem diz o
+  código do erro (como `ENOSPC`). Liberta espaço ou corrige as permissões e corre o comando outra vez. Se ainda houver
+  uma data mudada, o próximo comando repõe-na.
 - Outra execução do t3sm está a decorrer (saída 0): espera por ela; o `t3sm status` mostra o que está a correr.
 
 ## O que fazer
 
 Corre `t3sm doctor`: verifica tudo o que o t3sm precisa e diz o que corrigir. Para reportar um problema, junta o
 resultado de `t3sm doctor --json` (os emails vão mascarados e a tua pasta pessoal aparece como ~; lê-o antes de o
-partilhares).
+partilhares). Para a sincronização em segundo plano, junta as últimas linhas do `logs/sync.log`: um ciclo falhado
+termina com `step=`, `reason=` ou `errno=` (vê `t3sm help watcher`).

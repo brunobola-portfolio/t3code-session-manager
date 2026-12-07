@@ -5,22 +5,27 @@ import type { Lang } from "../assistant/i18n.ts";
 import { cliT, type CliKey } from "../i18n/cli.ts";
 import { redact } from "../t3/errors.ts";
 import { maskEmailsIn } from "../core/mask.ts";
+import { formatSize } from "../ui/locale.ts";
 
-export type CheckStatus = "ok" | "warn" | "fail" | "skip";
+/** `info`: worth knowing, nothing to do; shown on its row like `ok`, never counted as a warning. */
+export type CheckStatus = "ok" | "info" | "warn" | "fail" | "skip";
 /**
  * What a check found, for a screen that words it itself (the guided assistant) instead of reading the English message:
  * merge-pending: sessions continued in a terminal, sessions with work on a side branch, when they were counted (ISO);
  * harness:<agent>: the agent, its sessions (null: not counted for this agent), unreadable files, and whether T3 Code
- * lacks the agent's own instance for sessions that need it. Additive: `--json` shows it too.
+ * lacks the agent's own instance for sessions that need it; refused-copies: the copies t3sm wrote that T3 Code did not
+ * take (never a path: the message alone names the file, as `~/…`) and how many T3 Code threads were not read. Additive:
+ * `--json` shows it too.
  */
 export type CheckData =
   | { continued: number; sideBranch: number; at: string }
-  | { harness: string; sessions: number | null; readErrors: number; noInstance: boolean };
+  | { harness: string; sessions: number | null; readErrors: number; noInstance: boolean }
+  | { refused: { runId: string; copyId: string; harness: string; nativeId: string; ageMs: number; runCopies: number }[]; unread: number };
 
 /**
  * One piece of a check's text for the screen, in the user's language: a catalogue key (src/i18n/messages.*.ts), its
  * values (a value may itself be parts, worded in the same language), literal punctuation before it (`sep`), and `cap`
- * to start it with a capital. A value named `<x>Ms` (a duration) also gives `<x>` ("3 h", "2 days").
+ * to start it with a capital. A value named `<x>Ms` (a duration) also gives `<x>` ("3 h", "2 days"), and one named `<x>Bytes` (a size) gives `<x>` ("85 MB", "4.5 GB").
  */
 export interface SayPart { key: CliKey; vars?: Record<string, string | number | SayPart[]>; sep?: string; cap?: boolean }
 
@@ -45,6 +50,7 @@ export function sayText(parts: SayPart[], lang: Lang): string {
     for (const [k, v] of Object.entries(p.vars ?? {})) {
       vars[k] = Array.isArray(v) ? sayText(v, lang) : v;
       if (/Ms$/.test(k) && typeof v === "number") vars[k.slice(0, -2)] = ageText(v, lang);
+      if (/Bytes$/.test(k) && typeof v === "number") vars[k.slice(0, -5)] = formatSize(v, lang);
     }
     const text = cliT(lang, p.key, vars);
     return (p.sep ?? "") + (p.cap ? text.replace(/^./, (c) => c.toUpperCase()) : text);

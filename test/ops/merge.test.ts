@@ -1112,3 +1112,30 @@ test("B16: merge of a merge, then rolling both back newest first: no session is 
   assert.ok(existsSync(rev1File));
   assert.deepEqual(active(), [`import:claudeAgent:${rev1}`]);
 });
+
+test("merge: a session T3 Code holds in a thread's detail counts as in T3 Code (an unmerged revision it holds is kept)", async () => {
+  const { saveSessionMemory } = await import("../../src/core/t3Sessions.ts");
+  const e = env();
+  const s = sid(1);
+  const { path, item } = await seeded(e, s);
+  const rev1 = revisionUuid(s, item.session.file.size);
+  const rev1File = join(e.dir, `${rev1}.jsonl`);
+  const prep = await prepareRevision(path, await readBranch(path), { nativeId: s, revisionUuid: rev1, at: new Date(item.session.file.mtimeMs), cwd: ROOT });
+  await e.journal.append({ t: "file-written", runId: "20261111-110000-cras", path: rev1File, sha256: prep.sha256, revisionOf: { harness: "claude", nativeId: s } });
+  writeFileSync(rev1File, readFileSync(prep.tmp));
+  rmSync(prep.tmp);
+  utimesSync(rev1File, item.session.file.mtimeMs / 1000, item.session.file.mtimeMs / 1000);
+  // No thread is named after rev1; a thread T3 Code started holds that session, which only its detail says.
+  e.f.threads.set("own-1", { id: "own-1", projectId: "p1", instanceId: "claudeAgent", archived: false, title: "Own", updatedAt: 0 });
+  await saveSessionMemory(e.state, { environmentId: "env-test", threads: { "own-1": { changedAt: null, readAt: Date.now() - 1000, sessions: [rev1] } } });
+
+  appendFileSync(path, jsonl([rec(s, 4, 3, "user", "one more", { entrypoint: "cli" })]));
+  const m = Date.now() - DAY / 2;
+  utimesSync(path, m / 1000, m / 1000);
+  const st = statSync(path);
+  const grown = { ...item, session: { ...item.session, file: { ...item.session.file, size: st.size, mtimeMs: st.mtimeMs } } };
+  const r = await mergeSessions([grown], deps(e, { stateDir: e.state }));
+  assert.equal(r.merged.length, 1, JSON.stringify(r));
+  assert.ok(existsSync(rev1File), "held by a thread T3 Code started: never removed");
+  assert.deepEqual(e.f.detailCalls, [], "the memory only: merge read the details when it planned");
+});

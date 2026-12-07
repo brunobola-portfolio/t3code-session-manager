@@ -78,7 +78,7 @@ export const en = {
   checkMergeWhy: "T3 Code does not show that work yet. This command lists them and brings them in:",
   didFullFailures: "Import finished; some conversations were not imported",
   didFullPartial: "Import finished with {n} {n|failure|failures}",
-  checkReadErrors: "{n} {name} {n|file|files} could not be read (corrupt, cut short or unsupported). t3sm scan counts {n|it|them}; t3sm help convert explains {n|it|them}.",
+  checkReadErrors: "{n} {name} read {n|error|errors}: a file t3sm cannot read or understand, or a folder t3sm is not allowed to open. Check the permissions of {name}'s session folders; t3sm scan counts {n|it|them}; t3sm help convert explains the files.",
   checkSideBranch: "{n} {n|session has|sessions have} work on a side branch that T3 Code cannot show: continue {n|it|them} in a terminal with claude --resume.",
   checkUntested: "T3 Code {version} has not been tested with t3sm. t3sm goes ahead: every change is journaled and can be undone with t3sm rollback.",
   checkAsk: "Continue to the accounts?",
@@ -194,6 +194,7 @@ export const en = {
   "skip_t3-refused": "folder T3 Code refuses",
   skip_undecided: "waits for your decision",
   "skip_removed-in-t3": "gone from T3 Code, refused again",
+  "skip_deleted-in-t3": "its thread was deleted in T3 Code",
 
   // ---------- 5 decisions ----------
   decisionsNewTitle: "{n} new {n|question|questions} before the import",

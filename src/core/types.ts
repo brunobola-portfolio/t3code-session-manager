@@ -1,5 +1,8 @@
 // Shared types. Types only: no runtime code here.
 // src/core/types.ts
+// A type-only import, erased at run time: no import cycle with src/ops/refusedCopies.ts.
+import type { RefusedRecord } from "../ops/refusedCopies.ts";
+
 export type HarnessId = "claude" | "codex" | "pi" | "opencode";
 export type SessionFlag = "corrupt-lines" | "no-cwd" | "cwd-unreadable" | "non-uuid-id" | "only-hidden"
   | "over-32mib" | "over-4gib" | "backup-copy" | "active" | "subagent" | "no-session-id"
@@ -58,7 +61,10 @@ export type SkipReason = "already-in-t3" | "cwd-missing" | "duplicate" | "mirror
   // `organize.sessions.orphaned` is "skip"; and one started in T3 Code whose thread id is unknown (never copied).
   | "orphaned-in-t3" | "t3-native-unknown"
   // Imported before, no longer in T3 Code, and T3 Code refused to import it again (journal.refusedAfterImport).
-  | "removed-in-t3";
+  | "removed-in-t3"
+  // Started in T3 Code, no thread id in it, and proven deleted there (spec 2026-12-04 §4: every thread remembered
+  // naming it is gone, every listed own thread read). Never copied, never asked about; `t3sm recover <id>` brings it back.
+  | "deleted-in-t3";
 export type Action =
   | { kind: "import"; projectRoot: string; instanceId: string; expectedThreadId: string }
   | { kind: "convert-import"; projectRoot: string; instanceId: string; expectedThreadId: string; uuid: string; targetFile: string;
@@ -106,6 +112,16 @@ export interface Plan {
    * distinct folders. Absent when nothing is pending. `t3sm start` asks them.
    */
   decisionsPending?: { key: string; sessions: number; folders: number }[];
+  /**
+   * T3 Code's own threads whose sessions t3sm could not read when it planned (heldThreads): `unread` listed own Claude
+   * threads without a current read, `unreadable` of them failed. Absent when the plan did not read them.
+   */
+  t3Sessions?: { unread: number; unreadable: number };
+  /**
+   * The copies t3sm wrote that T3 Code did not take (src/ops/refusedCopies.ts, refusedRecord): harness, ids, folder name
+   * and run, never a path; `unread` threads may still hold one. Set by every fresh plan; absent in older plans.
+   */
+  refusedCopies?: RefusedRecord;
 }
 export type JournalEntry =
   | { t: "run-start"; runId: string; at: string; command: string }

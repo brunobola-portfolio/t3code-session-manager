@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Journal, effectiveWrites, importedIndex, near, newRunId, recoverPendingMtimes, refusedAfterImport } from "../../src/core/journal.ts";
+import { Journal, effectiveWrites, importedIndex, near, newRunId, parseJournal, recoverPendingMtimes, refusedAfterImport } from "../../src/core/journal.ts";
 import type { JournalEntry } from "../../src/core/types.ts";
 
 async function tmp(): Promise<string> {
@@ -346,4 +346,51 @@ test("refusedAfterImport: the thread of the newest import, only when T3 Code ref
   const imp = (nativeId: string): JournalEntry => ({ t: "imported", runId: R, harness: "claude", nativeId, threadId: `t-${nativeId}`, source: src });
   const fail = (nativeId: string, reason: string): JournalEntry => ({ t: "import-failed", runId: R, harness: "claude", nativeId, reason });
   assert.deepEqual(refusedAfterImport([imp("a"), fail("a", "not-imported"), imp("b"), fail("b", "project-mismatch"), fail("c", "not-imported")]), new Map([["claude:a", "t-a"]]));
+});
+
+test("lastReadTornTail: a last line cut short is reported apart from the damaged lines; a clean or newline-ended journal reports none; a missing file resets it", async () => {
+  const d = await tmp();
+  try {
+    const f = join(d, "j.jsonl");
+    const a = JSON.stringify(all[0]);
+    const j = new Journal(f);
+    await writeFile(f, `${a}\n{"t":"run-end","runId":"x`, "utf8");
+    assert.deepEqual(await j.readAll(), [all[0]]);
+    assert.deepEqual([j.lastReadCorruptLines, j.lastReadTornTail], [0, true]);
+    assert.equal(parseJournal(`${a}\n{"t":"run-end","runId":"x`).tornTail, true);
+    await writeFile(f, `${a}\n{garbage}\n`, "utf8");
+    await j.readAll();
+    assert.deepEqual([j.lastReadCorruptLines, j.lastReadTornTail], [1, false]);
+    await writeFile(f, `${a}\n`, "utf8");
+    await j.readAll();
+    assert.deepEqual([j.lastReadCorruptLines, j.lastReadTornTail], [0, false]);
+    await writeFile(f, `${a}\n{"t":"run-en`, "utf8");
+    await j.readAll();
+    await rm(f);
+    await j.readAll();
+    assert.deepEqual([j.lastReadCorruptLines, j.lastReadTornTail], [0, false]);
+  } finally { await rm(d, { recursive: true, force: true }); }
+});
+
+test("lastReadUnreadable: the damaged lines plus a cut last line, the one count doctor and rollback both show", async () => {
+  const d = await tmp();
+  try {
+    const f = join(d, "j.jsonl");
+    const a = JSON.stringify(all[0]);
+    const j = new Journal(f);
+    const cases: [string, number][] = [
+      [`${a}\n`, 0],
+      [`${a}\n{"t":"run-end","runId":"x`, 1],
+      [`${a}\n{garbage}\n`, 1],
+      [`${a}\n{garbage}\n${a}\n{"t":"run-en`, 2],
+    ];
+    for (const [text, n] of cases) {
+      await writeFile(f, text, "utf8");
+      await j.readAll();
+      assert.equal(j.lastReadUnreadable, n, JSON.stringify(text));
+    }
+    await rm(f);
+    await j.readAll();
+    assert.equal(j.lastReadUnreadable, 0, "a missing file resets it");
+  } finally { await rm(d, { recursive: true, force: true }); }
 });

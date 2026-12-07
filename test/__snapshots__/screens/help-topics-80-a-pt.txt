@@ -19,6 +19,8 @@ Tópicos de ajuda: o que uma mensagem quer dizer e o que fazer
   ai-titles             Títulos escritos pelo T3 Code: os que continuam técnicos
   cloud                 Sessões da cloud: o claude.ai/code e a app Claude neste
                         PC
+  tidy                  Tidy: o que ocupam os ficheiros do t3sm e o que o t3sm
+                        tidy remove
   errors                Erros: quando um comando do t3sm para
 
 Abre um com t3sm help <tópico>. Cada comando explica-se com

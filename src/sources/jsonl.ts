@@ -1,6 +1,7 @@
 import { createReadStream, type Dirent } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { errorCode } from "../core/ordered.ts";
 
 /** Options forwarded to createReadStream (tests shrink highWaterMark to force chunk boundaries). */
 export interface ReadOptions { highWaterMark?: number }
@@ -113,10 +114,17 @@ export async function scanJsonlChunks(
   return totals;
 }
 
-export async function listDir(dir: string): Promise<Dirent[]> {
+/**
+ * The entries of `dir`, or none when it cannot be listed. A folder that is missing (ENOENT) or not a folder (ENOTDIR)
+ * is silent, as it always was; any other failure (EACCES, EPERM, EMFILE...) goes to `onError` with its code, so
+ * discovery reports it at its place in the order instead of losing that folder's sessions without a word.
+ */
+export async function listDir(dir: string, onError?: (path: string, error: string) => void): Promise<Dirent[]> {
   try {
     return await readdir(dir, { withFileTypes: true });
-  } catch {
+  } catch (e) {
+    const code = errorCode(e);
+    if (code !== "ENOENT" && code !== "ENOTDIR") onError?.(dir, code);
     return [];
   }
 }

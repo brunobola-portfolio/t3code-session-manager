@@ -368,7 +368,8 @@ export const check: Step = async (ctx) => {
     const hidden = new Set(warns.filter((c) => !judged.get(c)!.show));
     if (untested) hidden.add(untested);
     ids = [...fails, ...shownWarns].map((c) => c.id);
-    const ok = checks.filter((c) => c.status === "ok" || hidden.has(c)).length;
+    // Information (`info`) passed: worth knowing, nothing to do.
+    const ok = checks.filter((c) => c.status === "ok" || c.status === "info" || hidden.has(c)).length;
     const counted = checks.filter((c) => c.status !== "skip").length;
     lines(ctx, leadLines(ctx.s, fails.length > 0
       ? { sym: ctx.s.sym.err, tone: "err", word: t(ctx, "checkProblems", { n: fails.length }), note: t(ctx, "checkPassed", { ok, n: counted }) }
@@ -1279,7 +1280,7 @@ export const cloud: Step = async (ctx) => {
   heading(ctx, 11);
   say(ctx, t(ctx, "cloudIntro"));
   if (!(await ask(ctx, t(ctx, "cloudAsk"), { def: "y", help: t(ctx, "cloudHelp") }))) { say(ctx, t(ctx, "cloudSkipped")); return NEXT; }
-  const ov = await ctx.d.cloudOverview(ctx.allowUntested);
+  const ov = await ctx.d.cloudOverview(ctx.allowUntested, ctx.lang);
   if (ov.status === "no-claude") { say(ctx, t(ctx, "cloudNoClaude")); return NEXT; }
   if (ov.status === "t3-down") { say(ctx, t(ctx, "cloudNoT3")); return NEXT; }
   for (const a of ov.failedAccounts) say(ctx, t(ctx, "cloudAccountFailed", { name: accountOf(ctx, a, 60) }));

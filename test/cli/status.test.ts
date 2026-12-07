@@ -6,6 +6,10 @@ import { join } from "node:path";
 import { commands, main, type Io } from "../../src/cli/main.ts";
 import { statusCommand } from "../../src/cli/commands/status.ts";
 import { Journal } from "../../src/core/journal.ts";
+import { readSyncStatus } from "../../src/ops/syncStatus.ts";
+import { makeFmt } from "../../src/ui/locale.ts";
+import { MB, type SizeEntry, type SizeFs } from "../../src/core/stateSize.ts";
+import { refusedCopiesCheck } from "../../src/ops/doctorChecks.ts";
 
 const temps: string[] = [];
 /** The screen's text on one line: wrapped lines joined, so a sentence can be matched whatever the width. */
@@ -38,12 +42,13 @@ const LIVE = {
   lastResult: { outcome: "noop", runId: null }, protocol: 1, version: INSTALL.version, stamp: INSTALL.stamp, installRoot: "C:/work/t3sm",
 };
 
-function writePlan(state: string, runId: string, o: { createdAt: string; items?: unknown[]; decisionsPending?: { key: string; sessions: number; folders: number }[] }): void {
+function writePlan(state: string, runId: string, o: { createdAt: string; items?: unknown[]; decisionsPending?: { key: string; sessions: number; folders: number }[]; t3Sessions?: unknown; refusedCopies?: unknown }): void {
   const dir = join(state, "runs", runId);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "plan.json"), JSON.stringify({
     version: 1, runId, createdAt: o.createdAt, t3Version: "1", instancesToCreate: [], projectsToCreate: [], projectDefaults: [], mirrorCopies: [], projectAccounts: [], warnings: [],
-    items: o.items ?? [], ...(o.decisionsPending ? { decisionsPending: o.decisionsPending } : {}),
+    items: o.items ?? [], ...(o.decisionsPending ? { decisionsPending: o.decisionsPending } : {}), ...(o.t3Sessions !== undefined ? { t3Sessions: o.t3Sessions } : {}),
+    ...(o.refusedCopies !== undefined ? { refusedCopies: o.refusedCopies } : {}),
   }));
 }
 
@@ -200,7 +205,8 @@ test("--json: stable keys, no ANSI, the same data", async () => {
   assert.equal(await s.run(["--json"], { readRuntime: async () => null }), 10);
   assert.doesNotMatch(s.out(), /\u001b/);
   const j = JSON.parse(s.out());
-  assert.deepEqual(Object.keys(j), ["version", "ran", "level", "items", "needsAttention", "waiting", "heldRehome", "decisionsPending", "pendingImports", "lastSync", "nextSync", "watcher", "update", "runInProgress", "lastOrganize", "plugin", "t3Code"]);
+  assert.deepEqual(Object.keys(j), ["version", "ran", "level", "items", "needsAttention", "waiting", "heldRehome", "decisionsPending", "pendingImports", "lastSync", "nextSync", "watcher", "update", "runInProgress", "lastOrganize", "transient", "plugin", "t3Code", "disk", "refusedCopies"]);
+  assert.equal(j.refusedCopies, null, "nothing looked: no record");
   assert.equal(j.version, 2);
   assert.equal(j.ran, true);
   assert.deepEqual(j.needsAttention, { reason: "undecided", detail: "3 sessions in 2 categories wait for your decision", command: "t3sm start", since: ago(2 * HOUR) });
@@ -250,7 +256,7 @@ test("unknown option or argument is a usage error (2); --help documents the JSON
   const io: Io = { stdout: (x) => void out.push(x), stderr: () => {}, isTTY: false, prompt: async () => "", env: {} };
   assert.equal(await main(["status", "--help"], io), 0);
   const h = out.join("");
-  for (const k of ["level", "items", "update", "runInProgress", "needsAttention", "waiting", "heldRehome", "decisionsPending", "pendingImports", "lastSync", "nextSync", "watcher", "lastOrganize", "t3Code"]) assert.match(h, new RegExp(k));
+  for (const k of ["level", "items", "update", "runInProgress", "needsAttention", "waiting", "heldRehome", "decisionsPending", "pendingImports", "lastSync", "nextSync", "watcher", "lastOrganize", "transient", "t3Code", "disk", "cacheEvictedAt"]) assert.match(h, new RegExp(k));
   out.length = 0;
   assert.equal(await main([], io), 0);
   assert.match(out.join(""), /t3sm status/);
@@ -522,7 +528,7 @@ test("info items never raise the level", async () => {
   assert.equal(upd.command, "t3sm changelog");
   assert.match(r.j.items.find((i) => i.key === "held:demo")!.text, /demo is waiting: 'Fix' is in use \(first held 30 min ago\)/);
   assert.match(r.j.items.find((i) => i.key === "orphaned-in-t3")!.text, /1 conversation .*deleted.*old-app \(claude s-1\)/);
-  assert.match(r.j.items.find((i) => i.key === "t3-native-unknown")!.text, /lost-app \(claude s-2\).*if T3 Code no longer shows it, bring it back with t3sm recover <id>$/);
+  assert.match(r.j.items.find((i) => i.key === "t3-native-unknown")!.text, /the conversation is still in Claude Code: lost-app \(claude s-2\)$/);
   assert.deepEqual(r.j["update"], { installed: "0.3.0", available: null, failure: null, lastInstalled: { from: "0.2.9", to: "0.3.0", at: "2026-11-13T12:00:00.000Z" } });
   await s.run();
   assert.match(s.out(), /All good/);
@@ -640,7 +646,7 @@ test("keep failing: a session the newest plan skips for another reason (started 
 // ---------- status believes the newer look (spec 2026-12-04) ----------
 
 const seenAs = (nativeId: string, folder: string) => ({ harness: "claude", nativeId, folder });
-const look = (o: object = {}) => ({ at: ago(5 * MIN), pending: 0, heldFailed: [], removed: [], orphaned: [], nativeUnknown: [], failing: [], ...o });
+const look = (o: object = {}) => ({ at: ago(5 * MIN), pending: 0, heldFailed: [], removed: [], deleted: [], orphaned: [], nativeUnknown: [], failing: [], ...o });
 const old = (state: string, items: unknown[]): void => writePlan(state, "20261027-100000-aaaa", { createdAt: ago(18 * 24 * HOUR), items });
 const importItem = (nativeId: string, folder: string) => ({ session: { harness: "claude", nativeId, cwd: `C:/work/${folder}` }, action: { kind: "import" }, notes: [] });
 async function journaled(state: string, rows: [runId: string, t: "imported" | "import-failed", nativeId: string][]): Promise<void> {
@@ -1081,3 +1087,618 @@ test("a gone watcher's item says how a hand-started one comes back", async () =>
   assert.equal(it.command, "t3sm schedule restart");
 });
 
+
+// ---------- the conversations t3sm learned about from T3 Code's threads (spec 2026-12-04) ----------
+
+test("names the conversations deleted in T3 Code and how to bring one back", async () => {
+  const s = setup();
+  s.status({ ...LIVE, look: look({ deleted: [seenAs("s-1", "demo")] }) });
+  const r = await report(s);
+  const one = r.j.items.find((i) => i.key === "deleted-in-t3")!;
+  assert.deepEqual([one.level, one.command, r.j.level, r.code], ["info", "t3sm recover --deleted", "ok", 0]);
+  assert.equal(one.text, "1 conversation was deleted in T3 Code; t3sm leaves it out: demo (claude s-1); t3sm recover <id> brings one back");
+  // The same name limit as the other items.
+  const many = setup();
+  many.status({ ...LIVE, look: look({ deleted: [1, 2, 3, 4, 5].map((n) => seenAs(`s-${n}`, "demo")) }) });
+  assert.equal((await report(many)).j.items.find((i) => i.key === "deleted-in-t3")!.text,
+    "5 conversations were deleted in T3 Code; t3sm leaves them out: demo (claude s-1), demo (claude s-2), demo (claude s-3) and 2 more; t3sm recover <id> brings one back");
+  // From a newer plan, in Portuguese.
+  const pt = setup();
+  pt.io.lang = "pt";
+  pt.status(LIVE);
+  writePlan(pt.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), items: [skipItem("s-7", "demo", "deleted-in-t3"), skipItem("s-8", "demo", "deleted-in-t3")] });
+  await pt.run();
+  assert.match(flat(pt.out()), /2 conversas foram apagadas no T3 Code; o t3sm deixa-as de fora: demo \(claude s-7\), demo \(claude s-8\); t3sm recover <id> recupera uma/);
+  const single = setup();
+  single.io.lang = "pt";
+  single.status({ ...LIVE, look: look({ deleted: [seenAs("s-1", "demo")] }) });
+  await single.run();
+  assert.match(flat(single.out()), /1 conversa foi apagada no T3 Code; o t3sm deixa-a de fora: demo \(claude s-1\); t3sm recover <id> recupera uma/);
+});
+
+test("a deleted conversation brought back after the look is no longer named; an import from before it proves nothing", async () => {
+  const s = setup();
+  s.status({ ...LIVE, look: look({ at: ago(5 * MIN), deleted: [seenAs("s-1", "demo"), seenAs("s-2", "demo")] }) });
+  await journaled(s.state, [
+    ["20261101-090000-aaaa", "imported", "s-1"], // brought back once, deleted again since
+    ["20261114-115600-bbbb", "imported", "s-2"], // `recover`, after the look
+  ]);
+  const text = (await report(s)).j.items.find((i) => i.key === "deleted-in-t3")!.text;
+  assert.match(text, /^1 conversation was deleted .*demo \(claude s-1\)/);
+  assert.doesNotMatch(text, /s-2/);
+});
+
+test("the unknown item no longer advises recover", async () => {
+  const s = setup();
+  s.status({ ...LIVE, look: look({ nativeUnknown: [seenAs("s-1", "demo")] }) });
+  const line = (await report(s)).j.items.find((i) => i.key === "t3-native-unknown")!;
+  assert.equal(line.text, "1 conversation started in T3 Code: t3sm found no thread that names it and leaves it out; the conversation is still in Claude Code: demo (claude s-1)");
+  assert.doesNotMatch(line.text, /recover/);
+  assert.equal(line.command, null);
+  const pt = setup();
+  pt.io.lang = "pt";
+  pt.status({ ...LIVE, look: look({ nativeUnknown: [seenAs("s-1", "demo"), seenAs("s-2", "demo")] }) });
+  await pt.run();
+  const screen = flat(pt.out());
+  assert.match(screen, /2 conversas iniciadas no T3 Code: o t3sm não encontrou nenhuma conversa do T3 Code que as indique e deixa-as de fora; continuam no Claude Code: demo \(claude s-1\), demo \(claude s-2\)/);
+  assert.doesNotMatch(screen, /recover/);
+});
+
+test("says how many threads are still to read and how many could not be read", async () => {
+  const items = async (s: ReturnType<typeof setup>) => (await report(s)).j.items.filter((i) => i.key === "t3-unread" || i.key === "t3-unreadable");
+  const s = setup();
+  s.status({ ...LIVE, look: look({ unread: 5, unreadable: 2 }) });
+  assert.deepEqual((await items(s)).map((i) => [i.key, i.level, i.command, i.text]), [
+    ["t3-unread", "info", null, "3 T3 Code conversations are still to read; the next runs read them"],
+    ["t3-unreadable", "info", null, "2 T3 Code conversations could not be read; t3sm treats their sessions as unknown"],
+  ]);
+  assert.equal((await report(s)).j.level, "ok");
+  // Every unread one failed: only the second item.
+  const failed = setup();
+  failed.status({ ...LIVE, look: look({ unread: 1, unreadable: 1 }) });
+  assert.deepEqual((await items(failed)).map((i) => i.text), ["1 T3 Code conversation could not be read; t3sm treats its sessions as unknown"]);
+  const none = setup();
+  none.status({ ...LIVE, look: look({ unread: 0, unreadable: 0 }) });
+  assert.deepEqual(await items(none), []);
+  // A plan newer than the look: its counts, not the look's.
+  const planned = setup();
+  planned.status({ ...LIVE, look: look({ at: ago(HOUR), unread: 9, unreadable: 9 }) });
+  writePlan(planned.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), t3Sessions: { unread: 1, unreadable: 0 } });
+  assert.deepEqual((await items(planned)).map((i) => i.text), ["1 T3 Code conversation is still to read; the next runs read it"]);
+  // A newer plan from 0.7.3, or one whose counts cannot be read, says nothing.
+  for (const t3Sessions of [undefined, { unread: "3", unreadable: -1 }]) {
+    const old = setup();
+    old.status({ ...LIVE, look: look({ at: ago(HOUR), unread: 9, unreadable: 9 }) });
+    writePlan(old.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), t3Sessions });
+    assert.deepEqual(await items(old), [], JSON.stringify(t3Sessions));
+  }
+  const pt = setup();
+  pt.io.lang = "pt";
+  pt.status({ ...LIVE, look: look({ unread: 3, unreadable: 1 }) });
+  await pt.run();
+  assert.match(flat(pt.out()), /Faltam ler 2 conversas do T3 Code; são lidas nas próximas execuções/);
+  assert.match(flat(pt.out()), /Não foi possível ler 1 conversa do T3 Code; o t3sm trata as sessões dela como desconhecidas/);
+});
+
+test("a look written by 0.7.3 still decodes", async () => {
+  const s = setup();
+  const old = { at: ago(5 * MIN), pending: 2, heldFailed: [], removed: [], orphaned: [], nativeUnknown: [seenAs("s-1", "demo")], failing: [] };
+  s.status({ ...LIVE, look: old });
+  assert.deepEqual((await readSyncStatus(s.state)).look, { ...old, deleted: [] });
+  const r = await report(s);
+  assert.deepEqual(r.j["pendingImports"], { count: 2, source: "sync", at: ago(5 * MIN) });
+  assert.deepEqual(r.j.items.map((i) => i.key), ["t3-native-unknown"]);
+});
+
+// ---------- a failure the next cycle healed: a quiet line, never a need ----------
+
+const healed = (at: string) => ({ at, step: "ticket", reason: "unreachable" });
+const HEALED_LINE = /T3 Code was not reachable at \d\d:\d\d; the next cycle worked\./;
+
+test("a healed failure under 24 hours old is a quiet line: All good stays, nothing is counted, --json names it", async () => {
+  const s = setup();
+  s.status({ ...LIVE, needsAttention: null, undecided: {}, heldRehome: 0, failures: 0, lastTransient: healed(ago(2 * HOUR)) });
+  assert.equal(await s.run(), 0);
+  assert.match(s.out(), /All good/);
+  assert.doesNotMatch(s.out(), /Needs you/);
+  assert.match(flat(s.out()), HEALED_LINE);
+  const r = await report(s);
+  assert.equal(r.code, 0);
+  assert.equal(r.j.level, "ok");
+  assert.deepEqual(r.j["transient"], healed(ago(2 * HOUR)));
+  const it = r.j.items.find((i) => i.key === "transient")!;
+  assert.equal(it.level, "info");
+  assert.equal(it.command, null);
+  assert.match(it.text, HEALED_LINE);
+  // The time on screen is the one the locale formatter gives for that moment.
+  assert.ok(it.text.includes(`at ${makeFmt("en", () => NOW).time(ago(2 * HOUR))};`));
+});
+
+test("a healed failure is told in Portuguese", async () => {
+  const s = setup();
+  s.io.lang = "pt";
+  s.status({ ...LIVE, needsAttention: null, undecided: {}, heldRehome: 0, failures: 0, lastTransient: healed(ago(2 * HOUR)) });
+  await s.run();
+  assert.match(flat(s.out()), /O T3 Code não estava acessível às \d\d:\d\d; o ciclo seguinte funcionou\./);
+});
+
+test("a healed failure 25 hours old is not shown", async () => {
+  const s = setup();
+  s.status({ ...LIVE, failures: 0, lastTransient: healed(ago(25 * HOUR)) });
+  const r = await report(s);
+  assert.equal(r.j["transient"], null);
+  assert.equal(r.j.items.some((i) => i.key === "transient"), false);
+  await s.run();
+  assert.doesNotMatch(s.out(), /not reachable/);
+});
+
+test("a healed failure exactly 24 hours old is not shown; a minute short of it is", async () => {
+  const s = setup();
+  s.status({ ...LIVE, failures: 0, lastTransient: healed(ago(24 * HOUR)) });
+  assert.equal((await report(s)).j["transient"], null);
+  const t = setup();
+  t.status({ ...LIVE, failures: 0, lastTransient: healed(ago(24 * HOUR - MIN)) });
+  assert.notEqual((await report(t)).j["transient"], null);
+});
+
+test("a healed failure is not shown while cycles are failing again", async () => {
+  const s = setup();
+  s.status({ ...LIVE, failures: 1, lastTransient: healed(ago(2 * HOUR)) });
+  const r = await report(s);
+  assert.equal(r.j["transient"], null);
+  assert.equal(r.j.items.some((i) => i.key === "transient"), false);
+  await s.run();
+  assert.doesNotMatch(s.out(), /not reachable/);
+});
+
+test("a healed failure is not shown beside a need, and the count of needs stays", async () => {
+  const s = setup();
+  s.status({ ...LIVE, needsAttention: attention(ago(2 * HOUR)), undecided: { automated: 2 }, failures: 0, lastTransient: healed(ago(2 * HOUR)) });
+  assert.equal(await s.run(), 10);
+  assert.match(s.out(), /^! Needs you \(1\)/);
+  assert.doesNotMatch(s.out(), /not reachable/);
+  assert.equal((await report(s)).j["transient"], null);
+});
+
+test("a sync-status.json without the field reads as before: transient is null and no item is added", async () => {
+  const s = setup();
+  s.status({ ...LIVE, needsAttention: null, undecided: {}, heldRehome: 0, failures: 0 });
+  const r = await report(s);
+  assert.equal(r.j["transient"], null);
+  assert.equal(r.j.items.some((i) => i.key === "transient"), false);
+  assert.deepEqual(r.j.items, []);
+  assert.equal(r.j.level, "ok");
+});
+
+test("a healed failure dated in the future (the clock moved back) is not believed", async () => {
+  const s = setup();
+  s.status({ ...LIVE, failures: 0, lastTransient: healed(new Date(NOW + 2 * HOUR).toISOString()) });
+  assert.equal((await report(s)).j["transient"], null);
+});
+
+// ---------- what t3sm's files take (part 3: disk) ----------
+
+const file = (name: string, size: number): SizeEntry => ({ name, kind: "file", size });
+const folder = (name: string): SizeEntry => ({ name, kind: "dir", size: 0 });
+
+/** A run id `days` days before NOW. */
+function runAgo(days: number, k: number): string {
+  const d = new Date(NOW - days * 24 * HOUR);
+  const p = (n: number, w = 2): string => String(n).padStart(w, "0");
+  return `${p(d.getUTCFullYear(), 4)}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}-${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}-${k.toString(16).padStart(4, "0")}`;
+}
+
+/** A SizeFs that says the state folder holds files of these sizes; `runs`: run folders, each one plan.md of its bytes. */
+function sizes(state: string, o: { journal?: number; backups?: number; runs?: { name: string; bytes: number }[]; cache?: number; logs?: number; t3Sessions?: number; other?: number }): SizeFs {
+  const tree: Record<string, SizeEntry[]> = {
+    [state]: [
+      ...(o.journal ? [file("journal.jsonl", o.journal)] : []), ...(o.backups ? [file("journal.20260101-000000-abcd.bak.jsonl", o.backups)] : []),
+      ...(o.t3Sessions ? [file("t3-sessions.json", o.t3Sessions)] : []), ...(o.other ? [file("config.json", o.other)] : []),
+      folder("runs"), folder("cache"), folder("logs"),
+    ],
+    [join(state, "runs")]: (o.runs ?? []).map((r) => folder(r.name)),
+    [join(state, "cache")]: o.cache ? [file("claude-discovery.json", o.cache)] : [],
+    [join(state, "logs")]: o.logs ? [file("sync.log", o.logs)] : [],
+  };
+  for (const r of o.runs ?? []) tree[join(state, "runs", r.name)] = [file("plan.md", r.bytes)];
+  return { async list(dir) { return tree[dir] ?? []; } };
+}
+
+/** 25 run folders 40 to 64 days old, `bytes` each: tidy would remove the 5 oldest. */
+const oldRuns = (bytes: number) => Array.from({ length: 25 }, (_, i) => ({ name: runAgo(40 + i, i), bytes }));
+
+/** A journal whose first run ended long ago with about 1.2 MB of file-time entries to fold; a later run is the newest. */
+function foldable(): string {
+  const old = "20260601-120000-0a0a";
+  const later = "20261101-120000-0b0b";
+  const L = (o: unknown): string => JSON.stringify(o) + "\n";
+  let out = L({ t: "run-start", runId: old, at: "2026-06-01T12:00:00.000Z", command: "sync " + old });
+  for (let l = 0; l < 40; l++) {
+    const paths = Array.from({ length: 400 }, (_, i) => `C:/work/demo/s${l}-${i}.jsonl`);
+    out += L({ t: "mtime-bump", runId: old, files: paths.map((path) => ({ path, atimeMs: 1, mtimeMs: 2, targetMtimeMs: 3 })) });
+    out += L({ t: "mtime-restore", runId: old, paths });
+  }
+  out += L({ t: "run-end", runId: old, at: "2026-06-01T12:05:00.000Z", status: "ok" });
+  return out + L({ t: "run-start", runId: later, at: "2026-11-01T12:00:00.000Z", command: "organize" }) + L({ t: "run-end", runId: later, at: "2026-11-01T12:05:00.000Z", status: "ok" });
+}
+
+const diskItems = (items: Item[]): Item[] => items.filter((i) => ["state-size", "cache-evicted", "t3-sessions-size"].includes(i.key));
+
+test("t3sm's files: a row with the total and the three largest parts; --json has every part in bytes", async () => {
+  const s = setup();
+  const sizeFs = sizes(s.state, { journal: 15 * MB, backups: 50 * MB, runs: [{ name: runAgo(3, 1), bytes: 15 * MB }], cache: 5 * MB, logs: 2000, other: 300 });
+  assert.equal(await s.run([], { sizeFs }), 0);
+  assert.match(flat(s.out()), /t3sm's files 85 MB \(journal backups 50 MB, journal 15 MB, run folders 15 MB\)/);
+  const { code, j } = await report(s, { sizeFs });
+  assert.equal(code, 0);
+  assert.deepEqual(j["disk"], {
+    total: 85 * MB + 2300, journal: 15 * MB, backups: 50 * MB, runs: 15 * MB, cache: 5 * MB, logs: 2000, t3Sessions: 0, other: 300, cacheEvictedAt: null,
+  });
+  assert.deepEqual(diskItems(j.items), []);
+  const pt = setup();
+  pt.io.lang = "pt";
+  await pt.run([], { sizeFs: sizes(pt.state, { journal: 15 * MB, backups: 50 * MB }) });
+  assert.match(flat(pt.out()), /Ficheiros do t3sm 65 MB \(cópias do diário 50 MB, diário 15 MB\)/);
+});
+
+test("the tidy item shows only when tidying is worth it, as info: the exit code and the level stay", async () => {
+  // Over 100 MB with 5 old run folders of 1 MB each to remove.
+  const s = setup();
+  const { code, j } = await report(s, { sizeFs: sizes(s.state, { backups: 101 * MB, runs: oldRuns(MB) }) });
+  assert.equal(code, 0);
+  assert.equal(j.level, "ok");
+  assert.deepEqual(diskItems(j.items), [{ level: "info", key: "state-size", text: "t3sm's files take 126 MB; `t3sm tidy` would free about 5 MB of old run folders.", command: "t3sm tidy" }]);
+  await s.run([], { sizeFs: sizes(s.state, { backups: 101 * MB, runs: oldRuns(MB) }) });
+  assert.match(flat(s.out()), /All good/);
+  assert.match(flat(s.out()), /`t3sm tidy` would free about 5 MB of old run folders\./);
+  // The same with a needs-you item: still 10, the disk item does not change it.
+  const n = setup();
+  n.status({ needsAttention: attention(ago(HOUR)), undecided: { automated: 1 } });
+  assert.equal((await report(n, { sizeFs: sizes(n.state, { backups: 101 * MB, runs: oldRuns(MB) }) })).code, 10);
+  // 120 MB that is all a backup, nothing to fold or prune: no item.
+  const b = setup();
+  assert.deepEqual(diskItems((await report(b, { sizeFs: sizes(b.state, { backups: 120 * MB }) })).j.items), []);
+  // Under the limits, with the same old folders: no item.
+  const u = setup();
+  assert.deepEqual(diskItems((await report(u, { sizeFs: sizes(u.state, { backups: 50 * MB, runs: oldRuns(MB) }) })).j.items), []);
+});
+
+test("the tidy item names the journal only when tidy would fold it", async () => {
+  const s = setup();
+  const text = foldable();
+  writeFileSync(join(s.state, "journal.jsonl"), text);
+  const { j } = await report(s, { sizeFs: sizes(s.state, { journal: 21 * MB }) });
+  const [item] = diskItems(j.items);
+  assert.equal(item!.key, "state-size");
+  const before = makeFmt("en", () => NOW).size(Buffer.byteLength(text));
+  assert.equal(item!.text, `The journal takes ${before}; \`t3sm tidy\` would shrink it to about 1 KB (the old one is kept as a backup).`);
+  // Old run folders worth 1.5 MB and a fold under 1 MB: only the run folders are named.
+  const r = setup();
+  writeFileSync(join(r.state, "journal.jsonl"), [...text.split("\n").slice(0, 3), ...text.split("\n").slice(-4)].join("\n"));
+  const both = diskItems((await report(r, { sizeFs: sizes(r.state, { backups: 101 * MB, runs: oldRuns(300 * 1024) }) })).j.items);
+  assert.equal(both.length, 1);
+  assert.equal(both[0]!.text, "t3sm's files take 108 MB; `t3sm tidy` would free about 1 MB of old run folders.");
+  assert.doesNotMatch(both[0]!.text, /journal/);
+});
+
+test("the discovery cache item shows while its last eviction is under 24 hours old", async () => {
+  const write = (state: string, at: string): void => {
+    mkdirSync(join(state, "cache"), { recursive: true });
+    writeFileSync(join(state, "cache", "claude-discovery.json"), JSON.stringify({ version: 1, evicted: { at, entries: 37 }, entries: {} }));
+  };
+  const s = setup();
+  write(s.state, ago(2 * HOUR));
+  const { code, j } = await report(s);
+  assert.equal(code, 0);
+  assert.deepEqual(diskItems(j.items), [{ level: "info", key: "cache-evicted", text: "t3sm's discovery cache is over its 50 MB limit; each cycle reads 37 of the oldest transcripts again.", command: null }]);
+  assert.equal((j["disk"] as { cacheEvictedAt: string }).cacheEvictedAt, ago(2 * HOUR));
+  const o = setup();
+  write(o.state, ago(25 * HOUR));
+  const old = await report(o);
+  assert.deepEqual(diskItems(old.j.items), []);
+  assert.equal((old.j["disk"] as { cacheEvictedAt: string }).cacheEvictedAt, ago(25 * HOUR));
+  const pt = setup();
+  pt.io.lang = "pt";
+  write(pt.state, ago(2 * HOUR));
+  await pt.run();
+  assert.match(flat(pt.out()), /A cache de descoberta do t3sm está acima do limite de 50 MB; cada ciclo volta a ler 37 das transcrições mais antigas\./);
+});
+
+test("t3-sessions.json above 5 MB is worth knowing; at 4 MB it is not", async () => {
+  const s = setup();
+  const { code, j } = await report(s, { sizeFs: sizes(s.state, { t3Sessions: 6 * MB }) });
+  assert.equal(code, 0);
+  assert.deepEqual(diskItems(j.items), [{
+    level: "info", key: "t3-sessions-size", command: "t3sm doctor",
+    text: "t3sm's memory of T3 Code's threads takes 6 MB; t3sm does not trim it on its own, because it proves which conversations were deleted. `t3sm doctor` says more.",
+  }]);
+  const f = setup();
+  assert.deepEqual(diskItems((await report(f, { sizeFs: sizes(f.state, { t3Sessions: 4 * MB }) })).j.items), []);
+});
+
+test("sizes that cannot be read never fail status: no disk, no disk item, the same exit code", async () => {
+  const denied: SizeFs = { async list() { throw Object.assign(new Error("EACCES: synthetic"), { code: "EACCES" }); } };
+  const s = setup();
+  const { code, j } = await report(s, { sizeFs: denied });
+  assert.equal(code, 0);
+  assert.equal(j.level, "ok");
+  assert.equal(j["disk"], null);
+  assert.deepEqual(j.items, []);
+  await s.run([], { sizeFs: denied });
+  assert.match(s.out(), /All good/);
+  assert.doesNotMatch(s.out(), /t3sm's files/);
+  const n = setup();
+  n.status({ needsAttention: attention(ago(HOUR)), undecided: { automated: 1 } });
+  assert.equal((await report(n, { sizeFs: denied })).code, 10);
+});
+
+// ---------- the copies t3sm wrote that T3 Code did not take (spec 2026-12-06, part 6) ----------
+
+const COPY_A = "0a0a0a0a-1111-4222-8333-444455556666";
+const COPY_B = "0b0b0b0b-1111-4222-8333-444455556666";
+/** A run a day before NOW, well inside the 30 days. */
+const COPY_RUN = "20261113-100000-cccc";
+const copySeen = (o: object = {}) => ({ harness: "opencode", nativeId: "ses_abc123def", folder: "demo", copyId: COPY_A, runId: COPY_RUN, ...o });
+const otherCopy = (o: object = {}) => copySeen({ nativeId: "ses_zzz999", folder: "api", copyId: COPY_B, ...o });
+const refusedOf = (r: { j: { items: Item[] } }): Item | undefined => r.j.items.find((i) => i.key === "refused-copies");
+const refusedData = (r: { j: { [k: string]: unknown } }) => r.j["refusedCopies"] as { copies: { copyId: string; folder: string | null; runId: string }[]; unread: number; source: string; at: string } | null;
+
+test("refused copies from plan.json: one info item naming the copy, with t3sm doctor; level ok, exit 0; --json carries them", async () => {
+  const s = setup();
+  s.status(LIVE);
+  writePlan(s.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), refusedCopies: { copies: [copySeen()], unread: 0 } });
+  const r = await report(s);
+  const it = refusedOf(r)!;
+  assert.deepEqual([it.level, it.command, r.j.level, r.code], ["info", "t3sm doctor", "ok", 0]);
+  assert.equal(it.text, "T3 Code did not take 1 copy t3sm wrote: demo (opencode ses_abc1). `t3sm apply` tries again; `t3sm doctor` says more.");
+  assert.deepEqual(refusedData(r), { copies: [copySeen()], unread: 0, source: "plan", at: ago(10 * MIN) });
+  // Two copies: the plural.
+  const two = setup();
+  two.status(LIVE);
+  writePlan(two.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), refusedCopies: { copies: [copySeen(), otherCopy()], unread: 0 } });
+  assert.equal(refusedOf(await report(two))!.text, "T3 Code did not take 2 copies t3sm wrote: demo (opencode ses_abc1), api (opencode ses_zzz9). `t3sm apply` tries again; `t3sm doctor` says more.");
+  // On the screen, under Worth knowing, with its command.
+  await s.run();
+  assert.match(flat(s.out()), /Worth knowing .*T3 Code did not take 1 copy t3sm wrote: demo \(opencode ses_abc1\)\. `t3sm apply` tries again; `t3sm doctor` says more\./);
+  assert.match(s.out(), /^  [›>] t3sm doctor$/m);
+});
+
+test("refused copies from a newer look: taken from the look, source sync; an older look loses to a newer plan", async () => {
+  const s = setup();
+  s.status({ ...LIVE, look: look({ at: ago(5 * MIN), refused: { copies: [copySeen()], unread: 0 } }) });
+  writePlan(s.state, "20261114-110000-aaaa", { createdAt: ago(HOUR), refusedCopies: { copies: [otherCopy()], unread: 0 } });
+  const r = await report(s);
+  assert.deepEqual(refusedData(r), { copies: [copySeen()], unread: 0, source: "sync", at: ago(5 * MIN) });
+  assert.match(refusedOf(r)!.text, /demo \(opencode ses_abc1\)/);
+  assert.doesNotMatch(refusedOf(r)!.text, /api/);
+  const p = setup();
+  p.status({ ...LIVE, look: look({ at: ago(HOUR), refused: { copies: [copySeen()], unread: 0 } }) });
+  writePlan(p.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), refusedCopies: { copies: [otherCopy()], unread: 0 } });
+  const q = await report(p);
+  assert.deepEqual(refusedData(q), { copies: [otherCopy()], unread: 0, source: "plan", at: ago(10 * MIN) });
+});
+
+test("refused copies are filtered against the journal: a rolled-back run, a copy imported since, a run past 30 days", async () => {
+  const both = { copies: [copySeen(), otherCopy()], unread: 0 };
+  // Rolled back since the plan: only the other run's copy stays.
+  const rb = setup();
+  rb.status(LIVE);
+  writePlan(rb.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), refusedCopies: { copies: [copySeen(), otherCopy({ runId: "20261112-100000-dddd" })], unread: 0 } });
+  await new Journal(join(rb.state, "journal.jsonl")).append({ t: "rolled-back", runId: "20261114-115500-eeee", targetRunId: COPY_RUN } as never);
+  const r1 = await report(rb);
+  assert.deepEqual(refusedData(r1)!.copies.map((c) => c.copyId), [COPY_B]);
+  assert.doesNotMatch(refusedOf(r1)!.text, /demo/);
+  // Imported since (the thread T3 Code made for the copy itself).
+  const im = setup();
+  im.status(LIVE);
+  writePlan(im.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), refusedCopies: both });
+  await new Journal(join(im.state, "journal.jsonl")).append({ t: "imported", runId: "20261114-115500-ffff", harness: "opencode", nativeId: "ses_abc123def", threadId: `import:claudeAgent:${COPY_A}` } as never);
+  const r2 = await report(im);
+  assert.deepEqual(refusedData(r2)!.copies.map((c) => c.copyId), [COPY_B]);
+  assert.doesNotMatch(refusedOf(r2)!.text, /demo/);
+  // Its run is 31 days old.
+  const aged = setup();
+  aged.status(LIVE);
+  writePlan(aged.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), refusedCopies: { copies: [copySeen({ runId: "20261014-110000-aaaa" }), otherCopy()], unread: 0 } });
+  const r3 = await report(aged);
+  assert.deepEqual(refusedData(r3)!.copies.map((c) => c.copyId), [COPY_B]);
+  // Every copy filtered out: no item, and an empty list (the record was there).
+  const none = setup();
+  none.status(LIVE);
+  writePlan(none.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), refusedCopies: { copies: [copySeen()], unread: 0 } });
+  await new Journal(join(none.state, "journal.jsonl")).append({ t: "rolled-back", runId: "20261114-115500-eeee", targetRunId: COPY_RUN } as never);
+  const r4 = await report(none);
+  assert.equal(refusedOf(r4), undefined);
+  assert.deepEqual(refusedData(r4), { copies: [], unread: 0, source: "plan", at: ago(10 * MIN) });
+});
+
+test("refused copies while T3 Code threads are unread: a count and no names", async () => {
+  const s = setup();
+  s.status({ ...LIVE, look: look({ refused: { copies: [copySeen(), otherCopy()], unread: 2 } }) });
+  const r = await report(s);
+  const it = refusedOf(r)!;
+  assert.deepEqual([it.level, it.command, r.j.level], ["info", "t3sm doctor", "ok"]);
+  assert.equal(it.text, "2 copies t3sm wrote may not be in T3 Code; t3sm cannot tell until it has read every T3 Code conversation.");
+  assert.doesNotMatch(it.text, /demo|api|ses_/);
+  assert.equal(refusedData(r)!.unread, 2);
+  const one = setup();
+  one.status({ ...LIVE, look: look({ refused: { copies: [copySeen()], unread: 1 } }) });
+  assert.equal(refusedOf(await report(one))!.text, "1 copy t3sm wrote may not be in T3 Code; t3sm cannot tell until it has read every T3 Code conversation.");
+});
+
+test("a session the import-failing item names is not named again as a refused copy", async () => {
+  const s = setup();
+  s.status(LIVE);
+  writePlan(s.state, "20261114-115000-aaaa", {
+    createdAt: ago(10 * MIN),
+    items: [{ session: { harness: "opencode", nativeId: "ses_abc123def", cwd: "C:/work/demo" }, action: { kind: "convert-import" }, notes: [] }],
+    refusedCopies: { copies: [copySeen(), otherCopy()], unread: 0 },
+  });
+  const j = new Journal(join(s.state, "journal.jsonl"));
+  for (const run of ["20261114-100000-r1r1", "20261114-110000-r2r2"]) await j.append({ t: "import-failed", runId: run, harness: "opencode", nativeId: "ses_abc123def", reason: "not-imported" } as never);
+  const r = await report(s);
+  const fails = r.j.items.filter((i) => i.key.startsWith("import-failing"));
+  assert.equal(fails.length, 1);
+  assert.match(fails[0]!.text, /demo \(opencode ses_abc1\)/);
+  assert.equal(refusedOf(r)!.text, "T3 Code did not take 1 copy t3sm wrote: api (opencode ses_zzz9). `t3sm apply` tries again; `t3sm doctor` says more.");
+  assert.equal(refusedData(r)!.copies.length, 2, "--json keeps every copy; only the item leaves the named one out");
+  // Its only copy: no refused item at all.
+  const only = setup();
+  only.status(LIVE);
+  writePlan(only.state, "20261114-115000-aaaa", {
+    createdAt: ago(10 * MIN),
+    items: [{ session: { harness: "opencode", nativeId: "ses_abc123def", cwd: "C:/work/demo" }, action: { kind: "convert-import" }, notes: [] }],
+    refusedCopies: { copies: [copySeen()], unread: 0 },
+  });
+  const k = new Journal(join(only.state, "journal.jsonl"));
+  for (const run of ["20261114-100000-r1r1", "20261114-110000-r2r2"]) await k.append({ t: "import-failed", runId: run, harness: "opencode", nativeId: "ses_abc123def", reason: "not-imported" } as never);
+  const o = await report(only);
+  assert.equal(o.j.items.filter((i) => i.key.startsWith("import-failing")).length, 1);
+  assert.equal(refusedOf(o), undefined);
+});
+
+test("a session the held-back item names is not named again as a refused copy", async () => {
+  // Apply journaled import-failed for the source and left its copy on disk: the next cycle holds the source back and
+  // records the copy as refused. One conversation, named once.
+  const held = { harness: "opencode", nativeId: "ses_abc123def", folder: "demo" };
+  const s = setup();
+  s.status({ ...LIVE, look: look({ pending: 1, heldFailed: [held], failing: [held], refused: { copies: [copySeen(), otherCopy()], unread: 0 } }) });
+  await new Journal(join(s.state, "journal.jsonl")).append({ t: "import-failed", runId: "20261114-110000-r1r1", harness: "opencode", nativeId: "ses_abc123def", reason: "not-imported" } as never);
+  const r = await report(s);
+  assert.match(r.j.items.find((i) => i.key === "held-failed")!.text, /demo \(opencode ses_abc1\)/);
+  assert.equal(refusedOf(r)!.text, "T3 Code did not take 1 copy t3sm wrote: api (opencode ses_zzz9). `t3sm apply` tries again; `t3sm doctor` says more.");
+  assert.equal(refusedData(r)!.copies.length, 2, "--json keeps every copy; only the item leaves the named one out");
+  // Its only copy: no refused item at all, also while threads are unread (the count would name it again).
+  for (const unread of [0, 2]) {
+    const only = setup();
+    only.status({ ...LIVE, look: look({ pending: 1, heldFailed: [held], failing: [held], refused: { copies: [copySeen()], unread } }) });
+    await new Journal(join(only.state, "journal.jsonl")).append({ t: "import-failed", runId: "20261114-110000-r1r1", harness: "opencode", nativeId: "ses_abc123def", reason: "not-imported" } as never);
+    const o = await report(only);
+    assert.ok(o.j.items.some((i) => i.key === "held-failed"), `unread ${unread}`);
+    assert.equal(refusedOf(o), undefined, `unread ${unread}`);
+  }
+});
+
+test("a session id with a control character: the held-back and import-failing items still keep its copy out of the refused item", async () => {
+  // The ids are matched as recorded, before the copies are cleaned for the screen.
+  const odd = "ses_abc\u0007123def";
+  const held = { harness: "opencode", nativeId: odd, folder: "demo" };
+  const s = setup();
+  s.status({ ...LIVE, look: look({ pending: 1, heldFailed: [held], failing: [held], refused: { copies: [copySeen({ nativeId: odd }), otherCopy()], unread: 0 } }) });
+  await new Journal(join(s.state, "journal.jsonl")).append({ t: "import-failed", runId: "20261114-110000-r1r1", harness: "opencode", nativeId: odd, reason: "not-imported" } as never);
+  const r = await report(s);
+  assert.ok(r.j.items.some((i) => i.key === "held-failed"));
+  assert.equal(refusedOf(r)!.text, "T3 Code did not take 1 copy t3sm wrote: api (opencode ses_zzz9). `t3sm apply` tries again; `t3sm doctor` says more.");
+  // Failing in two runs: the import-failing item names it, and the refused item does not again.
+  const f = setup();
+  f.status({ ...LIVE, look: look({ pending: 1, failing: [held], refused: { copies: [copySeen({ nativeId: odd }), otherCopy()], unread: 0 } }) });
+  const j = new Journal(join(f.state, "journal.jsonl"));
+  for (const run of ["20261114-100000-r1r1", "20261114-110000-r2r2"]) await j.append({ t: "import-failed", runId: run, harness: "opencode", nativeId: odd, reason: "not-imported" } as never);
+  const q = await report(f);
+  assert.equal(q.j.items.filter((i) => i.key.startsWith("import-failing")).length, 1);
+  assert.equal(refusedOf(q)!.text, "T3 Code did not take 1 copy t3sm wrote: api (opencode ses_zzz9). `t3sm apply` tries again; `t3sm doctor` says more.");
+});
+
+test("a look or a plan without a refused record (0.7.x): refusedCopies null, no item", async () => {
+  const s = setup();
+  s.status({ ...LIVE, look: look() });
+  const r = await report(s);
+  assert.equal(refusedData(r), null);
+  assert.equal(refusedOf(r), undefined);
+  const p = setup();
+  p.status(LIVE);
+  writePlan(p.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN) });
+  assert.equal(refusedData(await report(p)), null);
+  // A record that cannot be read is no record.
+  const bad = setup();
+  bad.status(LIVE);
+  writePlan(bad.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), refusedCopies: { copies: "x", unread: -1 } });
+  assert.equal(refusedData(await report(bad)), null);
+  // Nothing looked at all.
+  assert.equal(refusedData(await report(setup())), null);
+});
+
+test("a refused copy's folder, run id and id show clean on the screen and in --json; an email in a folder is masked", async () => {
+  const odd = "odd\u202e\u0007✨";
+  const s = setup();
+  s.status(LIVE);
+  writePlan(s.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), refusedCopies: {
+    copies: [copySeen({ folder: odd, runId: `${COPY_RUN}\u202e` }), otherCopy({ folder: "a.person@example.com" }),
+      otherCopy({ folder: "dev@localhost", nativeId: "ses_yyy888", copyId: "0c0c0c0c-1111-4222-8333-444455556666" })], unread: 0,
+  } });
+  const r = await report(s);
+  const before = s.out().length;
+  assert.equal(refusedOf(r)!.text, "T3 Code did not take 3 copies t3sm wrote: odd✨ (opencode ses_abc1), a***@example.com (opencode ses_zzz9), d***@localhost (opencode ses_yyy8). `t3sm apply` tries again; `t3sm doctor` says more.");
+  const json = JSON.stringify(refusedData(r));
+  assert.doesNotMatch(json, /[\u202e\u0007]/);
+  assert.doesNotMatch(json, /a\.person@|dev@/);
+  assert.deepEqual(refusedData(r)!.copies.map((c) => [c.folder, c.runId]), [["odd✨", COPY_RUN], ["a***@example.com", COPY_RUN], ["d***@localhost", COPY_RUN]]);
+  await s.run();
+  const screen = s.out().slice(before);
+  assert.doesNotMatch(screen, /[\u202e\u0007]/);
+  assert.doesNotMatch(screen, /a\.person@|dev@/);
+  assert.match(flat(screen), /odd✨ \(opencode ses_abc1\)/);
+});
+
+test("refused copies in Portuguese: the list and the count", async () => {
+  const s = setup();
+  s.io.lang = "pt";
+  s.status({ ...LIVE, look: look({ refused: { copies: [copySeen(), otherCopy()], unread: 0 } }) });
+  await s.run();
+  assert.match(flat(s.out()), /O T3 Code não aceitou 2 cópias que o t3sm escreveu: demo \(opencode ses_abc1\), api \(opencode ses_zzz9\)\. O `t3sm apply` tenta outra vez; o `t3sm doctor` explica mais\./);
+  const one = setup();
+  one.io.lang = "pt";
+  one.status({ ...LIVE, look: look({ refused: { copies: [copySeen()], unread: 0 } }) });
+  await one.run();
+  assert.match(flat(one.out()), /O T3 Code não aceitou 1 cópia que o t3sm escreveu: demo \(opencode ses_abc1\)\./);
+  const unsure = setup();
+  unsure.io.lang = "pt";
+  unsure.status({ ...LIVE, look: look({ refused: { copies: [copySeen(), otherCopy()], unread: 3 } }) });
+  await unsure.run();
+  assert.match(flat(unsure.out()), /2 cópias que o t3sm escreveu podem não estar no T3 Code; o t3sm só consegue saber depois de ler todas as conversas do T3 Code\./);
+  const unsureOne = setup();
+  unsureOne.io.lang = "pt";
+  unsureOne.status({ ...LIVE, look: look({ refused: { copies: [copySeen()], unread: 1 } }) });
+  await unsureOne.run();
+  assert.match(flat(unsureOne.out()), /1 cópia que o t3sm escreveu pode não estar no T3 Code;/);
+});
+
+test("status and doctor do not contradict each other: status names a copy from a look, doctor is unsure a moment later", async () => {
+  const s = setup();
+  s.status({ ...LIVE, look: look({ refused: { copies: [copySeen()], unread: 0 } }) });
+  const text = refusedOf(await report(s))!.text;
+  assert.doesNotMatch(text, /\blists?\b/i, "status never claims doctor lists them");
+  assert.match(text, /`t3sm doctor` says more\.$/);
+  const check = refusedCopiesCheck({
+    copies: [{ runId: COPY_RUN, path: "C:/Users/demo/.claude/projects/C--work-demo/x.jsonl", copyId: COPY_A, harness: "opencode", nativeId: "ses_abc123def", rehomeCwd: null, datedAt: NOW - 2 * HOUR, runCopies: 1, folder: "demo" }],
+    unread: 1,
+  }, (p) => p, NOW);
+  assert.equal(check.status, "info");
+  assert.match(check.fix ?? "", /next sync cycle/);
+});
+
+test("an unreadable journal: no refused item and refusedCopies null (the record cannot be checked against what happened since)", async () => {
+  const s = setup();
+  s.status(LIVE);
+  writePlan(s.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), refusedCopies: { copies: [copySeen()], unread: 0 } });
+  mkdirSync(join(s.state, "journal.jsonl")); // a folder in its place: reading it fails with something other than ENOENT
+  const r = await report(s);
+  assert.equal(refusedOf(r), undefined);
+  assert.equal(refusedData(r), null);
+  assert.equal(r.code, 0);
+  // No journal at all is no history: the record stands, filtered by age only.
+  const none = setup();
+  none.status(LIVE);
+  writePlan(none.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), refusedCopies: { copies: [copySeen(), copySeen({ runId: "20261014-110000-aaaa", copyId: COPY_B })], unread: 0 } });
+  const n = await report(none);
+  assert.deepEqual(refusedData(n)!.copies.map((c) => c.copyId), [COPY_A]);
+  assert.match(refusedOf(n)!.text, /demo \(opencode ses_abc1\)/);
+});
+
+test("an empty refused record: --json keeps it, with no item", async () => {
+  const s = setup();
+  s.status({ ...LIVE, look: look({ refused: { copies: [], unread: 3 } }) });
+  const r = await report(s);
+  assert.deepEqual(refusedData(r), { copies: [], unread: 3, source: "sync", at: ago(5 * MIN) });
+  assert.equal(refusedOf(r), undefined);
+});

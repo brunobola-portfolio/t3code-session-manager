@@ -76,14 +76,41 @@ function causeMessage(cause: unknown): string {
   return "";
 }
 
+/** Where in the authentication a failure happened: the session token, the websocket ticket, or the revoke. */
+export const AUTH_STEPS = ["token", "ticket", "revoke"] as const;
+export type AuthStep = (typeof AUTH_STEPS)[number];
+
+/** Why it failed, from a closed vocabulary (never free text, so a log line can carry it). */
+export const AUTH_REASONS = [
+  "cli-missing", "cli-failed", "cli-timeout", "bad-response",
+  "unreachable", "timeout", "refused", "no-route", "http", "rejected",
+] as const;
+export type AuthReason = (typeof AUTH_REASONS)[number];
+
+/** The reasons that say T3 Code (or its CLI) did not answer: a restart can cause them, so a retry may heal them. */
+export const LOST_REASONS: ReadonlySet<AuthReason> = new Set<AuthReason>(["unreachable", "timeout", "cli-timeout"]);
+
+/** The reasons a retry never fixes: the CLI is missing, T3 Code has no ticket route, or an input was refused. */
+export const PERMANENT_REASONS: ReadonlySet<AuthReason> = new Set<AuthReason>(["cli-missing", "no-route", "rejected"]);
+
 export class T3AuthError extends Error {
   hint: string | null;
+  step: AuthStep | null;
+  reason: AuthReason | null;
   /** No `detail`: auth CLI failures never carry child stdout/stderr in any field. */
-  constructor(message: string, opts: { hint?: string } = {}) {
+  constructor(message: string, opts: { hint?: string; step?: AuthStep; reason?: AuthReason } = {}) {
     super(redact(message));
     this.name = "T3AuthError";
     this.hint = opts.hint ?? null;
+    this.step = opts.step ?? null;
+    this.reason = opts.reason ?? null;
   }
+}
+
+/** The step and reason of an authentication failure, or null for anything else (or a T3AuthError without both). */
+export function authCause(e: unknown): { step: AuthStep; reason: AuthReason } | null {
+  if (e instanceof T3AuthError && e.step !== null && e.reason !== null) return { step: e.step, reason: e.reason };
+  return null;
 }
 
 export class T3NotRunning extends Error {

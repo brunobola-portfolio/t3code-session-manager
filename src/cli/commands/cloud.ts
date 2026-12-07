@@ -24,6 +24,7 @@ import { normalizeFolder } from "../../ops/projects.ts";
 import { defaultRunner } from "../../t3/auth.ts";
 import { applyPlan, type ApplyResult, type SignalSource } from "../../apply/apply.ts";
 import { connectT3, type T3Api, type T3Thread } from "../../t3/api.ts";
+import { heldThreads } from "../../ops/threadSessions.ts";
 import { appendOrStop, carryThreadState, swapThreads } from "../../ops/revision.ts";
 import type { ApartWhy } from "../../cloud/join.ts";
 import { archivedIn, cloudSessionsOf } from "../../cloud/list.ts";
@@ -37,7 +38,7 @@ import { CloudRequestError, CloudSchemaError, CloudUnavailable, isArchived, isCl
 import { GIT_TIMEOUT_MS, shortCloudId, type Git } from "../../cloud/checkout.ts";
 import { cloudWrites, grewInCloud, localState, type CloudLocalState } from "../../cloud/state.ts";
 import { previewPull, writePulls, type PreviewItem, type PullOutcome, type PullTarget } from "../../cloud/pull.ts";
-import { freshPlan } from "./plan.ts";
+import { freshPlan, readingLine } from "./plan.ts";
 import { defaultFolderEnv } from "./apply.ts";
 import { importProgress, renderApplyResult } from "../applyScreen.ts";
 import { FAILURES_SHOWN } from "../failures.ts";
@@ -312,7 +313,21 @@ async function pullCommand(c: Ctx, p: Parsed, bin: string): Promise<number> {
     // The folders t3sm created for cloud sessions: the only ones whose code it may bring forward.
     const ownCheckouts = logged.flatMap((e) => (e.t === "cloud-checkout" ? [e.cloned, e.worktree].filter((x): x is string => x !== null) : []));
     // A thread the user archived in T3 Code: --all leaves its session out; named, it is pulled and stays archived.
-    const shell = await api.listThreads().catch(() => null);
+    // A thread T3 Code started holds a session only its detail names: what the memory does not know as it is now is read
+    // (and remembered, except in a dry run). A reading that fails leaves the list as it is.
+    const listedAt = now();
+    const t3 = api;
+    let shell: T3Thread[] | null = await t3.listThreads().catch(() => null);
+    if (shell !== null) {
+      const listed = shell;
+      const reading = readingLine(io);
+      shell = await (async () => {
+        const claudeInstances = new Set((await t3.providerInstances()).filter((x) => x.driver === "claudeAgent").map((x) => x.instanceId));
+        const h = await heldThreads(t3, listed, { dir: c.dir, now, listedAt, save: !dryRun, onProgress: reading, claudeInstances });
+        if (h.reset > 0) onNotice(ui.t("t3.reset"));
+        return h.threads;
+      })().catch(() => listed).finally(() => reading.end());
+    }
     const archivedOf = (localId: string): boolean => archivedIn(shell, localId);
     let items = await previewPull(picked.targets, { base, roots, writes, platform, archivedOf });
     const isWork = (i: PreviewItem): boolean => i.todo === "pull" || i.todo === "update" || i.todo === "join";
@@ -370,7 +385,10 @@ async function pullCommand(c: Ctx, p: Parsed, bin: string): Promise<number> {
       const lent = api;
       try {
         applied = await applyPlan(async () => {
-          const fp = await freshPlan(lent, { home, env: io.env, now, adapters: deps.adapters, existsDir: deps.existsDir, lang: ui.lang, missingConfig: "memory" });
+          const fp = await freshPlan(lent, {
+            home, env: io.env, now, adapters: deps.adapters, existsDir: deps.existsDir, lang: ui.lang, missingConfig: "memory", onNotice,
+            sessions: { save: true, onProgress: readingLine(io) },
+          });
           const plan = onlyThese(fp.plan, wanted, platform);
           // A written session the plan leaves out (a question not answered yet, a folder T3 Code refuses): said by name.
           left.clear();
@@ -386,7 +404,7 @@ async function pullCommand(c: Ctx, p: Parsed, bin: string): Promise<number> {
           pinDefaultInstance: false,
           rehomeFolders: { env: deps.folderEnv ?? defaultFolderEnv(home, io.env, platform) },
           accountHomes: () => Object.fromEntries(config.accounts.map((a) => [a.id, expandHome(a.home, home)])),
-          failureTitles: FAILURES_SHOWN,
+          failureTitles: FAILURES_SHOWN, onReading: readingLine(io),
           onImportStart: (n) => bar.onImportStart(n), onWave: (x) => bar.onWave(x), onProgress: (l) => bar.onProgress(l),
           onNotice: (l) => { if (!bar.note(l)) onNotice(l); }, lang: ui.lang,
           confirm: async () => true,

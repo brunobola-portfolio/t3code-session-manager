@@ -35,16 +35,24 @@ export interface RecoverResult {
 /**
  * Append-only JSONL journal. One JSON object per line, UTF-8, "\n".
  * `readAll()` sets `lastReadCorruptLines` to the number of unparseable/invalid
- * lines skipped by that call (a truncated final line without newline is skipped silently).
+ * lines skipped by that call (a truncated final line without newline is skipped silently: `lastReadTornTail` says
+ * whether the last read skipped one). `lastReadUnreadable` is both together: the one count `t3sm doctor` and
+ * `t3sm rollback` show.
  */
 // The file is created owner-only (0o600); win32 ignores the mode, so there it relies on the user profile ACLs.
 export class Journal {
   readonly file: string;
   lastReadCorruptLines = 0;
+  lastReadTornTail = false;
   #chain: Promise<void> = Promise.resolve();
 
   constructor(file: string) {
     this.file = file;
+  }
+
+  /** Lines the last `readAll()` could not read: the damaged ones and a last line cut short. */
+  get lastReadUnreadable(): number {
+    return this.lastReadCorruptLines + (this.lastReadTornTail ? 1 : 0);
   }
 
   append(e: JournalEntry): Promise<void> {
@@ -80,12 +88,14 @@ export class Journal {
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") {
         this.lastReadCorruptLines = 0;
+        this.lastReadTornTail = false;
         return [];
       }
       throw e;
     }
-    const { entries: out, corrupt } = parseJournal(text);
+    const { entries: out, corrupt, tornTail } = parseJournal(text);
     this.lastReadCorruptLines = corrupt;
+    this.lastReadTornTail = tornTail;
     return out;
   }
 }
@@ -94,9 +104,10 @@ export class Journal {
  * A journal's text as `Journal.readAll` reads it: a leading BOM ignored, one entry per newline-terminated line (a "\r"
  * before the newline ignored), blank lines skipped, a truncated last line (no newline) skipped silently, any other line
  * that is not JSON with string `t` and `runId` counted in `corrupt`. `lines`: the raw lines (BOM and newlines removed,
- * "\r" kept); `lineOf[k]`: the index in `lines` of `entries[k]`. Pure: journal compaction reads through it too.
+ * "\r" kept); `lineOf[k]`: the index in `lines` of `entries[k]`; `tornTail`: that truncated last line was there (it is not
+ * part of `corrupt`). Pure: journal compaction reads through it too.
  */
-export function parseJournal(text: string): { entries: JournalEntry[]; corrupt: number; lines: string[]; lineOf: number[]; bom: boolean; endsWithNewline: boolean } {
+export function parseJournal(text: string): { entries: JournalEntry[]; corrupt: number; tornTail: boolean; lines: string[]; lineOf: number[]; bom: boolean; endsWithNewline: boolean } {
   const bom = text.charCodeAt(0) === 0xfeff;
   if (bom) text = text.slice(1);
   const endsWithNewline = text.endsWith("\n");
@@ -105,6 +116,7 @@ export function parseJournal(text: string): { entries: JournalEntry[]; corrupt: 
   const entries: JournalEntry[] = [];
   const lineOf: number[] = [];
   let corrupt = 0;
+  let tornTail = false;
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i]!.replace(/\r$/, "");
     if (raw.trim() === "") continue;
@@ -113,13 +125,14 @@ export function parseJournal(text: string): { entries: JournalEntry[]; corrupt: 
     try {
       v = JSON.parse(raw);
     } catch {
-      if (!isTruncatedTail) corrupt++;
+      if (isTruncatedTail) tornTail = true;
+      else corrupt++;
       continue;
     }
     if (isEntry(v)) { entries.push(v); lineOf.push(i); }
     else corrupt++;
   }
-  return { entries, corrupt, lines, lineOf, bom, endsWithNewline };
+  return { entries, corrupt, tornTail, lines, lineOf, bom, endsWithNewline };
 }
 
 function isEntry(v: unknown): v is JournalEntry {

@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { Plan, PlanItem, PlanNote, SkipReason } from "../../src/core/types.ts";
-import { heldLine, planWarnings, renderPlanMarkdown, renderTerminalSummary, summarize, NOTE_EXPLANATION, SKIP_EXPLANATION } from "../../src/plan/report.ts";
+import { heldLine, planWarnings, renderPlanMarkdown, renderTerminalSummary, summarize, NOTE_EXPLANATION, SKIP_EXPLANATION, SKIP_WORDS } from "../../src/plan/report.ts";
+import { renderPlanHtml } from "../../src/plan/html.ts";
 import { sess, uuid } from "./helpers.ts";
 
 const ALL_REASONS: SkipReason[] = [
@@ -297,9 +298,9 @@ test("heldLine strips bidi and format characters from the title and the project"
 });
 
 test("report explains each reason in one line with the next step", () => {
-  const next: Record<"orphaned-in-t3" | "t3-native-unknown", RegExp> = {
+  const next: Record<"orphaned-in-t3" | "deleted-in-t3", RegExp> = {
     "orphaned-in-t3": /organize\.sessions\.orphaned.*t3sm start/,
-    "t3-native-unknown": /t3sm recover <id>/,
+    "deleted-in-t3": /t3sm recover <id>/,
   };
   for (const [r, re] of Object.entries(next) as [SkipReason, RegExp][]) {
     assert.ok(!/\n/.test(SKIP_EXPLANATION[r]), `${r}: one line`);
@@ -314,6 +315,22 @@ test("report explains each reason in one line with the next step", () => {
   assert.match(md, /### orphaned-in-t3 \(1\)\n\nStarted in T3 Code[^\n]*\.\n/);
   assert.match(md, /### t3-native-unknown \(1\)\n\nStarted in T3 Code[^\n]*\.\n/);
   assert.match(md, /\| Conversations started in T3 Code whose thread was deleted \(orphaned\) \| 2 \| 1 \|/);
+});
+
+test("plan.md does not advise recover for an unknown conversation", () => {
+  assert.equal(SKIP_EXPLANATION["t3-native-unknown"], "started in T3 Code; t3sm found no thread that names it, so it leaves it out; the conversation is still in Claude Code");
+  assert.equal(SKIP_EXPLANATION["deleted-in-t3"], "its thread was deleted in T3 Code, so t3sm leaves it out; `t3sm recover <id>` brings it back");
+  const p = fixedPlan();
+  for (const reason of ["t3-native-unknown", "deleted-in-t3"] as const) p.items.push({ session: sess({ nativeId: uuid(8600 + p.items.length) }), action: { kind: "skip", reason }, notes: [] });
+  const md = renderPlanMarkdown(p);
+  const section = (r: string): string => md.split(`### ${r} (1)\n\n`)[1]!.split("\n")[0]!;
+  assert.doesNotMatch(section("t3-native-unknown"), /recover/);
+  assert.equal(section("deleted-in-t3"), "Its thread was deleted in T3 Code, so t3sm leaves it out; `t3sm recover <id>` brings it back.");
+  // plan.html carries the same words (its reasons are SKIP_EXPLANATION).
+  const html = renderPlanHtml(p, { names: {}, home: "C:/Users/demo", platform: "win32" });
+  assert.ok(html.includes("its thread was deleted in T3 Code, so t3sm leaves it out"), "plan.html");
+  // On screen: the reason's short name.
+  assert.equal(SKIP_WORDS["deleted-in-t3"], "plan.skip.deletedInT3");
 });
 
 test("an account named after its email is masked in plan.md and on the plan's screen summary", () => {

@@ -20,6 +20,7 @@ import { shownText } from "../plan/names.ts";
 import type { Lang } from "../assistant/i18n.ts";
 import { cliT, type CliKey } from "../i18n/cli.ts";
 import { markNotified, readLastNotified, type AttentionFacts, type AttentionReason, type NeedsAttention } from "./syncStatus.ts";
+import type { AuthReason, AuthStep } from "../t3/errors.ts";
 
 export type NotifyMode = "attention" | "all" | "off";
 export interface Notifier { notify(title: string, body: string): Promise<boolean> }
@@ -123,6 +124,19 @@ export function summaryTitle(lang: Lang = "en"): string {
   return cliT(lang, "notify.summaryTitle");
 }
 
+/** The plain words for each step and reason of a failed sign-in (the closed vocabulary of src/t3/errors.ts). */
+const STEP_WORDS: Record<AuthStep, CliKey> = { token: "notify.step.token", ticket: "notify.step.ticket", revoke: "notify.step.revoke" };
+const REASON_WORDS: Record<AuthReason, CliKey> = {
+  "cli-missing": "notify.reason.cliMissing", "cli-failed": "notify.reason.cliFailed", "cli-timeout": "notify.reason.cliTimeout",
+  "bad-response": "notify.reason.badResponse", unreachable: "notify.reason.unreachable", timeout: "notify.reason.timeout",
+  refused: "notify.reason.refused", "no-route": "notify.reason.noRoute", http: "notify.reason.http", rejected: "notify.reason.rejected",
+};
+
+/** `word` in `lang` from `map`; a word the map does not know (a newer t3sm wrote the file) is shown as it is. */
+function wordOf(map: Readonly<Record<string, CliKey>>, word: string, lang: Lang): string {
+  return Object.hasOwn(map, word) ? cliT(lang, map[word]!) : shownText(word, 40);
+}
+
 /** What an attention notification or a status item is told from: its reason, the recorded English detail and facts. */
 export type AttentionLike = Pick<NeedsAttention, "reason" | "detail"> & { facts?: AttentionFacts | undefined };
 
@@ -142,7 +156,10 @@ export function attentionText(a: AttentionLike, lang: Lang): string {
       case "signed-out": return num(f.n) ? t("notify.signedOut", { n: f.n! }) : null;
       case "over-limit": return num(f.n) && num(f.limit) ? t("notify.overLimit", { n: f.n!, limit: f.limit! }) : null;
       case "t3-incompatible": return typeof f.version === "string" ? t("notify.incompatible", { version: shownText(f.version, 40) }) : null;
-      case "repeated-failures": return num(f.n) ? t("notify.failures", { n: f.n! }) : null;
+      case "repeated-failures":
+        if (!num(f.n)) return null;
+        return typeof f.step === "string" && typeof f.reason === "string"
+          ? t("notify.failuresAt", { n: f.n!, step: wordOf(STEP_WORDS, f.step, lang), reason: wordOf(REASON_WORDS, f.reason, lang) }) : t("notify.failures", { n: f.n! });
       case "update-failed": {
         if (typeof f.from !== "string" || typeof f.to !== "string") return null;
         const v = { from: shownText(f.from, 40), to: shownText(f.to, 40) };

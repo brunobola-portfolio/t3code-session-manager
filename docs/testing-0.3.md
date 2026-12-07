@@ -69,7 +69,7 @@ is `t3code-session-manager`), `~` your home folder; on macOS or Linux use a path
 From GitHub, once the release you test is published there:
 
 ```bash
-npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.7.3
+npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.8.0
 ```
 
 (Use the tag of the release you test: the line in the README always names the current one.)
@@ -259,8 +259,8 @@ Open T3 Code (from the Start menu) and check:
 - [ ] **No duplicates of conversations started in T3 Code**: each still appears once. `t3sm plan` lists them in
   `plan.md` under "Skipped by reason" as `already-in-t3` with the note `started-in-t3`.
 - [ ] **The deleted one is back**: a conversation whose thread you had deleted in T3 Code is a thread again, in its
-  project, with its history. When its transcript names no T3 Code thread, t3sm cannot tell it was deleted:
-  `t3sm status` lists it under Worth knowing ("... bring one back with t3sm recover <id>"). Then
+  project, with its history. When its transcript names no T3 Code thread, it does not come back by itself:
+  `t3sm status` lists it under Worth knowing, as deleted in T3 Code when t3sm had read its thread before. Then
   `t3sm recover <id> --dry-run` shows what it would do, and `t3sm recover <id>` asks and brings it back as a copy
   with a new id (a duplicate if the thread still exists; undo with `t3sm rollback --run <id> --archive-threads`).
 - [ ] **No conversation keeps failing for nothing**: `t3sm status` does not list conversations started in T3 Code

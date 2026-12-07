@@ -42,13 +42,17 @@ export function sessionForms(harness: HarnessId, nativeId: string): string[] {
   return typeof a.read === "function" ? [nativeId, converted] : [nativeId];
 }
 
-/** The session ids T3 holds a thread for, under any instance: `import:<instance>:<id>` thread ids and native refs. */
-export function sessionIdsInT3(threads: { id: string; nativeSessionId?: string | null }[]): Set<string> {
+/**
+ * The session ids T3 holds a thread for, under any instance: `import:<instance>:<id>` thread ids, native refs, and the
+ * sessions t3sm remembers a listed thread naming (`sessionIds`, set by heldThreads only).
+ */
+export function sessionIdsInT3(threads: { id: string; nativeSessionId?: string | null; sessionIds?: readonly string[] }[]): Set<string> {
   const out = new Set<string>();
   for (const t of threads) {
     const m = /^import:[^:]+:(.+)$/.exec(t.id);
     if (m) out.add(m[1]!);
     if (t.nativeSessionId) out.add(t.nativeSessionId);
+    for (const id of t.sessionIds ?? []) out.add(id);
   }
   return out;
 }

@@ -428,3 +428,14 @@ test("suggestBase and onlyThese", () => {
   assert.deepEqual(r.instancesToCreate, [{ id: "i1" }]);
   assert.equal(r.pinDefault, null);
 });
+
+test("cloud: a session T3 Code holds in a thread's detail counts as in T3 Code (its archived state)", async () => {
+  const { archivedIn } = await import("../../src/cloud/list.ts");
+  const local = "a1111111-2222-4333-8444-555555555555";
+  // Only the detail of a thread T3 Code started names it (its list entry names another session).
+  const own = { id: "own-1", nativeSessionId: "b1111111-2222-4333-8444-555555555555", archived: true, sessionIds: [local] };
+  assert.equal(archivedIn([own], local), true, "its only thread is archived");
+  assert.equal(archivedIn([{ ...own, archived: false }], local), false);
+  assert.equal(archivedIn([own, { id: `import:claudeAgent:${local}`, archived: false }], local), false, "one thread still active");
+  assert.equal(archivedIn([{ ...own, sessionIds: [] }], local), false, "no thread holds it");
+});

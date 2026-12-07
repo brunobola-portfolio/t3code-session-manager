@@ -1,4 +1,5 @@
 import type { CanonicalTranscript, Config, DiscoveredSession, HarnessId } from "../core/types.ts";
+import { parseConcurrency } from "../core/ordered.ts";
 
 export interface Env {
   home: string;
@@ -11,6 +12,19 @@ export interface Env {
   env?: NodeJS.ProcessEnv;
   /** Discover without writing anything (no discovery-cache save): `sync --dry-run`, `doctor`. */
   readOnly?: boolean;
+  /** How many transcripts discovery reads at once (tests); else `T3SM_SCAN_CONCURRENCY`, else SCAN_CONCURRENCY. */
+  scanConcurrency?: number;
+}
+
+/** How many transcripts a native adapter's discovery reads at once by default. */
+export const SCAN_CONCURRENCY = 8;
+
+/**
+ * How many transcripts discovery reads at once: `env.scanConcurrency` when set, else `T3SM_SCAN_CONCURRENCY` (a whole
+ * number 1..64; anything else is ignored), else SCAN_CONCURRENCY. The output never depends on it, only the time.
+ */
+export function scanConcurrency(env: Env): number {
+  return env.scanConcurrency ?? parseConcurrency((env.env ?? process.env).T3SM_SCAN_CONCURRENCY, SCAN_CONCURRENCY);
 }
 
 /**

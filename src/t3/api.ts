@@ -10,7 +10,7 @@ import { RpcClient, buildWsUrl, webSocketTransport, type Transport } from "./rpc
 import { SETTLE_BACKDATE, compatGate } from "./compat.ts";
 import {
   decodeArchivedShell, decodeConfig, decodeDispatch, decodeEnvironment, decodeImport, decodeProject, decodeProjects, decodeScan,
-  decodeServerSettings, decodeShell,
+  decodeServerSettings, decodeShell, decodeThreadSessions,
   type ModelSelection, type ProviderInstanceEntry, type T3Config, type T3Project, type T3ScanResult, type T3Thread,
 } from "./decode.ts";
 import { normalizeCwd, sameCwd } from "../core/paths.ts";
@@ -20,6 +20,8 @@ export type { T3Project, T3Thread, T3Config, T3ScanResult } from "./decode.ts";
 
 const HTTP_TIMEOUT_MS = 15_000;
 const AGENT_SESSIONS_TIMEOUT_MS = 120_000;
+/** A thread detail larger than this is not read (the largest measured: 14 MiB). */
+const DETAIL_CAP_BYTES = 64 * 1024 * 1024;
 const INSTANCE_ID_RE = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 const ACCENT_RE = /^#[0-9a-fA-F]{6}$/;
 const ENV_NAME_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
@@ -38,13 +40,29 @@ export interface ProviderInstanceInfo {
   availability: "available" | "unavailable";
 }
 
+/**
+ * One thread's detail, reduced to the sessions it names, or why it could not be read: the thread is gone (404), the
+ * body did not decode, it passed the size cap, T3 Code answered another error status, or no complete answer arrived
+ * (refused, reset, redirected or timed out).
+ */
+export type ThreadSessionsRead =
+  | { ok: true; sessionIds: string[] }
+  | { ok: false; why: "gone" | "shape" | "too-large" | "http" | "unreachable" };
+
 export interface T3Api {
   /** T3 Code server version (environment descriptor `serverVersion`). */
   version: string;
+  /** The environment descriptor's `environmentId`; null when T3 Code reports none. */
+  environmentId: string | null;
   /** Projects not deleted (archived ones included, flagged). */
   listProjects(): Promise<T3Project[]>;
   /** Active threads (HTTP shell) + archived threads (orchestration.getArchivedShellSnapshot), archived wins on overlap. */
   listThreads(): Promise<T3Thread[]>;
+  /**
+   * GET /api/orchestration/threads/:threadId: the Claude sessions one thread's detail names. A read that fails is a
+   * result, never a throw and never exit 4 (invariant 14's exception); only a non-local origin or an empty id throws.
+   */
+  threadSessions(threadId: string): Promise<ThreadSessionsRead>;
   createProject(root: string, title: string): Promise<T3Project>;
   setProjectDefault(projectId: string, instanceId: string | null, model?: string): Promise<{ previous: unknown }>;
   getConfig(): Promise<T3Config>;
@@ -88,6 +106,10 @@ export interface T3ApiDeps {
   token: string;
   rpc: RpcLike;
   version: string;
+  /** The environment descriptor's `environmentId` (default null). */
+  environmentId?: string | null;
+  /** Largest thread detail body threadSessions reads (default 64 MiB). */
+  detailCapBytes?: number;
   fetchImpl?: typeof fetch;
   /** Id factory for commandId/projectId (default crypto.randomUUID). */
   newId?: () => string;
@@ -102,6 +124,27 @@ export interface T3ApiDeps {
 
 const isObj = (u: unknown): u is Record<string, unknown> => typeof u === "object" && u !== null && !Array.isArray(u);
 const str = (u: unknown): string | null => (typeof u === "string" ? u : null);
+
+/** The body as text, read chunk by chunk; null (and the rest cancelled) once it passes `cap` bytes. */
+async function cappedText(res: Response, cap: number): Promise<string | null> {
+  if (res.body === null) return "";
+  const reader = res.body.getReader();
+  const utf8 = new TextDecoder();
+  const parts: string[] = [];
+  let bytes = 0;
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    bytes += chunk.value.byteLength;
+    if (bytes > cap) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    parts.push(utf8.decode(chunk.value, { stream: true }));
+  }
+  parts.push(utf8.decode());
+  return parts.join("");
+}
 
 function checkThreadId(id: string): void {
   if (typeof id !== "string" || id === "") throw new Error("threadId must be a non-empty string");
@@ -183,13 +226,20 @@ export function createT3Api(deps: T3ApiDeps): T3Api {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const notice = deps.onNotice ?? ((line: string) => { try { process.stderr.write(`${line.replace(/[\r\n]+/g, " ")}\n`); } catch { /* ignore */ } });
   const newId = deps.newId ?? randomUUID;
+  const detailCap = deps.detailCapBytes ?? DETAIL_CAP_BYTES;
   const platform = deps.platform ?? process.platform;
   pinSecret(token);
 
+  /** The only origin the token is ever sent to: loopback. */
+  function localBase() {
+    const base = parseLocalOrigin(origin);
+    if (!base) throw new T3AuthError("refusing to send credentials to a non-local origin", { step: "ticket", reason: "rejected" });
+    return base;
+  }
+
   async function http<T>(method: "GET" | "POST", pathname: string, decode: (u: unknown) => T, opts: { body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
     const endpoint = `${method} ${pathname}`;
-    const base = parseLocalOrigin(origin);
-    if (!base) throw new T3AuthError("refusing to send credentials to a non-local origin");
+    const base = localBase();
     const headers: Record<string, string> = { authorization: `Bearer ${token}`, ...(opts.headers ?? {}) };
     let body: string | undefined;
     if (opts.body !== undefined) { headers["content-type"] = "application/json"; body = JSON.stringify(opts.body); }
@@ -211,6 +261,30 @@ export function createT3Api(deps: T3ApiDeps): T3Api {
     let parsed: unknown;
     try { parsed = JSON.parse(text); } catch { throw new ShapeError(endpoint, "$", "JSON body"); }
     return decode(parsed);
+  }
+
+  // Not through http(): the body is capped, and a failed read is a result that carries nothing of any body.
+  async function threadSessions(threadId: string): Promise<ThreadSessionsRead> {
+    checkThreadId(threadId);
+    const url = new URL(`/api/orchestration/threads/${encodeURIComponent(threadId)}`, localBase()).href;
+    const headers = { authorization: `Bearer ${token}`, "x-t3-orchestration-protocol": "2" };
+    let text: string | null;
+    try {
+      const res = await fetchImpl(url, { method: "GET", headers, redirect: "error", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        return { ok: false, why: res.status === 404 ? "gone" : "http" };
+      }
+      text = await cappedText(res, detailCap);
+    } catch {
+      return { ok: false, why: "unreachable" };
+    }
+    if (text === null) return { ok: false, why: "too-large" };
+    try {
+      return { ok: true, sessionIds: decodeThreadSessions(JSON.parse(text)) };
+    } catch {
+      return { ok: false, why: "shape" }; // not JSON, or a ShapeError: that thread stays unread
+    }
   }
 
   const getConfig = () => rpc.call("server.getConfig", {}, decodeConfig);
@@ -265,6 +339,8 @@ export function createT3Api(deps: T3ApiDeps): T3Api {
 
   return {
     version,
+    environmentId: deps.environmentId ?? null,
+    threadSessions,
     listProjects,
     async listThreads() {
       const active = await http("GET", "/api/orchestration/shell", decodeShell, { headers: { "x-t3-orchestration-protocol": "2" } });
@@ -467,7 +543,7 @@ export async function connectT3(home: string, opts: ConnectOptions): Promise<T3A
   compatGate(env.serverVersion, { allowUntested: opts.allowUntested, onNotice: opts.onNotice });
 
   const cli = opts.cli ?? resolveT3Cli(home, process.platform, process.env.PATH ?? "");
-  if (!cli) throw new T3AuthError("T3 Code CLI (t3) not found in ~/.t3/bin or PATH");
+  if (!cli) throw new T3AuthError("T3 Code CLI (t3) not found in ~/.t3/bin or PATH", { step: "token", reason: "cli-missing" });
   const scopes = [...DEFAULT_SCOPES, ...(opts.manageProviders ? ["providers:manage"] : []), ...(opts.writeSettings ? ["settings:write"] : [])];
   const { token, sessionId } = await issueSessionToken(cli, { scopes, run: opts.run });
   const revoke = () => revokeSession(cli, sessionId, opts.run, token);
@@ -481,7 +557,7 @@ export async function connectT3(home: string, opts: ConnectOptions): Promise<T3A
     throw e;
   }
   return createT3Api({
-    origin: rt.origin, token, rpc: new RpcClient(transport), version: env.serverVersion, fetchImpl,
+    origin: rt.origin, token, rpc: new RpcClient(transport), version: env.serverVersion, environmentId: env.environmentId, fetchImpl,
     newId: opts.newId, onClose: revoke, onNotice: opts.onNotice,
   });
 }

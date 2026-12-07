@@ -23,8 +23,9 @@ várias. `t3sm` é o comando que instalas uma vez ([install.md](../install.md), 
 - Sessões cuja pasta já não existe (`cwd-missing`), sessões com id que não é UUID ou só com registos escondidos,
   ficheiros escritos nos últimos 10 minutos (vêm na execução seguinte), cópias em pastas `.bak` e cópias-espelho de
   uma sessão guardada noutra conta. O `plan.md` lista cada uma com a razão.
-- Sessões começadas no T3 Code: já lá estão, e o t3sm nunca as volta a importar. Uma cuja thread apagaste no T3 Code
-  volta como cópia depois de um sim no `t3sm start` (`organize.sessions.orphaned`).
+- Sessões começadas no T3 Code: já lá estão, e o t3sm nunca as volta a importar. Uma que indica a sua thread do T3
+  Code, que apagaste, volta como cópia depois de um sim no `t3sm start` (`organize.sessions.orphaned`). Uma que não
+  indica nenhuma só volta com `t3sm recover <id da sessão>`, que o `t3sm status` propõe para as que o t3sm viu apagadas.
 - Até responderes às perguntas do `t3sm start`: as sessões em pastas temporárias e do sistema e as sessões automáticas
   (Agent SDK), que por omissão ficam de fora.
 - A atividade de ferramentas (comandos, ficheiros editados) na timeline: o T3 Code importa o texto da conversa. Só se

@@ -122,7 +122,7 @@ export interface AssistantDeps {
    * Read-only: every configured account's cloud sessions and what a pull would do with each (the user's own `claude`
    * lists them; T3 Code says which threads are archived). Absent: the cloud step is left out.
    */
-  cloudOverview?(allowUntested: boolean): Promise<CloudOverview>;
+  cloudOverview?(allowUntested: boolean, lang?: Lang): Promise<CloudOverview>;
   /** config.json "cloud.baseDir", under the lock; false when another run holds it (nothing written). */
   saveCloudBase?(dir: string): Promise<boolean>;
   /**

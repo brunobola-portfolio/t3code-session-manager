@@ -5,6 +5,10 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { applyPlan, type ApplyDeps } from "../../src/apply/apply.ts";
 import { applyCommand } from "../../src/cli/commands/apply.ts";
+import { mergeCommand } from "../../src/cli/commands/merge.ts";
+import { projectsCommand } from "../../src/cli/commands/projects.ts";
+import { recoverCommand } from "../../src/cli/commands/recover.ts";
+import { runSyncCycle } from "../../src/ops/sync.ts";
 import { main, type Io } from "../../src/cli/main.ts";
 import type { Plan, PlanItem } from "../../src/core/types.ts";
 import { CWD_SCAN_MAX_BYTES } from "../../src/sources/types.ts";
@@ -156,4 +160,43 @@ test("t3sm apply --dry-run: a stale plan is still refused (exit 2); help lists -
   const g = cli(t.state);
   await main(["--help"], g.io);
   assert.match(g.out(), /apply .*--dry-run/);
+});
+
+test("a dry run reads T3 Code and writes no t3-sessions.json", async () => {
+  const f = fakeT3();
+  const t = tempHome();
+  const claudeHome = join(t.home, ".claude");
+  f.opts.instances = [inst("claudeAgent", claudeHome)];
+  (f.api as { getConfig: unknown }).getConfig = async () => ({ settings: { providerInstances: { claudeAgent: { driver: "claudeAgent", config: { homePath: claudeHome } } } }, providers: [] });
+  f.threads.set("own-1", { id: "own-1", projectId: "p1", instanceId: "claudeAgent", archived: false, title: "t", changedAt: "2026-01-01T00:00:00.000Z", updatedAt: 0 });
+  mkdirSync(t.state, { recursive: true });
+  writeFileSync(join(t.state, "config.json"), JSON.stringify({ version: 1, accounts: [{ id: "claudeAgent", home: "~/.claude", displayName: "Claude", accentColor: null }], defaultAccount: "claudeAgent", routes: [] }));
+  const before = snapshot(t.home);
+  const connect = async () => f.api;
+  const common = { home: t.home, connect, adapters: [], signals: noSignals };
+  const reads = async (what: string, run: (io: Io) => Promise<unknown>): Promise<void> => {
+    f.detailCalls.length = 0;
+    await run(cli(t.state).io);
+    assert.deepEqual(f.detailCalls, ["own-1"], `${what} reads what is missing`);
+    assert.ok(!existsSync(join(t.state, "t3-sessions.json")), `${what} saves nothing`);
+    assert.equal(snapshot(t.home), before, `${what} writes nothing`);
+  };
+  await reads("sync --dry-run", (io) => runSyncCycle({ ...common, stateDir: t.state, env: io.env, dryRun: true, isT3Running: async () => true }));
+  await reads("merge --dry-run", (io) => mergeCommand(["--dry-run"], io, common));
+  await reads("merge (the list)", (io) => mergeCommand([], io, common));
+  await reads("recover --dry-run", (io) => recoverCommand(["4a1b2c3d", "--dry-run"], io, common));
+  await reads("projects", (io) => projectsCommand([], io, common));
+  // The same command for real remembers what it read.
+  assert.equal(await mergeCommand(["--all", "--yes"], cli(t.state).io, common), 0);
+  assert.ok(existsSync(join(t.state, "t3-sessions.json")));
+});
+
+test("recover for real remembers what it read, also when it brings nothing back", async () => {
+  const f = fakeT3();
+  const t = tempHome();
+  f.threads.set("own-1", { id: "own-1", projectId: "p1", instanceId: "claudeAgent", archived: false, title: "t", changedAt: "2026-01-01T00:00:00.000Z", updatedAt: 0 });
+  const c = cli(t.state);
+  assert.equal(await recoverCommand(["4a1b2c3d", "--yes"], c.io, { home: t.home, connect: async () => f.api, adapters: [], signals: noSignals }), 2, c.err());
+  assert.deepEqual(f.detailCalls, ["own-1"]);
+  assert.ok(existsSync(join(t.state, "t3-sessions.json")));
 });

@@ -24,7 +24,7 @@ import { allAdapters } from "../../sources/registry.ts";
 import type { SourceAdapter } from "../../sources/types.ts";
 import { connectT3, type T3Api, type T3Project } from "../../t3/api.ts";
 import { T3NotRunning } from "../../t3/errors.ts";
-import { freshPlan, isDir } from "./plan.ts";
+import { freshPlan, isDir, readingLine } from "./plan.ts";
 import { parseFlags } from "./quarantine.ts";
 import { cliT, cliUi, confirm, isCliKey, langOf, type CliUi, usageLine } from "../ui.ts";
 import type { Lang } from "../../assistant/i18n.ts";
@@ -99,8 +99,11 @@ async function listProjects(c: Ctx, json: boolean): Promise<number> {
   }
   if (api) {
     try {
-      // Read-only: no config.json saved, no discovery cache written.
-      const f = await freshPlan(api, { home: c.home, env: c.io.env, now: c.now, adapters: c.deps.adapters, existsDir: c.deps.existsDir, missingConfig: "memory", readOnly: true });
+      // Read-only: no config.json saved, no discovery cache written, what is read of T3 Code's threads not remembered.
+      const f = await freshPlan(api, {
+        home: c.home, env: c.io.env, now: c.now, adapters: c.deps.adapters, existsDir: c.deps.existsDir, lang: c.io.lang, missingConfig: "memory", readOnly: true,
+        onNotice: (l) => c.io.stderr(`${l}\n`), sessions: { save: false, onProgress: readingLine(c.io) },
+      });
       rows = projectRows(f.plan, f.names, f.projects, f.config);
     } finally {
       await api.close();

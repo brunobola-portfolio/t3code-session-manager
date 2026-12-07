@@ -375,3 +375,39 @@ test("B15: a failed revoke names the revoke command in its hint, not the issue c
     return true;
   });
 });
+
+/** The step and reason a T3AuthError carries (null when it has none). */
+const causeOf = (e: unknown) => (e instanceof T3AuthError ? { step: e.step, reason: e.reason } : null);
+const rejectsWith = async (p: Promise<unknown>, step: string, reason: string) =>
+  assert.rejects(p, (e: unknown) => { assert.deepEqual(causeOf(e), { step, reason }); return true; });
+
+test("issueSessionToken: every failure carries its step and reason", async () => {
+  await rejectsWith(issueSessionToken("t3", { run: runner({ code: null, timedOut: true }).run }), "token", "cli-timeout");
+  await rejectsWith(issueSessionToken("t3", { run: runner({ code: 1 }).run }), "token", "cli-failed");
+  await rejectsWith(issueSessionToken("t3", { run: runner({ code: 0, stdout: "  \n" }).run }), "token", "bad-response");
+  await rejectsWith(issueSessionToken("t3", { run: runner({ code: 0, stdout: JSON.stringify({ token: "opaque-token-value-1234567890" }) }).run }), "token", "bad-response");
+  await rejectsWith(issueSessionToken("t3", { run: runner({ code: 0 }).run, scopes: ["x & calc"] }), "token", "rejected");
+});
+
+test("revokeSession: every failure carries its step and reason", async () => {
+  await rejectsWith(revokeSession("/h/t3", SID, runner({ code: 1 }).run), "revoke", "cli-failed");
+  await rejectsWith(revokeSession("/h/t3", SID, runner({ code: null, timedOut: true }).run), "revoke", "cli-timeout");
+  await rejectsWith(revokeSession("/h/t3", "x & calc", runner({ code: 0 }).run), "revoke", "rejected");
+});
+
+test("mintWsTicket: every failure carries its step and reason", async () => {
+  const mint = (f: typeof fetch, origin = ORIGIN) => mintWsTicket(origin, "TOKENTOKEN", f);
+  const timeout = new Error("t"); timeout.name = "TimeoutError";
+  await rejectsWith(mint((async () => { throw timeout; }) as typeof fetch), "ticket", "timeout");
+  await rejectsWith(mint((async () => { throw new TypeError("fetch failed"); }) as typeof fetch), "ticket", "unreachable");
+  for (const status of [401, 403]) await rejectsWith(mint((async () => Response.json({}, { status })) as typeof fetch), "ticket", "refused");
+  await rejectsWith(mint((async () => Response.json({}, { status: 404 })) as typeof fetch), "ticket", "no-route");
+  await rejectsWith(mint((async () => Response.json({}, { status: 500 })) as typeof fetch), "ticket", "http");
+  await rejectsWith(mint((async () => new Response("not json", { status: 200 })) as typeof fetch), "ticket", "bad-response");
+  await rejectsWith(mint((async () => Response.json({}, { status: 200 })) as typeof fetch), "ticket", "bad-response");
+  await rejectsWith(mint((async () => Response.json({ ticket: "ticket-value-123456" })) as typeof fetch, "http://evil.example.com"), "ticket", "rejected");
+});
+
+test("a .cmd path with a quote is refused with step token and reason rejected (win32 only)", { skip: !win }, async () => {
+  await rejectsWith(issueSessionToken(String.raw`C:\a" & calc & ".cmd`, { run: runner({ code: 0 }).run }), "token", "rejected");
+});

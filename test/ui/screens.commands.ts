@@ -39,9 +39,11 @@ function report(o: Partial<StatusReport>): StatusReport {
     nextSync: { at: new Date(NOW + 7 * MIN).toISOString(), source: "watcher" },
     watcher: { running: true, pid: 4321, version: "0.3.0", stale: false },
     update: { installed: "0.3.0", available: null, failure: null, lastInstalled: null },
-    runInProgress: null, lastOrganize: null,
+    runInProgress: null, lastOrganize: null, transient: null,
     plugin: [{ account: "personal", name: "Claude Personal", state: "installed", version: "0.3.0" }],
     t3Code: { running: true, version: "0.1.9" },
+    disk: null,
+    refusedCopies: null,
     ...o,
   };
 }

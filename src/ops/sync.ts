@@ -50,11 +50,12 @@ import { inImportWindow } from "../core/activity.ts";
 import { rootKey } from "../apply/waves.ts";
 import { heldLine, renderPlanMarkdown } from "../plan/report.ts";
 import { connectT3, type T3Api, type T3Project } from "../t3/api.ts";
-import { RpcTimeout } from "../t3/errors.ts";
+import { LOST_REASONS, RpcTimeout, authCause, type AuthReason, type AuthStep } from "../t3/errors.ts";
 import { isT3Running } from "../t3/runtime.ts";
 import type { SourceAdapter } from "../sources/types.ts";
 import { defaultClaudeHome, planInstances } from "./accounts.ts";
-import { freshPlan } from "../cli/commands/plan.ts";
+import { freshPlan, type FreshPlanOptions } from "../cli/commands/plan.ts";
+import { UNATTENDED_DETAIL_LIMIT } from "./threadSessions.ts";
 import { buildOrganize } from "../cli/commands/organize.ts";
 import type { Io } from "../cli/main.ts";
 import { JournalWriteError } from "./quarantine.ts";
@@ -143,7 +144,8 @@ export interface SyncCounts {
 }
 
 export type CycleOutcome = (
-  | { kind: "t3-down"; runId?: string }
+  /** `lost`: T3 Code answered the probe, then did not answer the sign-in (a restart): where and why, as words. */
+  | { kind: "t3-down"; runId?: string; lost?: { step: AuthStep; reason: AuthReason } }
   | { kind: "locked" }
   | { kind: "over-limit"; pending: number; limit: number }
   | { kind: "ok" | "partial" | "aborted" | "noop"; runId: string | null; counts: SyncCounts; held?: HeldProject[];
@@ -310,6 +312,13 @@ export interface SyncCycleDeps {
   afterApply?: (ctx: AfterApplyContext) => Promise<void>;
   onNotice?: (line: string) => void;
   onProgress?: (line: string) => void;
+  /**
+   * A person is watching this cycle on a terminal: it reads every T3 Code thread detail that is missing. Default (the
+   * watcher, the scheduler, any run without a terminal): at most UNATTENDED_DETAIL_LIMIT, the rest in later cycles.
+   */
+  attended?: boolean;
+  /** Progress of those reads (cli/commands/plan.ts readingLine). */
+  onReading?: FreshPlanOptions["sessions"]["onProgress"];
   /** The progress bar's hooks (ApplyDeps.onImportStart / onWave). */
   onImportStart?: (n: { sessions: number; projects: number }) => void;
   onWave?: (p: Progress) => void;
@@ -335,24 +344,52 @@ interface CycleInfo {
   look?: Omit<CycleLook, "at">;
 }
 
+/** One cycle: what it did, and recording what it saw (sync-status.json, then the notification it may raise). */
+export interface CycleAttempt {
+  outcome: CycleOutcome;
+  /** Records the cycle's observation and notifies; a second call does nothing. Never throws. Nothing in --dry-run. */
+  commit: () => Promise<void>;
+}
+
+/** One cycle, recorded at once (sync-status.json, then the notification): a manual `sync`, --dry-run, every cycle not retried. */
 export async function runSyncCycle(deps: SyncCycleDeps): Promise<CycleOutcome> {
+  const a = await attemptSyncCycle(deps);
+  await a.commit();
+  return a.outcome;
+}
+
+/**
+ * One cycle whose recording the caller decides (src/ops/syncRetry.ts): an attempt that is retried is not recorded, so a
+ * background cycle and its retry count as one cycle in `failures` and raise at most one notification. The time recorded
+ * is when the cycle ended, whenever `commit` runs.
+ */
+export async function attemptSyncCycle(deps: SyncCycleDeps): Promise<CycleAttempt> {
   const recovered = { restored: 0, failed: 0 };
   const info: CycleInfo = { undecided: {}, heldRehome: 0, signedOut: 0, planned: { projects: 0, newProjects: [] } };
   const o = await cycle(deps, recovered, info);
-  if (!deps.dryRun) {
+  const endedAt = (deps.now ?? Date.now)();
+  let committed = false;
+  const commit = async (): Promise<void> => {
+    if (committed || deps.dryRun) return;
+    committed = true;
     const obs = observe(o, info);
     // A status file that cannot be written never fails the cycle.
-    const status = obs === null ? null : await recordSyncStatus(deps.stateDir, obs, new Date((deps.now ?? Date.now)())).catch(() => null);
+    const status = obs === null ? null : await recordSyncStatus(deps.stateDir, obs, new Date(endedAt)).catch(() => null);
     if (status !== null && deps.notifier) {
       const imported = o.kind === "ok" || o.kind === "partial" ? o.counts.imported : 0;
       const summary: ImportSummary | null = imported > 0 ? { imported, projects: Math.min(info.planned.projects, imported), newProjects: info.planned.newProjects } : null;
       const config = await loadConfig(deps.stateDir, deps.home).catch(() => null);
       // The watcher has no Io: the notification's language is resolved like the plan's (--lang, env, config.json).
       const lang = deps.lang ?? resolveLang(null, deps.env ?? process.env, config?.language ?? null);
-      await notifyAfterCycle({ stateDir: deps.stateDir, mode: config?.notify ?? "attention", notifier: deps.notifier, now: (deps.now ?? Date.now)(), attention: status.needsAttention, summary, lang }).catch(() => []);
+      await notifyAfterCycle({ stateDir: deps.stateDir, mode: config?.notify ?? "attention", notifier: deps.notifier, now: endedAt, attention: status.needsAttention, summary, lang }).catch(() => []);
     }
-  }
-  return recovered.restored > 0 || recovered.failed > 0 ? { ...o, recovered } : o;
+  };
+  return { outcome: recovered.restored > 0 || recovered.failed > 0 ? { ...o, recovered } : o, commit };
+}
+
+/** Whether recording `o` writes anything: false when the cycle did not look at anything (T3 Code closed, lock busy, a dry run). */
+export function recordsObservation(o: CycleOutcome): o is Exclude<CycleOutcome, { kind: "t3-down" | "locked" | "dry-run" }> {
+  return o.kind !== "t3-down" && o.kind !== "locked" && o.kind !== "dry-run";
 }
 
 
@@ -378,13 +415,14 @@ export function incompatibleAttention(version: string): Omit<NeedsAttention, "si
 
 /** What sync-status.json should record for this outcome; null: the cycle did not look at anything (T3 closed, lock busy). */
 function observe(o: CycleOutcome, info: CycleInfo): Observed | null {
-  if (o.kind === "t3-down" || o.kind === "locked" || o.kind === "dry-run") return null;
+  if (!recordsObservation(o)) return null;
   if (o.kind === "error") {
     const e = o.error as { name?: string; version?: unknown };
     if (e?.name === "T3Incompatible") {
       return { cycle: "failed", attention: incompatibleAttention(typeof e.version === "string" ? e.version : "?") };
     }
-    return { cycle: "failed" };
+    const cause = authCause(o.error);
+    return cause ? { cycle: "failed", cause } : { cycle: "failed" };
   }
   const cycleKind = o.kind === "partial" ? "failed" : o.kind === "aborted" ? "unchanged" : "ok";
   if (o.kind === "aborted") return { cycle: cycleKind };
@@ -427,6 +465,8 @@ async function cycle(deps: SyncCycleDeps, recovered: { restored: number; failed:
     let fullItems: PlanItem[] = [];
     let planConfig: Config | null = null;
     let overLimit: number | null = null;
+    /** Thread details the cycle's plan read: the re-check before orphan copies reads at most what is left of the allowance. */
+    let detailsRead = 0;
 
     // Runs under the lock (applyPlan's loader) except for --dry-run. Read-only against T3; the connection stays open
     // for applyPlan (one T3 session per cycle) and is closed in this function's finally.
@@ -434,8 +474,15 @@ async function cycle(deps: SyncCycleDeps, recovered: { restored: number; failed:
       api = await connect(deps.home, { allowUntested: deps.allowUntested ?? false, manageProviders: false, onNotice: notice });
       const fp = await freshPlan(api, {
         home: deps.home, env: { ...env, T3SM_HOME: deps.stateDir }, now, runId, adapters: deps.adapters, existsDir: deps.existsDir,
-        missingConfig: "memory", readOnly: deps.dryRun ?? false, lang: deps.lang,
+        missingConfig: "memory", readOnly: deps.dryRun ?? false, lang: deps.lang, onNotice: notice, platform,
+        sessions: {
+          save: !deps.dryRun, limit: deps.attended ? undefined : UNATTENDED_DETAIL_LIMIT, onProgress: deps.onReading,
+          // A background cycle drops the notice, and the memory forgets the entries: the log is what keeps it. Written
+          // at once, so it precedes the cycle's own line (`status` reads the last one) and survives a later failure.
+          onReset: deps.dryRun ? undefined : (n) => appendSyncLog(deps.stateDir, resetLogLine(n, now())).catch(() => {}),
+        },
       });
+      detailsRead = fp.detailsRead;
       // sync never creates instances, but a drifted claudeAgent must still stop it (exit 2) before any write.
       if (fp.plan.instancesToCreate.length > 0) await planInstances(api, fp.plan.instancesToCreate, defaultClaudeHome(deps.home));
       const journal = await new Journal(join(deps.stateDir, "journal.jsonl")).readAll();
@@ -450,7 +497,7 @@ async function cycle(deps: SyncCycleDeps, recovered: { restored: number; failed:
       counts.heldRehome = f.heldRehome;
       // What waits is what the unfiltered plan wants: held back is still not in T3 Code.
       const view = viewOfItems(fp.plan.items);
-      info.look = { ...view, heldFailed: f.failedItems.map((i) => seenSession(i.session)), failing: view.failing.filter((s) => failedBefore.has(seenKey(s))) };
+      info.look = { ...view, ...fp.plan.t3Sessions, ...(fp.plan.refusedCopies ? { refused: fp.plan.refusedCopies } : {}), heldFailed: f.failedItems.map((i) => seenSession(i.session)), failing: view.failing.filter((s) => failedBefore.has(seenKey(s))) };
       if (Object.keys(f.undecided).length > 0) counts.undecided = f.undecided;
       info.undecided = f.undecided;
       info.heldRehome = f.heldRehome;
@@ -675,6 +722,9 @@ async function cycle(deps: SyncCycleDeps, recovered: { restored: number; failed:
       connect: async () => new Proxy(api!, { get: (t, k) => (k === "close" ? async () => {} : Reflect.get(t, k)) }),
       allowUntested: deps.allowUntested ?? false, batch: config?.batch,
       runId, command: `sync ${runId}`, noopWithoutWrites: true,
+      // One unattended cycle reads at most UNATTENDED_DETAIL_LIMIT thread details, its plan and re-check together.
+      ...(deps.attended ? {} : { detailLimit: () => Math.max(0, UNATTENDED_DETAIL_LIMIT - detailsRead) }),
+      ...(deps.onReading ? { onReading: deps.onReading } : {}),
       pinDefaultInstance: false, // unattended: never changes T3's provider settings (a drifted default instance stops it in freshPlan)
       exposure: () => fullItems, // held items are still on disk and still exposed to T3's importer
       accountHomes: () => Object.fromEntries((planConfig ?? config)?.accounts.map((a) => [a.id, expandHome(a.home, deps.home)]) ?? []),
@@ -726,6 +776,9 @@ async function cycle(deps: SyncCycleDeps, recovered: { restored: number; failed:
     const { code } = describeError(e);
     // Lost T3 mid-run: keep the run id so the log points at the (partial) run in the journal.
     if (code === 3 || unreachable(e)) return runStarted ? { kind: "t3-down", runId } : { kind: "t3-down" };
+    // T3 Code did not answer the sign-in (a restart can cause it): quiet, like T3 down, but the log says where and why.
+    const cause = authCause(e);
+    if (cause !== null && LOST_REASONS.has(cause.reason)) return runStarted ? { kind: "t3-down", runId, lost: cause } : { kind: "t3-down", lost: cause };
     return { kind: "error", exitCode: code, error: e };
   } finally {
     await (api as T3Api | null)?.close();
@@ -800,6 +853,19 @@ export function detailLines(o: CycleOutcome, now: number = Date.now(), opts: Sum
   return out;
 }
 
+/** The log line of a T3 Code reset (core/t3Sessions.ts resetEntries): how many remembered entries were dropped. */
+function resetLogLine(dropped: number, at: number): string {
+  return `${new Date(at).toISOString()} t3-reset T3 Code lists far fewer conversations than t3sm remembers: dropped ${dropped}, none of them counts as deleted`;
+}
+
+/** An error's cause as closed words for the log: ` step=… reason=…` of a sign-in failure, ` errno=<CODE>` of a system error. Never its message. */
+function errorWords(e: unknown): string {
+  const cause = authCause(e);
+  const code = (e as { code?: unknown } | null)?.code;
+  return (cause ? ` step=${cause.step} reason=${cause.reason}` : "")
+    + (typeof code === "string" && /^E[A-Z0-9]+$/.test(code) ? ` errno=${code}` : "");
+}
+
 /** One log line: timestamp, outcome, counts and run id. Never paths, titles or error messages (personal content). */
 export function logLine(o: CycleOutcome, at: number): string {
   const r = o.recovered;
@@ -809,10 +875,10 @@ export function logLine(o: CycleOutcome, at: number): string {
 
 function baseLogLine(o: CycleOutcome, at: number): string {
   const ts = new Date(at).toISOString();
-  if (o.kind === "t3-down") return `${ts} t3-down${o.runId ? ` run=${o.runId}` : ""}`;
+  if (o.kind === "t3-down") return `${ts} t3-down${o.runId ? ` run=${o.runId}` : ""}${o.lost ? ` step=${o.lost.step} reason=${o.lost.reason}` : ""}`;
   if (o.kind === "locked") return `${ts} locked`;
   if (o.kind === "over-limit") return `${ts} over-limit pending=${o.pending} limit=${o.limit}`;
-  if (o.kind === "error") return `${ts} error exit=${o.exitCode} ${(o.error as Error)?.name ?? "Error"}`;
+  if (o.kind === "error") return `${ts} error exit=${o.exitCode} ${(o.error as Error)?.name ?? "Error"}${errorWords(o.error)}`;
   const c = o.counts;
   // Held projects: a count only (their names and conversation titles stay out of the log).
   const heldProjects = "held" in o ? o.held?.length ?? 0 : 0;
@@ -839,7 +905,10 @@ function baseLogLine(o: CycleOutcome, at: number): string {
 export function resultSummary(o: CycleOutcome): Record<string, unknown> {
   if (o.kind === "t3-down" || o.kind === "locked") return { outcome: o.kind };
   if (o.kind === "over-limit") return { outcome: o.kind, pending: o.pending, limit: o.limit };
-  if (o.kind === "error") return { outcome: "error", exitCode: o.exitCode };
+  if (o.kind === "error") {
+    const cause = authCause(o.error);
+    return { outcome: "error", exitCode: o.exitCode, ...(cause ? { step: cause.step, reason: cause.reason } : {}) };
+  }
   const c = o.counts;
   return {
     outcome: o.kind, runId: o.runId, imported: c.imported, failed: c.failed, deferred: c.deferred,

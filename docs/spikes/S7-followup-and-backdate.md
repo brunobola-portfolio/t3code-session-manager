@@ -75,3 +75,18 @@ import-time file time. `thread.settle` was dispatched again, without an unsettle
 
 So re-dating a thread that is already settled needs the S8 order: unsettle, then settle with the date. That unsettle
 also sets `unsettledAt`, so it is not done today. Threads imported before 0.7.0 keep the date they got.
+
+### All four again on 0.1.14 build 5766
+
+Run on 2026-12-07 against T3 Code 0.1.14-nightly.20261205.5766 on Windows. Every outcome matches build 5651:
+
+- **S7a: `grew-same-thread`.** The second import returned `importedCount: 0, skippedCount: 0`; the same thread held
+  both words.
+- **S7b: `nothing-happened`.** After a turn sent in T3 Code, the second import returned `importedCount: 0,
+  skippedCount: 1`; the thread kept its 4 messages.
+- **S8: `honoured`.** `settledAt` stored as sent.
+- **S8b: `ignored`.** `settledAt` stayed the import time.
+
+So `FOLLOW_MODE` stays `"revision"` and `SETTLE_BACKDATE` stays `true`. The S7b run left its empty project folder
+behind once: T3 Code still held it as the working folder of the turn it had just run, so the test's cleanup got EPERM;
+it could be deleted a moment later.

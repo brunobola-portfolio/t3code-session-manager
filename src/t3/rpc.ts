@@ -11,7 +11,7 @@ export interface Transport {
 /** ws URL per S1 §3. The ticket is URL-encoded; never log this URL. */
 export function buildWsUrl(origin: string, ticket: string): string {
   const base = parseLocalOrigin(origin);
-  if (!base) throw new T3AuthError("refusing to open a websocket to a non-local origin");
+  if (!base) throw new T3AuthError("refusing to open a websocket to a non-local origin", { step: "ticket", reason: "rejected" });
   registerSecret(ticket);
   const u = new URL("/ws", base);
   u.protocol = base.protocol === "https:" ? "wss:" : "ws:";

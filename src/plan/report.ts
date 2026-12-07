@@ -37,8 +37,9 @@ export const SKIP_EXPLANATION: Record<SkipReason, string> = {
   "t3-refused": "its folder is one T3 Code refuses to import (the home folder, Downloads, Documents/Codex, T3 Code's own); it is not moved to another project (`organize.folders` is \"skip\", or t3sm cannot copy Pi sessions)",
   "undecided": "in a category whose question was never answered (see Decisions pending); run `t3sm start` to choose",
   "orphaned-in-t3": "started in T3 Code, and its thread there was deleted, so T3 Code will not import it again; `organize.sessions.orphaned` is \"skip\" in config.json (set it to \"copy\", or answer the question in `t3sm start`, to bring it back as a copy)",
-  "t3-native-unknown": "started in T3 Code, but the transcript does not say which T3 thread it belongs to, so t3sm never copies it by itself; if T3 Code no longer shows it, bring it back with `t3sm recover <id>`",
+  "t3-native-unknown": "started in T3 Code; t3sm found no thread that names it, so it leaves it out; the conversation is still in Claude Code",
   "removed-in-t3": "no longer in T3 Code, and T3 Code refused to import it again; the conversation is still in its agent",
+  "deleted-in-t3": "its thread was deleted in T3 Code, so t3sm leaves it out; `t3sm recover <id>` brings it back",
 };
 
 /** What each `organize.decided` question is about (plan.md's Decisions pending table). */
@@ -324,7 +325,7 @@ export const SKIP_WORDS: Record<SkipReason, CliKey> = {
   "converted": "plan.skip.converted", "revision": "plan.skip.revision", "automated": "plan.skip.automated",
   "temp-folder": "plan.skip.tempFolder", "system-folder": "plan.skip.systemFolder", "t3-refused": "plan.skip.t3Refused",
   "undecided": "plan.skip.undecided", "orphaned-in-t3": "plan.skip.orphanedInT3", "t3-native-unknown": "plan.skip.t3NativeUnknown",
-  "removed-in-t3": "plan.skip.removedInT3",
+  "removed-in-t3": "plan.skip.removedInT3", "deleted-in-t3": "plan.skip.deletedInT3",
 };
 
 export interface TerminalSummaryOptions {

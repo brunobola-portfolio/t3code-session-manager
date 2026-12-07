@@ -29,9 +29,12 @@ let warned = false;
 /** Forget that the warning was given (tests). */
 export function resetElevatedWarning(): void { warned = false; }
 
-/** What a command installs, which the warning names: start (the schedule and the /t3sm commands), schedule, update. */
-export type ElevatedCommand = "start" | "schedule" | "update";
-const WARNING: Record<ElevatedCommand, CliKey> = { start: "elevated.start", schedule: "elevated.schedule", update: "elevated.update" };
+/**
+ * What a command installs or changes, which the warning names: start (the schedule and the /t3sm commands), schedule,
+ * update, and tidy (it deletes in the state folder of the user it runs as).
+ */
+export type ElevatedCommand = "start" | "schedule" | "update" | "tidy";
+const WARNING: Record<ElevatedCommand, CliKey> = { start: "elevated.start", schedule: "elevated.schedule", update: "elevated.update", tidy: "elevated.tidy" };
 
 /**
  * One line on stderr naming what `command` installs for this user only, at most once per process (`t3sm start` runs

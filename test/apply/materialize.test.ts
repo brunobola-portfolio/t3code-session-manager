@@ -154,6 +154,21 @@ test("materializeConversions: a read failure fails that session only; the others
   assert.ok(!existsSync(target(bad)));
 });
 
+test("materializeConversions: a source that cannot be read now (EBUSY, EPERM, EACCES: another program holds it, a OneDrive placeholder) is deferred source-busy, not failed; nothing is written", async () => {
+  for (const code of ["EBUSY", "EPERM", "EACCES"]) {
+    const e = setup();
+    const busy = e.item("ses_busy");
+    e.transcripts.set("ses_busy", Object.assign(new Error(`${code}: injected, read`), { code }));
+    const good = e.item("ses_good");
+    const r = await e.run([busy, good]);
+    assert.deepEqual(r.failed, [], code);
+    assert.deepEqual(r.deferred.map((d) => [d.item.session.nativeId, d.reason]), [["ses_busy", "source-busy"]], code);
+    assert.deepEqual(r.written, [target(good)]);
+    assert.ok(!existsSync(target(busy)));
+    assert.deepEqual(fileWritten(await e.journal.readAll()).map((x) => x.path), [target(good)]);
+  }
+});
+
 test("materializeConversions: never writes outside an account home's projects/<dir>/<uuid>.jsonl", async () => {
   const e = setup();
   const uuid = uuidV5("opencode:ses_x");

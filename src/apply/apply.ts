@@ -26,10 +26,11 @@ import { Journal, newRunId, pendingMtimePaths, recoverPendingMtimes } from "../c
 import { acquireLock } from "../core/lock.ts";
 import { normalizeCwd, pathKey, sameCwd } from "../core/paths.ts";
 import { cliT, type CliKey } from "../i18n/cli.ts";
-import { connectT3, type ProviderInstanceInfo } from "../t3/api.ts";
+import { connectT3, type ProviderInstanceInfo, type T3Thread } from "../t3/api.ts";
+import { heldThreads, rememberedThreads } from "../ops/threadSessions.ts";
 import { DEFAULT_ID, applyProjectDefaults, assertDefaultInstanceHome, defaultClaudeHome, driftError, ensureInstances, entryHome } from "../ops/accounts.ts";
 import { buildWaves, itemRoot, rootKey } from "./waves.ts";
-import { runWaves, type Progress, type WavesResult } from "./importer.ts";
+import { appendBeforeTimes, runWaves, type Progress, type WavesResult } from "./importer.ts";
 import { restoreSync, type BumpFile } from "./restore.ts";
 import {
   ApplyRefusal, PLAN_MAX_AGE_MS, STALE, STOP_SIGNALS, failureOf, nameFailures, type ApplyDeps, type ApplyResult, type DryRunReport, type SignalSource,
@@ -118,6 +119,7 @@ export async function applyPlan(planSource: Plan | (() => Promise<Plan>), deps: 
       if (plan.t3Version !== api.version) throw new ApplyRefusal(`T3 Code changed from ${plan.t3Version} to ${api.version} since the plan. ${STALE}`);
 
       // ---------- checks: nothing has been written yet ----------
+      const listedAt = now(); // before the listing (heldThreads' listedAt)
       const [projects, threads, providers] = await Promise.all([api.listProjects(), api.listThreads(), api.providerInstances()]);
       validateSnapshot(api.version, projects, threads, providers);
       // T3's default Claude instance must read the config account whose home is ~/.claude (matched by home, any id).
@@ -160,14 +162,19 @@ export async function applyPlan(planSource: Plan | (() => Promise<Plan>), deps: 
         accountHome: (id) => (Object.hasOwn(homes, id) ? homes[id] : undefined), warn: notice,
         knownId: (p) => knownIds.get(pathKey(p, platform)),
       });
-      // An item whose session T3 already holds in its other form (Codex: native vs converted thread) counts as in T3.
-      const threadIds0 = inT3ThreadIds(plan.items, threads);
+      // An item whose session T3 already holds in its other form (Codex: native vs converted thread), or that a listed
+      // thread is remembered naming (the memory only: details are read in the re-check), counts as in T3. `threads`
+      // stays as T3 Code listed it: what an import wave hides from T3 Code's importer is decided from the list alone
+      // (`listedIds0`), so a session only the memory holds is still parked (spec 2026-12-04 §5).
+      const held = await rememberedThreads(api, threads, { dir: deps.stateDir, now, listedAt });
+      const threadIds0 = inT3ThreadIds(plan.items, held);
+      const listedIds0 = inT3ThreadIds(plan.items, threads);
       const refs0 = new Set(threads.flatMap((t) => (t.nativeSessionId ? [`${t.instanceId}:${t.nativeSessionId}`] : [])));
       // A convert-import item is exposed through its converted transcript (written by an earlier run, or not yet).
       const pendingImports = plan.items.filter((i) => i.action.kind !== "skip" && !threadIds0.has(i.action.expectedThreadId)).map(asTargetItem);
       const pre = exposureIndex({
         entries: exposureOf(exposedItems, liveProviders, platform), items: pendingImports, platform, live,
-        inT3: (ids, rs) => ids.some((id) => threadIds0.has(id)) || rs.some((r) => refs0.has(r)),
+        inT3: (ids, rs) => ids.some((id) => listedIds0.has(id)) || rs.some((r) => refs0.has(r)),
       });
       const heldAtStart = new Set<string>();
       const rootsOf = new Map<string, string>();
@@ -205,6 +212,9 @@ export async function applyPlan(planSource: Plan | (() => Promise<Plan>), deps: 
         result.alreadyInT3 = liveIds.filter((id) => ids.has(id)).length;
         noteHeld();
         result.status = "noop";
+        // An earlier import T3 Code applied but never confirmed (answer lost, wave unverified) gets its `imported` record
+        // now, under that attempt's run: a session resumed before the next writing cycle would have no baseline.
+        if (!deps.dryRun) await backfillImported(journal, new Set(threads.map((t) => t.id)));
         if (deps.afterApply) await deps.afterApply({ api, journal, plan, result, runId: null, aborted: () => abort, onPendingFiles: (f) => { pendingFiles = f; } });
         return result;
       }
@@ -226,7 +236,7 @@ export async function applyPlan(planSource: Plan | (() => Promise<Plan>), deps: 
       // ---------- writes ----------
       const runId = deps.runId ?? newRunId(new Date(now()));
       result.runId = runId;
-      await journal.append({ t: "run-start", runId, at: new Date(now()).toISOString(), command: deps.command ?? `apply ${inputPlan.runId}${deps.only ? " --only" : ""}` });
+      await appendBeforeTimes(journal, { t: "run-start", runId, at: new Date(now()).toISOString(), command: deps.command ?? `apply ${inputPlan.runId}${deps.only ? " --only" : ""}` });
       await backfillImported(journal, new Set(threads.map((t) => t.id)));
       let waves: WavesResult | null = null;
       try {
@@ -246,9 +256,21 @@ export async function applyPlan(planSource: Plan | (() => Promise<Plan>), deps: 
         result.alreadyInT3 = liveItems.length - pending.length;
         const toImport = pending.filter((i) => i.action.kind === "import");
         let toConvert = pending.filter((i) => i.action.kind === "convert-import");
-        // Orphan copies: T3's thread lists are read once more before anything is written for them (steps.ts).
+        // Orphan copies: T3's thread lists are read once more before anything is written for them (steps.ts), with the
+        // details of the threads that changed (read and remembered; unattended sync: within the cycle's allowance).
         let orphanHeld = new Set<PlanItem>();
-        if ([...toConvert, ...heldItems].some(isOrphanCopy) && !abort) ({ toConvert, orphanHeld } = await recheckOrphans(api, toConvert, heldItems, result, notice, tr));
+        if ([...toConvert, ...heldItems].some(isOrphanCopy) && !abort) {
+          const relistedAt = now(); // recheckOrphans lists right after this
+          const claudeInstances = new Set(liveProviders.filter((p) => p.driver === "claudeAgent").map((p) => p.instanceId));
+          const hold = async (fresh: T3Thread[]): Promise<T3Thread[]> => {
+            const h = await heldThreads(api, fresh, {
+              dir: deps.stateDir, now, listedAt: relistedAt, save: true, limit: deps.detailLimit?.(), onProgress: deps.onReading, claudeInstances,
+            }).finally(() => deps.onReading?.end?.());
+            if (h.reset > 0) notice(tr("t3.reset"));
+            return h.threads;
+          };
+          ({ toConvert, orphanHeld } = await recheckOrphans(api, toConvert, heldItems, result, notice, tr, hold));
+        }
         // Rehome destination folders, before any copy is written; a folder that cannot be used fails its items only.
         let heldProjects = heldItems.filter((i) => !orphanHeld.has(i)); // held items whose project is still created (empty)
         if (deps.rehomeFolders && !abort) {
@@ -261,7 +283,7 @@ export async function applyPlan(planSource: Plan | (() => Promise<Plan>), deps: 
               const reason: ConvertFailReason = `target-folder: ${w}`;
               result.failed++;
               result.failures.push(failureOf(i, reason));
-              await journal.append({ t: "import-failed", runId, harness: i.session.harness, nativeId: i.session.nativeId, reason });
+              await appendBeforeTimes(journal, { t: "import-failed", runId, harness: i.session.harness, nativeId: i.session.nativeId, reason });
             }
             toConvert = toConvert.filter((i) => why(i) === undefined);
             heldProjects = heldProjects.filter((i) => why(i) === undefined);
@@ -274,7 +296,8 @@ export async function applyPlan(planSource: Plan | (() => Promise<Plan>), deps: 
           for (const { item, reason } of m.failed) {
             result.failed++;
             result.failures.push(failureOf(item, reason));
-            await journal.append({ t: "import-failed", runId, harness: item.session.harness, nativeId: item.session.nativeId, reason: `convert: ${reason}` });
+            // A full disk often shows here first (a converted transcript is the largest write): the journal's words, not "unexpected".
+            await appendBeforeTimes(journal, { t: "import-failed", runId, harness: item.session.harness, nativeId: item.session.nativeId, reason: `convert: ${reason}` });
           }
           toImport.push(...m.ready); // the converted transcript is now the item's file
         }

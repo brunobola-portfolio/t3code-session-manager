@@ -42,7 +42,7 @@ test("warnIfElevated: one localized line on stderr, once per process; nothing wh
   assert.equal(err.length, 1);
   assert.match(err[0]!, /Running as Administrator: the scheduled sync is registered for this user only/);
   // Each command names what it installs.
-  const said = async (c: "start" | "schedule" | "update", lang: "en" | "pt"): Promise<string> => {
+  const said = async (c: "start" | "schedule" | "update" | "tidy", lang: "en" | "pt"): Promise<string> => {
     resetElevatedWarning();
     const e: string[] = [];
     await warnIfElevated({ stderr: (s: string) => void e.push(s), lang }, async () => true, c);
@@ -53,6 +53,8 @@ test("warnIfElevated: one localized line on stderr, once per process; nothing wh
   assert.match(await said("start", "pt"), /A correr como Administrador: a configuração guiada instala/);
   assert.match(await said("schedule", "pt"), /a sincronização agendada fica registada só para este utilizador/);
   assert.match(await said("update", "pt"), /o t3sm é reinstalado com o npm deste utilizador/);
+  assert.match(await said("tidy", "en"), /Running as Administrator: tidy cleans up the state folder of this user/);
+  assert.match(await said("tidy", "pt"), /A correr como Administrador: o tidy arruma a pasta de estado deste utilizador/);
   resetElevatedWarning();
   const silent: string[] = [];
   await warnIfElevated({ stderr: (s: string) => void silent.push(s) }, async () => { throw new Error("x"); }, "start");

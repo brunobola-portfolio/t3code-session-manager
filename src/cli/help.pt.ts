@@ -34,6 +34,7 @@ Manter sincronizado
   t3sm schedule          Sincroniza em segundo plano: install [--watch], remove, restart, status
   t3sm merge             Traz para o T3 Code as sessões continuadas num terminal
   t3sm recover <id>      Traz de volta uma conversa começada no T3 Code cuja thread desapareceu
+  t3sm recover --deleted  Lista as conversas que começaste no T3 Code e apagaste (só leitura)
   t3sm cloud             Traz para este PC sessões do Claude Code da cloud (pull <id>, --all)
 
 Arrumar o T3 Code
@@ -45,6 +46,7 @@ Limpar e desfazer
   t3sm runs              Lista o que cada execução fez
   t3sm rollback          Desfaz uma execução (--run <id>)
   t3sm journal compact   Retira do diário os registos antigos de datas de ficheiros (guarda uma cópia)
+  t3sm tidy              Apaga pastas de execução antigas e compacta o diário, depois de mostrar o que faz
 
 Ajuda e manutenção
   t3sm help              O que uma mensagem quer dizer e o que fazer (t3sm help <tópico>)
@@ -62,17 +64,21 @@ export const COMMANDS: Record<string, string> = {
   doctor: `Uso: t3sm doctor [--json] [--repair]
 
 Verifica tudo aquilo de que o t3sm depende e diz o que corrigir: o Node, a pasta de estado, o config.json, o bloqueio,
-execuções interrompidas, o CLAUDE_CONFIG_DIR da shell, o T3 Code (a correr, versão, CLI, uma sessão só de leitura),
-as instâncias do Claude e a conta com que cada uma tem sessão iniciada (emails mascarados), contas encontradas nesta
-máquina que faltam no config.json, pastas de cópia de segurança e de quarentena, os agentes (Claude Code, Codex, Pi,
-OpenCode), os comandos /t3sm e a sincronização em segundo plano. Só leitura: abre uma sessão só de leitura no T3 Code
-e revoga-a antes de sair. Sai com 1 quando uma verificação falha.
+execuções interrompidas, o CLAUDE_CONFIG_DIR da shell, ficheiros temporários antigos que o t3sm deixou na sua pasta de
+estado (também em schedule/), linhas ilegíveis do diário, o que ocupam os ficheiros do t3sm (informação quando o
+\`t3sm tidy\` libertaria espaço; um t3-sessions.json acima de 5 MB é um aviso), o T3 Code (a correr, versão, CLI, uma
+sessão só de leitura), as instâncias do Claude e a conta com que cada uma tem sessão iniciada (emails mascarados),
+as cópias que o t3sm escreveu nos últimos 30 dias e que o T3 Code não aceitou, contas encontradas nesta máquina que
+faltam no config.json, pastas de cópia de segurança e de quarentena, os agentes (Claude Code, Codex, Pi, OpenCode), os
+comandos /t3sm e a sincronização em segundo plano. Só leitura: abre uma sessão só de leitura no T3 Code e revoga-a
+antes de sair. Sai com 1 quando uma verificação falha.
 
 Opções:
   --json     Escreve as verificações em JSON (sempre em inglês)
-  --repair   Repõe as datas dos ficheiros de conversa deixadas adiantadas por
-             uma execução interrompida (fica com o bloqueio; é a única coisa
-             que o doctor alguma vez escreve)
+  --repair   Repõe as datas dos ficheiros de conversa deixadas adiantadas por uma
+             execução interrompida (fica com o bloqueio) e apaga os ficheiros
+             temporários antigos das escritas do t3sm na sua pasta de estado; são as
+             únicas coisas que o doctor alguma vez escreve
 `,
   accounts: `Uso: t3sm accounts [--show-emails] [--allow-untested]
      t3sm accounts --init [--force] [--yes]
@@ -197,20 +203,30 @@ Exemplos:
   t3sm merge --all
 `,
   recover: `Uso: t3sm recover <id da sessão> [--yes | --dry-run] [--allow-untested]
+     t3sm recover --deleted [--json] [--allow-untested]
 
-Traz de volta uma conversa começada no T3 Code cuja thread do T3 Code desapareceu. O t3sm não o consegue saber sozinho
-quando a transcrição não indica nenhuma thread do T3 Code (o \`t3sm status\` lista essas conversas em Bom saber), por
-isso és tu a indicá-la. Recusa a menos que a conversa tenha começado no T3 Code e nenhuma thread do T3 Code que o t3sm
-vê a tenha. A conversa volta como cópia fiel com um id de sessão novo, importada para o seu projeto (fica no diário;
-desfaz-se com \`t3sm rollback --run <id> --archive-threads\`). O ficheiro original fica como está. Se a thread ainda
-existir no T3 Code, isto cria um duplicado. Num terminal mostra o que vai fazer e pergunta primeiro.
+Traz de volta uma conversa começada no T3 Code cuja thread do T3 Code desapareceu. Uma cuja transcrição não indica
+nenhuma thread nunca volta sozinha: quando o t3sm viu a thread apagada, o \`t3sm status\` indica-a em Bom saber; quando
+o t3sm não o consegue saber, só tu sabes se a thread desapareceu (\`t3sm help t3-native\`). Recusa a menos que a
+conversa tenha começado no T3 Code e nenhuma thread do T3 Code que o t3sm vê a tenha, e avisa quando há conversas do
+T3 Code por ler, porque uma delas a pode ter. A conversa volta como cópia fiel com um id de sessão novo, importada
+para o seu projeto (fica no diário; desfaz-se com \`t3sm rollback --run <id> --archive-threads\`). O ficheiro original
+fica como está. Se a thread ainda existir no T3 Code, isto cria um duplicado. Num terminal mostra o que vai fazer e
+pergunta primeiro.
+
+Com --deleted lista as conversas começadas no T3 Code que o t3sm viu apagadas lá, da mais recente para a mais antiga:
+o título, a pasta, a conta e a última atividade de cada uma, e o comando que a traz de volta. Não muda nada. Enquanto
+houver conversas do T3 Code por ler, não consegue saber quais foram apagadas, e di-lo em vez da lista.
 
 Opções:
   --yes              Não pergunta (obrigatório quando não há terminal)
   --dry-run          Só mostra o que faria
   --allow-untested   Sem aviso numa versão do T3 Code que o t3sm não testou (nunca bloqueia)
+  --deleted          Lista as conversas começadas no T3 Code e lá apagadas (só leitura)
+  --json             Com --deleted: a lista em JSON
 
 Exemplos:
+  t3sm recover --deleted
   t3sm recover 1a2b3c4d --dry-run
   t3sm recover 1a2b3c4d
 `,
@@ -297,10 +313,19 @@ agendador, por isso é cauteloso:
   - mais de sync.maxUnattendedImports (por omissão 200) por importar: nada é importado, uma linha diz para correr
     \`t3sm apply\` uma vez (mesmo com --quiet);
   - uma conta por omissão que escolheste no T3 Code nunca é substituída;
-  - nada para importar quer dizer nada escrito (nem entrada no diário, nem pasta de execução).
+  - sem ninguém a ver (--quiet, --watch ou sem terminal), lê os detalhes de no máximo 100 conversas do T3 Code por
+    ciclo para saber que sessões têm; as restantes esperam por ciclos seguintes (\`t3sm help t3-native\`);
+  - sem nada para importar nem conta por omissão a definir num projeto, o ciclo não cria pasta de execução e não
+    regista nenhuma execução no diário, a não ser que a passagem diária do histórico, uma cópia a seguir o original
+    ou uma junção escrevam alguma coisa.
 Sai com 3 quando o T3 Code não está a correr (em silêncio com --quiet), com 0 quando outra execução do t3sm tem o
 bloqueio, com 4 para um T3 Code incompatível, com 2 quando a instância do Claude por omissão do T3 Code lê outra pasta.
-Cada ciclo acrescenta uma linha (só contagens e ids de execução) a <estado>/logs/sync.log (rodado a 1 MiB, ficam 3).
+Um ciclo do vigilante ou do --quiet que falha porque o T3 Code esteve inacessível por pouco tempo ou a autenticação
+dele não respondeu corre mais uma vez ao fim de 5 segundos; um sync manual e um T3 Code fechado não se repetem
+(\`t3sm help watcher\`). Cada ciclo acrescenta uma linha (só contagens e ids de execução; uma de falha termina com
+step=, reason= ou errno=, nunca com uma mensagem) a <estado>/logs/sync.log (rodado a 1 MiB, ficam 3).
+Um ciclo que encontre muito menos conversas no T3 Code do que as que o t3sm recorda trata isso como uma reposição e
+acrescenta também uma linha t3-reset antes da sua.
 
 Opções:
   --quiet            Nada no ecrã a não ser um erro numa linha (saída 2/4/1/5)
@@ -556,9 +581,14 @@ continuadas duas vezes; cópias à espera de uma pasta; alterações que a últi
 fazer. Bom saber (nunca uma necessidade): uma atualização recente, uma atualização desfeita (a versão anterior voltou
 a correr: o t3sm recuperou sozinho), uma versão mais recente que não foi
 instalada (uma versão maior só é anunciada: o t3sm nunca a instala sozinho), projetos à espera porque uma conversa
-está em uso, conversas começadas no T3 Code que o t3sm deixa de fora. Depois a última e a próxima sincronização, a
-última execução de organize e se o T3 Code está a correr. Estritamente só de leitura: sem bloqueio, sem escrever no
-diário nem na cache, e nunca se liga ao T3 Code (só lê o ficheiro de execução do T3).
+está em uso, conversas começadas no T3 Code que o t3sm deixa de fora (as apagadas lá, com o comando que recupera uma,
+e as que não associou a nenhuma thread), e quantas conversas do T3 Code faltam ler ou não foi possível ler, e uma falha que o ciclo seguinte em segundo plano
+curou ("O T3 Code não estava acessível às 14:05; o ciclo seguinte funcionou.", durante 24 horas), e os ficheiros do
+próprio t3sm: quando o \`t3sm tidy\` libertaria espaço (a pasta de estado do t3sm com mais de 100 MB ou o diário com
+mais de 20 MB), a cache de descoberta acima do limite de 50 MB (durante 24 horas) e um t3-sessions.json com mais de
+5 MB. Depois a última e a próxima sincronização, a última execução de organize, o que ocupam os ficheiros do t3sm e
+se o T3 Code está a correr. Estritamente só de
+leitura: sem bloqueio, sem escrever no diário nem na cache, e nunca se liga ao T3 Code (só lê o ficheiro de execução do T3).
 
 Sai com 0, ou com 10 quando alguma coisa precisa de ti (para um script ou uma notificação saberem); 10 não é um erro.
 2 para um erro de uso.
@@ -580,8 +610,14 @@ Opções:
              update             { installed, available, failure, lastInstalled }
              runInProgress      { pid, startedAt } ou null
              lastOrganize       { runId, at, changes, reverted, rolledBackBy } ou null
+             transient          { at, step, reason } ou null (uma falha que o ciclo seguinte resolveu, há menos de 24 horas)
              plugin             [{ account, state: installed|outdated|missing, version }] (os comandos /t3sm)
              t3Code             { running, version }
+             disk               { total, journal, backups, runs, cache, logs, t3Sessions, other, cacheEvictedAt } ou null
+                                (os ficheiros do t3sm em bytes, e a última limpeza da cache de descoberta; null se não foi possível medi-los)
+             refusedCopies      { copies: [{ harness, nativeId, folder, copyId, runId }], unread, source: "plan" | "sync", at }
+                                ou null (cópias que o t3sm escreveu e o T3 Code não aceitou; folder é um nome, nunca um caminho;
+                                mantém as cópias cuja conversa outro item já indica, que o item deixa de fora)
 `,
   journal: `Uso: t3sm journal compact [--older-than <dias>] [--yes | --dry-run]
 
@@ -602,6 +638,30 @@ Opções:
 Exemplos:
   t3sm journal compact --dry-run
   t3sm journal compact --older-than 180
+`,
+  tidy: `Uso: t3sm tidy [--runs | --journal] [--yes | --dry-run] [--json]
+
+Mantém pequena a pasta de estado do próprio t3sm. O tidy mostra primeiro o que faria e quanto ocupa agora a pasta de
+estado, pergunta, e depois faz dois passos:
+  - Execuções: apaga as pastas de execução em runs/ (uma por cada \`t3sm plan\` e \`t3sm sync\`) com mais de 30 dias,
+    para além das 20 mais recentes. Nunca apaga a pasta do plano mais recente, a de uma execução de que o diário ainda
+    precisa, nem uma pasta com algo que o t3sm não escreveu (um ficheiro marcador do OneDrive também a mantém). Cada
+    pasta é apagada ficheiro a ficheiro, nunca de forma recursiva. Este passo não fica no diário: não aparece no
+    \`t3sm runs\` e o \`t3sm rollback\` não o desfaz.
+  - Diário: o que o \`t3sm journal compact\` faz com os seus 90 dias por omissão, só quando isso poupa pelo menos 1 MB. O
+    diário tal como estava fica numa cópia de segurança ao lado (o t3sm nunca a apaga).
+Corre-o à mão: a sincronização em segundo plano nunca arruma. Mais: t3sm help tidy.
+
+Opções:
+  --runs       Só as pastas de execução
+  --journal    Só o diário
+  --yes        Não pede confirmação (obrigatório fora de um terminal, e com --json)
+  --dry-run    Só mostra o que seria apagado e compactado
+  --json       Escreve o plano, e depois de --yes o que foi feito, em JSON (chaves em inglês)
+
+Exemplos:
+  t3sm tidy --dry-run
+  t3sm tidy --runs --yes
 `,
   scan: `Uso: t3sm scan [--json]
 
@@ -624,8 +684,10 @@ Opções:
   plan: `Uso: t3sm plan [--json] [--html] [--allow-untested]
 
 Liga-se ao T3 Code em execução (só leitura), encontra as sessões e escreve o plano de importação em
-<estado>/runs/<runId>/plan.md e plan.json. Também atualiza a cache de descoberta do t3sm e, na primeira vez, guarda as
-contas detetadas em <estado>/config.json. O T3 Code e os ficheiros das sessões não mudam.
+<estado>/runs/<runId>/plan.md e plan.json. Também atualiza a cache de descoberta do t3sm, guarda que sessões têm as
+conversas do Claude no T3 Code (<estado>/t3-sessions.json: só ids e horas, mais marcas para uma leitura falhada e para
+uma conversa que o T3 Code deixou de listar; sem títulos, caminhos nem conteúdo) e, na primeira vez, guarda as contas detetadas em <estado>/config.json. O T3 Code e os
+ficheiros das sessões não mudam.
 
 Opções:
   --json             Escreve o plano em JSON em vez do resumo

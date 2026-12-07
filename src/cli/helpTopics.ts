@@ -6,7 +6,7 @@
 /** Every topic a screen may name. */
 export const HELP_TOPICS = [
   "not-imported", "t3-native", "orphaned", "held", "decisions", "history", "updates", "watcher", "cwd-unreadable",
-  "instance-unavailable", "project-mismatch", "convert", "ai-titles", "cloud", "errors",
+  "instance-unavailable", "project-mismatch", "convert", "ai-titles", "cloud", "tidy", "errors",
 ] as const;
 
 export type HelpTopic = (typeof HELP_TOPICS)[number];
@@ -33,8 +33,9 @@ const KIND_TOPIC: Record<ReasonKind, HelpTopic> = {
 
 /**
  * The topic for a reason code: an import failure (`not-imported`, `cwd-unreadable-in-t3`, a conversion's `read-failed:
- * ...`), a skip or plan reason (`orphaned-in-t3`, `t3-native-unknown`, `undecided`, `project-in-use`), or a status area
- * (`watcher`, `update-failed`, `history`). Anything unknown gets the general "errors" topic.
+ * ...`), a skip or plan reason (`orphaned-in-t3`, `t3-native-unknown`, `deleted-in-t3`, `undecided`, `project-in-use`),
+ * or a status area (`watcher`, `update-failed`, `history`, `refused-copies`, and the disk items `state-size`,
+ * `cache-evicted`, `t3-sessions-size`). Anything unknown gets the general "errors" topic.
  */
 export function helpTopicFor(reason: string): HelpTopic {
   const kind = reasonKind(reason);
@@ -43,12 +44,13 @@ export function helpTopicFor(reason: string): HelpTopic {
   if (r === "cwd-unreadable" || r === "no-cwd") return "cwd-unreadable";
   if (r === "harness-unavailable") return "instance-unavailable";
   if (r === "orphaned-in-t3" || r === "orphaned") return "orphaned";
-  if (r === "removed-in-t3") return "not-imported";
-  if (r === "t3-native-unknown" || r === "t3-native") return "t3-native";
+  if (r === "removed-in-t3" || r === "refused-copies") return "not-imported";
+  if (r === "t3-native-unknown" || r === "deleted-in-t3" || r === "t3-native") return "t3-native";
   if (r === "held" || r === "project-in-use" || r === "active" || r === "in-use") return "held";
   if (r === "undecided" || r === "decisions") return "decisions";
   if (r === "history" || r.startsWith("history:")) return "history";
   if (r === "cloud" || r.startsWith("cloud")) return "cloud";
+  if (r === "tidy" || r === "state-size" || r === "cache-evicted" || r === "t3-sessions-size") return "tidy";
   if (r === "updates" || r.startsWith("update")) return "updates";
   if (r === "watcher" || r.startsWith("watcher") || r === "sync-failing") return "watcher";
   return "errors";

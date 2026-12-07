@@ -23,8 +23,9 @@ several. `t3sm` is the command you install once ([install.md](../install.md)); `
 - Sessions whose folder no longer exists (`cwd-missing`), sessions with a non-UUID id or only hidden records, files
   written in the last 10 minutes (they come with the next run), copies in `.bak` folders and mirror copies of a
   session kept in another account. `plan.md` lists each one with its reason.
-- Sessions started in T3 Code: they are already there, and t3sm never imports them again. One whose T3 Code thread
-  you deleted comes back as a copy after a yes in `t3sm start` (`organize.sessions.orphaned`).
+- Sessions started in T3 Code: they are already there, and t3sm never imports them again. One that names its T3 Code
+  thread, which you deleted, comes back as a copy after a yes in `t3sm start` (`organize.sessions.orphaned`). One that
+  names none comes back only with `t3sm recover <session id>`, which `t3sm status` offers for those t3sm saw deleted.
 - Until you answer `t3sm start`'s questions: sessions in temp and system folders and automated (Agent SDK) sessions,
   which are skipped by default.
 - Tool activity (commands run, files edited) in the timeline: T3 Code imports the conversation text. Only the last 200

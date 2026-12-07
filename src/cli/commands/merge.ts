@@ -14,7 +14,7 @@ import type { SourceAdapter } from "../../sources/types.ts";
 import {
   FAILED_REASONS, executeMerges, findMergeCandidates, setMergePending, type OrphanedWork, type MergeCandidate, type MergeDeps, type MergeSkip, type MergeSkipReason, type MergedSession,
 } from "../../ops/merge.ts";
-import { freshPlan } from "./plan.ts";
+import { freshPlan, readingLine } from "./plan.ts";
 import { parseFlags } from "./quarantine.ts";
 import { cliUi, confirm, type CliKey, type CliUi } from "../ui.ts";
 import { flagsOf } from "../flags.ts";
@@ -159,7 +159,8 @@ export async function mergeCommand(args: string[], io: Io, deps: MergeCommandDep
     const api = await connect(home, { allowUntested: p.flags.has("--allow-untested"), manageProviders: false, onNotice: notice });
     try {
       const fp = await freshPlan(api, {
-        home, env: io.env, now, adapters: deps.adapters, existsDir: deps.existsDir, missingConfig: "memory", onNotice: notice, readOnly: listOnly,
+        home, env: io.env, now, adapters: deps.adapters, existsDir: deps.existsDir, lang: io.lang, missingConfig: "memory", onNotice: notice, readOnly: listOnly,
+        sessions: { save: !listOnly, onProgress: readingLine(io) },
       });
       let runId: string | null = null;
       const mdeps: MergeDeps = {

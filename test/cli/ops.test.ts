@@ -1,9 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { main, type Io } from "../../src/cli/main.ts";
 import { quarantineCommand, dedupeCommand } from "../../src/cli/commands/quarantine.ts";
+import { planCommand } from "../../src/cli/commands/plan.ts";
+import { saveSessionMemory } from "../../src/core/t3Sessions.ts";
+import type { Plan } from "../../src/core/types.ts";
 import { rollbackCommand, runsCommand } from "../../src/cli/commands/rollback.ts";
 import { acquireLock } from "../../src/core/lock.ts";
 import { QUARANTINE_DIR } from "../../src/ops/quarantine.ts";
@@ -149,6 +152,23 @@ test("rollback --run with an unknown id exits 2", async () => {
   assert.match(f.err(), /nope/);
 });
 
+test("runs and rollback read past journal entries whose fields have the wrong type (a hand edit, a damaged line): no unexpected error", async () => {
+  const t = tempRoot();
+  const r = "20261102-000000-bad1";
+  mkdirSync(t.state, { recursive: true });
+  writeFileSync(join(t.state, "journal.jsonl"), [
+    { t: "run-start", runId: r, at: "2026-11-02T00:00:00.000Z", command: "cloud pull" },
+    { t: "cloud-code-forwarded", runId: r },
+    { t: "run-end", runId: r, at: "2026-11-02T00:00:01.000Z", status: 9 },
+  ].map((e) => JSON.stringify(e) + "\n").join(""));
+  const runs = fakeIo(t.state);
+  assert.equal(await runsCommand([], runs.io, { home: t.root }), 0, runs.err());
+  assert.match(runs.out(), new RegExp(r));
+  const dry = fakeIo(t.state);
+  assert.equal(await rollbackCommand(["--dry-run", "--run", r], dry.io, { home: t.root, connect: down }), 0, dry.err());
+  assert.doesNotMatch(dry.out(), /brought up to date/, "an entry without its folder, branch and commit is not described");
+});
+
 test("rollback with an empty journal: nothing to roll back, exit 0", async () => {
   const t = tempRoot();
   const f = fakeIo(t.state);
@@ -257,7 +277,7 @@ test("rollback of an organize run on T3 Code 0.2.0 proceeds with exactly one war
   const b = fakeIo(t.state);
   assert.equal(await rollbackCommand(["--yes", "--run", "org1"], b.io, { home: t.root, connect }), 0, b.err());
   assert.deepEqual(warnings(b.err()), [
-    "Warning: T3 Code 0.2.0 has not been tested with t3sm (tested: 0.1.8-nightly.20261105.4218, 0.1.9-nightly.20261110.4465, 0.1.10-nightly.20261113.4630, 0.1.12-nightly.20261122.5111, 0.1.14-nightly.20261203.5651). Proceeding; every change is journaled and can be undone with t3sm rollback.",
+    "Warning: T3 Code 0.2.0 has not been tested with t3sm (tested: 0.1.8-nightly.20261105.4218, 0.1.9-nightly.20261110.4465, 0.1.10-nightly.20261113.4630, 0.1.12-nightly.20261122.5111, 0.1.14-nightly.20261203.5651, 0.1.14-nightly.20261205.5766). Proceeding; every change is journaled and can be undone with t3sm rollback.",
   ]);
   assert.equal(f.threads.get("import:claudeAgent:a1")!.archived, false);
   assert.equal(f.projects[0]!.pinned, false);
@@ -323,4 +343,74 @@ test("rollback asks T3 Code for settings:write only to put T3 Code's own option 
   assert.equal(await rollbackCommand(["--yes", "--run", "org3"], b.io, { home: t.root, connect }), 0, b.err());
   assert.deepEqual(seen.splice(0), ["false/true"]);
   assert.equal(f.autoSettleDays, 7);
+});
+
+// ---------- the reading of T3 Code's own conversations (spec 2026-12-04) ----------
+
+/** A temp home, a config.json and a fake T3 Code with `n` threads it started itself; `run` is `t3sm plan`. */
+function planWorld(n: number) {
+  const t = tempRoot();
+  const f = fakeT3();
+  (f.api as { getConfig: unknown }).getConfig = async () => ({ settings: { providerInstances: { claudeAgent: { driver: "claudeAgent", config: { homePath: t.home } } } }, providers: [] });
+  for (let i = 0; i < n; i++) {
+    f.threads.set(`own-${i}`, { id: `own-${i}`, projectId: "p1", instanceId: "claudeAgent", archived: false, title: "t", changedAt: "2026-01-01T00:00:00.000Z", updatedAt: 0 });
+  }
+  mkdirSync(t.state, { recursive: true });
+  writeFileSync(join(t.state, "config.json"), JSON.stringify({ version: 1, accounts: [{ id: "claudeAgent", home: "~/.claude", displayName: "Claude", accentColor: null }], defaultAccount: "claudeAgent", routes: [] }));
+  const run = async (over: Partial<Io> = {}) => {
+    const c = fakeIo(t.state, over);
+    assert.equal(await planCommand(["--json"], c.io, { home: t.root, connect: async () => f.api, adapters: [] }), 0, c.err());
+    return { err: c.err(), plan: JSON.parse(c.out()) as Plan };
+  };
+  return { t, f, run };
+}
+
+const times = (text: string, line: string): number => text.split(line).length - 1;
+
+for (const [lang, line] of [["en", "Reading 21 T3 Code conversations."], ["pt", "A ler 21 conversas do T3 Code."]] as const) {
+  test(`plan prints one reading line without a terminal when more than 20 threads need reading (${lang})`, async () => {
+    const w = planWorld(21);
+    const first = await w.run({ lang });
+    assert.equal(times(first.err, `${line}\n`), 1, first.err);
+    assert.deepEqual(first.plan.t3Sessions, { unread: 0, unreadable: 0 });
+    assert.equal(w.f.detailCalls.length, 21);
+    assert.ok(existsSync(join(w.t.state, "t3-sessions.json")), "plan remembers what it read");
+    assert.doesNotMatch((await w.run({ lang })).err, /T3 Code/, "nothing left to read, nothing said");
+  });
+}
+
+test("plan says nothing about reading 20 threads or fewer", async () => {
+  const w = planWorld(20);
+  assert.doesNotMatch((await w.run()).err, /T3 Code conversations/);
+  assert.equal(w.f.detailCalls.length, 20);
+});
+
+test("plan on a terminal redraws one reading line, and closes it when T3 Code stops answering", async () => {
+  const caps = { color: 0 as const, unicode: false, isTTY: true, cursor: true, columns: 80 };
+  const w = planWorld(21);
+  const all = (await w.run({ isTTY: true, caps })).err;
+  assert.ok(all.startsWith("\rReading T3 Code conversations: 1 of 21\x1b[K\rReading T3 Code conversations: 2 of 21\x1b[K"), JSON.stringify(all.slice(0, 120)));
+  assert.ok(all.endsWith("\rReading T3 Code conversations: 21 of 21\x1b[K\n"), JSON.stringify(all.slice(-80)));
+  assert.doesNotMatch(all, /Reading 21/);
+  const silent = planWorld(30);
+  for (const id of silent.f.threads.keys()) silent.f.details.set(id, "unreachable");
+  const cut = await silent.run({ isTTY: true, caps });
+  // Stopped after the 5th unreachable read; the 3 requests already sent beside it (4 at a time) are committed too.
+  assert.ok(cut.err.endsWith("\rReading T3 Code conversations: 8 of 30\x1b[K\n"), JSON.stringify(cut.err.slice(-80)));
+  assert.deepEqual(cut.plan.t3Sessions, { unread: 30, unreadable: 8 });
+});
+
+test("plan says once that T3 Code lists far fewer conversations than t3sm remembers", async () => {
+  const w = planWorld(0);
+  const threads = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`old-${i}`, { changedAt: "2026-01-01T00:00:00.000Z", readAt: 1000, sessions: [] }]));
+  await saveSessionMemory(w.t.state, { environmentId: "env-test", threads });
+  const first = await w.run({ lang: "pt" });
+  assert.equal(times(first.err, "O T3 Code lista muito menos conversas do que as que o t3sm recorda. O t3sm trata isto como uma reposição e não dá nenhuma como apagada.\n"), 1, first.err);
+  const english = "T3 Code lists far fewer conversations than t3sm remembers. t3sm takes this for a reset and counts none of them as deleted.";
+  assert.equal(first.plan.warnings.filter((x) => x === english).length, 1, "plan.warnings stays English");
+  const planDir = join(w.t.state, "runs", first.plan.runId);
+  assert.match(readFileSync(join(planDir, "plan.md"), "utf8"), /lists far fewer conversations/);
+  const again = await w.run({ lang: "pt" });
+  assert.doesNotMatch(again.err, /reposição/);
+  assert.ok(!again.plan.warnings.includes(english));
 });

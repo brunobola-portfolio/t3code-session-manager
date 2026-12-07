@@ -51,7 +51,7 @@ async function* files(env: Env, onError: (path: string, error: string) => void):
   const sessions = join(codexHome(env), "sessions");
   const names = async (dir: string, want: "dir" | "file"): Promise<string[]> => {
     const out: string[] = [];
-    for (const d of await listDir(dir)) if ((await entryKind(dir, d, onError)) === want) out.push(d.name);
+    for (const d of await listDir(dir, onError)) if ((await entryKind(dir, d, onError)) === want) out.push(d.name);
     return out.sort().reverse();
   };
   for (const y of await names(sessions, "dir")) {

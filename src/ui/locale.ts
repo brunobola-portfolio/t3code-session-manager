@@ -12,8 +12,12 @@ import type { Lang } from "../assistant/i18n.ts";
 export interface Fmt {
   n(x: number): string;
   date(iso: string): string;
+  /** The clock time of a moment, "14:05" in both languages. */
+  time(iso: string): string;
   ago(iso: string): string;
   dur(ms: number): string;
+  /** A size in bytes the way formatSize words it. */
+  size(bytes: number): string;
 }
 
 const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -30,13 +34,34 @@ function partsOf(ms: number, timeZone: string | undefined): Parts {
 
 const pad2 = (x: number): string => String(x).padStart(2, "0");
 
+/** The digits of a whole number grouped by thousands, with a plain space (pt) or a comma (en); the same as Fmt.n. */
+function groupDigits(whole: number, pt: boolean): string {
+  const r = Math.round(whole);
+  const digits = String(Math.abs(r)).replace(/\B(?=(\d{3})+(?!\d))/g, pt ? " " : ",");
+  return (r < 0 ? "-" : "") + digits;
+}
+
+const KB = 1024;
+const MB = KB * KB;
+const GB = MB * KB;
+
+/**
+ * A size in bytes, base 1024: "0 KB" for nothing, "1 KB" for anything under a KB, whole KB under a MB ("1,023 KB"),
+ * whole MB under a GB, and from a GB one decimal ("4.5 GB", Portuguese "4,5 GB"). The whole part is grouped like Fmt.n.
+ */
+export function formatSize(bytes: number, lang: Lang): string {
+  const pt = lang === "pt";
+  if (!(bytes > 0)) return "0 KB";
+  if (bytes < KB) return "1 KB";
+  if (bytes < MB) return `${groupDigits(bytes / KB, pt)} KB`;
+  if (bytes < GB) return `${groupDigits(bytes / MB, pt)} MB`;
+  const [whole = "0", decimal = "0"] = (bytes / GB).toFixed(1).split(".");
+  return `${groupDigits(Number(whole), pt)}${pt ? "," : "."}${decimal} GB`;
+}
+
 export function makeFmt(lang: Lang, now: () => number, timeZone?: string): Fmt {
   const pt = lang === "pt";
-  const n = (x: number): string => {
-    const r = Math.round(x);
-    const digits = String(Math.abs(r)).replace(/\B(?=(\d{3})+(?!\d))/g, pt ? " " : ",");
-    return (r < 0 ? "-" : "") + digits;
-  };
+  const n = (x: number): string => groupDigits(x, pt);
   const date = (iso: string): string => {
     const t = Date.parse(iso);
     if (Number.isNaN(t)) return iso;
@@ -45,6 +70,12 @@ export function makeFmt(lang: Lang, now: () => number, timeZone?: string): Fmt {
     if (pt) return thisYear ? `${pad2(p.day)}/${pad2(p.month)} às ${p.hour}:${p.minute}` : `${pad2(p.day)}/${pad2(p.month)}/${p.year}`;
     const md = `${MONTHS_EN[p.month - 1]} ${p.day}`;
     return thisYear ? `${md}, ${p.hour}:${p.minute}` : `${md}, ${p.year}`;
+  };
+  const time = (iso: string): string => {
+    const t = Date.parse(iso);
+    if (Number.isNaN(t)) return iso;
+    const p = partsOf(t, timeZone);
+    return `${p.hour}:${p.minute}`;
   };
   const ago = (iso: string): string => {
     const t = Date.parse(iso);
@@ -69,5 +100,5 @@ export function makeFmt(lang: Lang, now: () => number, timeZone?: string): Fmt {
     if (m > 0) return `${m} min ${pad2(s)} s`;
     return `${s} s`;
   };
-  return { n, date, ago, dur };
+  return { n, date, time, ago, dur, size: (bytes) => formatSize(bytes, lang) };
 }

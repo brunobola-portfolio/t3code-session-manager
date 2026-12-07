@@ -5,6 +5,7 @@ export const TESTED_VERSIONS: readonly string[] = Object.freeze([
   "0.1.10-nightly.20261113.4630", // spike S6 + two real imports, 2026-11-14
   "0.1.12-nightly.20261122.5111", // live tests (apply, merge, organize with --ai-titles, S8), 2026-11-22
   "0.1.14-nightly.20261203.5651", // live tests (apply with import dates, merge, S7a, S8, S8b), 2026-12-03
+  "0.1.14-nightly.20261205.5766", // live tests (apply, convert, merge, organize, S7a, S7b, S8, S8b, cloud), 2026-12-07
 ]);
 
 export type Compat = "tested" | "same-minor" | "untested";

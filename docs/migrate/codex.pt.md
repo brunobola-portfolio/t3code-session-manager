@@ -28,8 +28,8 @@
 ## O que não é
 
 - Sessões comprimidas com mais de 512 MiB depois de descomprimidas, ou com uma linha de mais de 64 MiB (`too-large`),
-  e ficheiros comprimidos que não se conseguem ler por completo (corrompidos ou cortados; o `scan` conta-os como erros
-  de leitura).
+  e ficheiros comprimidos que o t3sm não consegue ler ou perceber, ou que estão numa pasta que não tem permissão para
+  abrir (verifica as permissões das pastas de sessões do Codex; o `scan` conta-os como erros de leitura, não os lista).
 - Um segundo ficheiro de rollout da mesma sessão (uma cópia simples e uma comprimida, ou um ficheiro `<id>_<filho>`
   que o Codex escreve por exemplo para um sub-agente): um ficheiro é importado, os outros aparecem no plano como
   `duplicate`.

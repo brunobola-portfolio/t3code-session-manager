@@ -65,6 +65,14 @@ export interface ApplyDeps {
    * false: nothing is written (status "declined"). Omitted: proceed (--yes).
    */
   confirm?: (plan: Plan, held: { roots: string[]; sessions: number }, extra: { foldersToCreate: string[] }) => Promise<boolean>;
+  /**
+   * At most this many T3 Code thread details the re-check before orphan copies reads (heldThreads), asked at the re-check,
+   * after the plan was built (unattended `sync`: what its plan left of the cycle's allowance). Absent or undefined: all
+   * that are missing.
+   */
+  detailLimit?: () => number | undefined;
+  /** Progress of those reads (cli/commands/plan.ts readingLine); its `end`, when it has one, closes the line. */
+  onReading?: ((done: number, total: number) => void) & { end?: () => void };
   /** One line per wave (progressLine: English, for logs and `--verbose`). */
   onProgress?: (line: string) => void;
   /** Once, right before the first wave: how many conversations the waves will import, into how many projects. */
@@ -85,7 +93,8 @@ export interface ApplyDeps {
   command?: string;
   /**
    * `sync`: when the checked plan has nothing to write (no instance, no pending import, no default to change), return
-   * status "noop" without a single write (no run-start/run-end entries).
+   * status "noop" without a run (no run-start/run-end entries). Its only possible write: the `imported` record of an
+   * earlier import T3 Code holds but never confirmed (backfillImported, under that attempt's own run).
    */
   noopWithoutWrites?: boolean;
   /**

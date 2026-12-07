@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { buildPlan, type PlanInput } from "../../src/plan/planner.ts";
+import { buildPlan, orphanUuid, type PlanInput } from "../../src/plan/planner.ts";
 import type { CopyRelation } from "../../src/plan/dedupe.ts";
 import type { Config, DiscoveredSession, InstanceSpec, JournalEntry, OrganizeConfig, Plan, PlanItem, SessionFlag } from "../../src/core/types.ts";
 import type { T3Project, T3Thread } from "../../src/t3/api.ts";
@@ -20,6 +20,8 @@ interface Over {
   missing?: string[]; pins?: Record<string, string>; compare?: Record<string, CopyRelation>;
   labels?: Record<string, string[]>;
   folderEnv?: FolderEnv; lang?: "en" | "pt";
+  /** Session ids proven deleted in T3 Code (heldThreads' `deleted`). */
+  deleted?: ReadonlySet<string>;
 }
 
 /** Deterministic folder classification for every planner test (never the machine's real tmpdir / env). */
@@ -32,7 +34,10 @@ const FENV: FolderEnv = {
 function input(o: Over): PlanInput {
   return {
     sessions: o.sessions, config: cfg(o.config),
-    t3: { version: "0.1.9", projects: o.projects ?? [], threads: o.threads ?? [], instances: o.instances ?? [personal, org], providers: o.providers ?? providers },
+    t3: {
+      version: "0.1.9", projects: o.projects ?? [], threads: o.threads ?? [], instances: o.instances ?? [personal, org], providers: o.providers ?? providers,
+      ...(o.deleted ? { deleted: o.deleted } : {}),
+    },
     journal: o.journal ?? [], now: NOW, runId: "run-1",
     existsDir: async (p) => !(o.missing ?? []).some((m) => m.toLowerCase() === p.toLowerCase()),
     readVscodePin: async (root) => o.pins?.[root] ?? null,
@@ -633,6 +638,18 @@ test("buildPlan: a converted transcript rediscovered by the Claude adapter is sk
   assert.equal(only(p3).action.kind, "import");
 });
 
+test("buildPlan: a copy T3 Code never took (written, no import, no thread) is imported again through its OpenCode session, with the same uuid", async () => {
+  const oc = sess({ harness: "opencode", nativeId: "ses_3", accountId: null });
+  const first = only(await plan({ sessions: [oc] }));
+  if (first.action.kind !== "convert-import") throw new Error("expected convert-import");
+  const claudeCopy = sess({ nativeId: first.action.uuid, path: first.action.targetFile, accountId: "claudeAgent" });
+  const journal: JournalEntry[] = [{ t: "file-written", runId: "r0", path: first.action.targetFile, sha256: "0".repeat(64), mtimeMs: 1,
+    source: { harness: "opencode", nativeId: "ses_3", updatedAt: oc.updatedAt, messageCount: oc.messageCount } }];
+  const p = await plan({ sessions: [oc, claudeCopy], journal });
+  assert.deepEqual(p.items.find((i) => i.session === oc)!.action, first.action);
+  assert.deepEqual(p.items.find((i) => i.session === claudeCopy)!.action, { kind: "skip", reason: "converted" });
+});
+
 test("buildPlan: a converted transcript already in T3 is the Claude session it became: already-in-t3, continued-outside-t3 after terminal work", async () => {
   const oc = sess({ harness: "opencode", nativeId: "ses_2", accountId: null });
   const first = only(await plan({ sessions: [oc] }));
@@ -1224,4 +1241,120 @@ test("recover ignores removed-in-t3: asked for by name, the copy is planned", as
   const u = uuidV5(`claude-orphan:${s.nativeId}`);
   const p = await buildPlan({ ...input({ sessions: [s], journal: [gone(s, `import:claudeAgent:${u}`), refused(s)] }), recover: new Set([s.nativeId]) });
   assert.equal(only(p).action.kind, "convert-import");
+});
+
+// ---------- what T3 Code's threads are remembered to hold (spec 2026-12-04 §4) ----------
+const ORPHAN_SKIP: Partial<Config> = { organize: { decided: ["orphaned"], sessions: { automated: "skip", orphaned: "skip" } } };
+const ORPHAN_COPY: Partial<Config> = { organize: { decided: ["orphaned"], sessions: { automated: "skip", orphaned: "copy" } } };
+const noCopy = (p: Plan): void => assert.equal(p.items.some((i) => i.action.kind === "convert-import"), false);
+
+test("a thread whose remembered sessions name it holds it", async () => {
+  const s = t3sess(undefined);
+  const held = thread(uuid(7101), { projectId: "p-app", sessionIds: [uuid(7102), s.nativeId] });
+  const p = await plan({ sessions: [s], threads: [held], projects: [project("p-app", "C:/work/app")] });
+  assert.deepEqual([only(p).action, only(p).notes], [{ kind: "skip", reason: "already-in-t3" }, ["started-in-t3"]]);
+  // A remembered id only says T3 Code holds it: it never picks a project whose account default `apply` would write.
+  assert.deepEqual([p.projectAccounts, p.projectDefaults], [[], []], "no project counted from the memory");
+  // Held by its handoff (the list), its thread's project counts, as before.
+  const listed = await plan({ sessions: [t3sess(held.id)], threads: [held], projects: [project("p-app", "C:/work/app")] });
+  assert.deepEqual(listed.projectAccounts.map((a) => a.root), ["C:/work/app"]);
+  // Held beats proven deleted (spec §4: step 1 before step 3).
+  const both = only(await plan({ sessions: [s], threads: [held], projects: [project("p-app", "C:/work/app")], deleted: new Set([s.nativeId]) }));
+  assert.deepEqual(both.action, { kind: "skip", reason: "already-in-t3" });
+  // And beats `t3sm recover`: never a second copy of a conversation T3 Code holds.
+  const rec = only(await buildPlan({ ...input({ sessions: [s], threads: [held] }), recover: new Set([s.nativeId]) }));
+  assert.deepEqual(rec.action, { kind: "skip", reason: "already-in-t3" });
+});
+
+test("a terminal session only the memory holds is already in T3", async () => {
+  const s = sess({ size: 5000 }); // grew since the import journaled 1000 bytes
+  const imported: JournalEntry = { ...gone(s), source: { path: s.file.path, size: 1000, mtimeMs: s.file.mtimeMs - DAY } } as JournalEntry;
+  const remembering = thread(uuid(7110), { projectId: "p-app", sessionIds: [s.nativeId] });
+  const projects = [project("p-app", "C:/work/app"), project("p-demo", "C:/work/demo")];
+  for (const journal of [[imported], [imported, refused(s)]]) {
+    const p = await plan({ sessions: [s], journal, threads: [remembering], projects });
+    assert.deepEqual([only(p).action, only(p).notes], [{ kind: "skip", reason: "already-in-t3" }, []], JSON.stringify(journal.map((e) => e.t)));
+    // Neither its own folder nor the remembered thread's project: no new write comes from the memory.
+    assert.deepEqual([p.projectAccounts, p.projectDefaults], [[], []], "no project counted from the memory");
+  }
+  // Without the memory it is imported again, as before (its `import:` thread is gone, nothing refused it).
+  assert.equal(only(await plan({ sessions: [s], journal: [imported] })).action.kind, "import");
+  // A copy id the memory holds counts too (an orphan's copy whose thread T3 Code moved to another session).
+  const o = t3sess(uuid(7111));
+  const copyThreads = [thread(uuid(7112), { projectId: "p-app", sessionIds: [orphanUuid(o.nativeId)] })];
+  for (const config of [undefined, ORPHAN_YES]) {
+    const copyPlan = await plan({ sessions: [o], threads: copyThreads, projects, ...(config ? { config } : {}) });
+    const copyHeld = only(copyPlan);
+    assert.deepEqual([copyHeld.action, copyHeld.notes], [{ kind: "skip", reason: "already-in-t3" }, []]);
+    assert.deepEqual([copyPlan.projectAccounts, copyPlan.projectDefaults], [[], []], "no project counted from the memory");
+  }
+});
+
+test("a session only the memory holds counts no project where it would otherwise be left out", async () => {
+  const projects = [project("p-app", "C:/work/app"), project("p-demo", "C:/work/demo")];
+  const refusedSince = sess();
+  // `no-reply`, not the `only-hidden` flag: that one is decided long before the memory is asked.
+  const noReply = sess({ flags: ["no-reply"] });
+  for (const { s, journal, want } of [
+    { s: refusedSince, journal: [gone(refusedSince), refused(refusedSince)], want: "removed-in-t3" },
+    { s: noReply, journal: [], want: "only-hidden" },
+  ]) {
+    const without = await plan({ sessions: [s], journal, projects });
+    assert.deepEqual([only(without).action, without.projectAccounts, without.projectDefaults], [{ kind: "skip", reason: want }, [], []]);
+    const p = await plan({ sessions: [s], journal, projects, threads: [thread(uuid(7150), { projectId: "p-app", sessionIds: [s.nativeId] })] });
+    assert.deepEqual([only(p).action, only(p).notes], [{ kind: "skip", reason: "already-in-t3" }, []], want);
+    assert.deepEqual([p.projectAccounts, p.projectDefaults], [[], []], `${want}: no project counted from the memory`);
+  }
+});
+
+test("proven deleted is a skip of its own, with orphaned unanswered and with copy", async () => {
+  const s = t3sess(undefined);
+  for (const config of [undefined, ORPHAN_YES, ORPHAN_SKIP, ORPHAN_COPY]) {
+    const p = await plan({ sessions: [s], deleted: new Set([s.nativeId]), ...(config ? { config } : {}) });
+    assert.deepEqual([only(p).action, only(p).notes], [{ kind: "skip", reason: "deleted-in-t3" }, []], JSON.stringify(config));
+    assert.equal(p.decisionsPending, undefined, "no question");
+    noCopy(p);
+  }
+});
+
+test("recover brings a proven-deleted session back", async () => {
+  const s = t3sess(undefined);
+  for (const config of [undefined, ORPHAN_SKIP]) {
+    const p = await buildPlan({ ...input({ sessions: [s], deleted: new Set([s.nativeId]), ...(config ? { config } : {}) }), recover: new Set([s.nativeId]) });
+    const a = only(p).action;
+    if (a.kind !== "convert-import") throw new Error(`expected convert-import, got ${JSON.stringify(a)}`);
+    assert.equal(a.uuid, orphanUuid(s.nativeId));
+    assert.equal(a.copy, "faithful");
+    assert.equal(p.decisionsPending, undefined);
+  }
+});
+
+test("a handoff whose thread is gone stays on the orphaned path even when proven deleted", async () => {
+  const s = t3sess(uuid(7120));
+  const deleted = new Set([s.nativeId]);
+  const undecided = await plan({ sessions: [s], deleted });
+  assert.deepEqual(only(undecided).action, { kind: "skip", reason: "undecided" });
+  assert.deepEqual(undecided.decisionsPending, [{ key: "orphaned", sessions: 1, folders: 1 }]);
+  assert.deepEqual(only(await plan({ sessions: [s], deleted, config: ORPHAN_SKIP })).action, { kind: "skip", reason: "orphaned-in-t3" });
+  const copy = only(await plan({ sessions: [s], deleted, config: ORPHAN_COPY })).action;
+  assert.deepEqual([copy.kind, (copy as { uuid?: string }).uuid], ["convert-import", orphanUuid(s.nativeId)]);
+});
+
+test("a handoff orphan another thread remembers is already in T3", async () => {
+  const s = t3sess(uuid(7130)); // its own thread is gone
+  const other = thread(uuid(7131), { projectId: "p-app", sessionIds: [s.nativeId] });
+  for (const config of [undefined, ORPHAN_YES]) {
+    const p = await plan({ sessions: [s], threads: [other], projects: [project("p-app", "C:/work/app")], deleted: new Set([s.nativeId]), ...(config ? { config } : {}) });
+    assert.deepEqual([only(p).action, only(p).notes], [{ kind: "skip", reason: "already-in-t3" }, ["started-in-t3"]]);
+    assert.equal(p.decisionsPending, undefined);
+    assert.deepEqual([p.projectAccounts, p.projectDefaults], [[], []], "no project counted from the memory");
+  }
+});
+
+test("neither held nor proven: t3-native-unknown, as before", async () => {
+  const s = t3sess(undefined);
+  // Another session proven deleted, another one remembered: neither is this one.
+  const p = await plan({ sessions: [s], threads: [thread(uuid(7140), { sessionIds: [uuid(7141)] })], deleted: new Set([uuid(7142)]) });
+  assert.deepEqual([only(p).action, only(p).notes], [{ kind: "skip", reason: "t3-native-unknown" }, []]);
+  assert.equal(p.decisionsPending, undefined);
 });

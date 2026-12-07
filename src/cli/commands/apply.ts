@@ -1,6 +1,6 @@
 import { homedir, tmpdir } from "node:os";
-import { readdir, readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import type { Config, Plan } from "../../core/types.ts";
 import { expandHome, normalizeCwd, stateDir, tildePath } from "../../core/paths.ts";
 import type { FolderEnv } from "../../plan/folders.ts";
@@ -8,6 +8,7 @@ import { shownAccountName, shownText } from "../../plan/names.ts";
 import { ConfigError, NoPlanError, defaultConfig, loadConfig } from "../../core/config.ts";
 import { allAdapters } from "../../sources/registry.ts";
 import { discoverAll, makeEnv } from "./scan.ts";
+import { readingLine } from "./plan.ts";
 import { renderTerminalSummary } from "../../plan/report.ts";
 import { applyPlan, type ApplyDeps, type ApplyResult, type DryRunReport, type SignalSource } from "../../apply/apply.ts";
 import type { T3Api } from "../../t3/api.ts";
@@ -21,6 +22,10 @@ import { folderName } from "../words.ts";
 import { fitLine, snugWidth } from "../screen.ts";
 import { kv, panel } from "../../ui/components.ts";
 import { displayWidth, padEnd } from "../../ui/text.ts";
+import { latestPlan } from "../../ops/runFolders.ts";
+
+// The newest plan's lookup lives with the run folders now; kept here for the commands that import it from apply.
+export { latestPlan };
 
 export interface ApplyCommandDeps {
   home?: string;
@@ -41,17 +46,6 @@ const VALUED = new Set<string>(FLAG_SPECS.apply.valued);
 export function defaultFolderEnv(home: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): FolderEnv {
   const t3Base = normalizeCwd(expandHome("~/.t3", home), platform);
   return { platform, home, tmpdir: tmpdir(), env, t3BaseDir: t3Base, t3WorktreesDir: `${t3Base}/worktrees` };
-}
-
-/** Newest `runs/<runId>/plan.json` (run ids sort by time). */
-export async function latestPlan(dir: string): Promise<string | null> {
-  let names: string[];
-  try { names = await readdir(join(dir, "runs")); } catch { return null; }
-  for (const n of names.sort().reverse()) {
-    const p = join(dir, "runs", n, "plan.json");
-    try { await readFile(p); return p; } catch { /* incomplete run dir */ }
-  }
-  return null;
 }
 
 export async function readPlan(p: string): Promise<Plan> {
@@ -156,6 +150,7 @@ export async function applyCommand(args: string[], io: Io, deps: ApplyCommandDep
     batch: config?.batch,
     // Titles are read only for the failures the screen shows (none with --quiet).
     failureTitles: quiet ? 0 : FAILURES_SHOWN,
+    ...(quiet ? {} : { onReading: readingLine(io) }),
     onImportStart: (n) => bar.onImportStart(n),
     onWave: (p) => bar.onWave(p),
     onProgress: (l) => bar.onProgress(l),

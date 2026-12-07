@@ -6,6 +6,9 @@ These conversations were started in T3 Code, and you deleted their threads there
 this machine. By default t3sm brings each one back as a copy, once you said yes to that question in `t3sm start`
 (the setting `organize.sessions.orphaned` is `"copy"`). Until the question is answered, they wait.
 
+This is about session files that name their T3 Code thread. One whose file names none, and that t3sm saw deleted in
+T3 Code, is never brought back by this setting: see `t3sm help t3-native`.
+
 ## Why one is left out
 
 You answered no in `t3sm start`, or set `organize.sessions.orphaned` to `"skip"` in config.json: a conversation you

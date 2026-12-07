@@ -10,16 +10,19 @@ import type { SignalSource } from "../../apply/apply.ts";
 import type { T3Api } from "../../t3/api.ts";
 import { allAdapters } from "../../sources/registry.ts";
 import type { SourceAdapter } from "../../sources/types.ts";
-import { appendSyncLog, detailLines, logLine, overLimitLine, runSyncCycle, summaryLines, type CycleOutcome, type SyncCycleDeps } from "../../ops/sync.ts";
+import { appendSyncLog, attemptSyncCycle, detailLines, logLine, overLimitLine, runSyncCycle, summaryLines, type CycleOutcome, type SyncCycleDeps } from "../../ops/sync.ts";
 import { T3NotRunning } from "../../t3/errors.ts";
 import { importProgress, resultPanel, waitingLines } from "../applyScreen.ts";
 import { FAILURES_SHOWN, failureTable } from "../failures.ts";
 import { fitLine, flowAtoms, richAtoms } from "../screen.ts";
 import { cliUi, type CliUi, unknownOption, usageLine } from "../ui.ts";
+import { readingLine } from "./plan.ts";
 import { UPDATE_INTERRUPTED_REASON, notifyOnce, systemNotifier, updateNotice, type Notifier } from "../../ops/notify.ts";
 import { resolveLang, type Lang } from "../../assistant/i18n.ts";
 import { defaultRunner } from "../../t3/auth.ts";
-import { writeHeartbeatMerged } from "../../ops/syncStatus.ts";
+import { recordTransient, writeHeartbeatMerged } from "../../ops/syncStatus.ts";
+import { runWithRetry } from "../../ops/syncRetry.ts";
+import { STOP_SIGNALS } from "../../apply/apply.ts";
 import { UnsafeSocketDirError, acquireWatcherSingleton, createDirWatch, readHeartbeat, realClock, startWatch, withStopRequest, type Clock, type WatchFactory } from "../../ops/watch.ts";
 import { LAUNCHD_LABEL, defaultBinPath } from "../../ops/schedule.ts";
 import { spawnSuccessor, type SpawnLike } from "../../ops/successor.ts";
@@ -63,6 +66,8 @@ export interface SyncCommandDeps {
    * src/ops/autoUpdate.ts, only when `home` is the real one: a test home never looks anything up).
    */
   updateCheck?: (stopped?: () => boolean) => Promise<unknown>;
+  /** The wait before the one retry of a transient failure in a background cycle (default: a timer; a stop request ends it at once). */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /** Exit code of a watcher that restarted on macOS: non-zero so launchd's KeepAlive relaunches the new install (EX_TEMPFAIL). */
@@ -102,6 +107,9 @@ export async function syncCommand(args: string[], io: Io, deps: SyncCommandDeps 
     onProgress: (l) => bar.onProgress(l),
     onImportStart: (n) => bar.onImportStart(n),
     onWave: (p) => bar.onWave(p),
+    // --quiet is how the scheduler runs it (with a hidden console on Windows), so it never counts as watched.
+    attended: io.isTTY && !watch && !quiet,
+    ...(quiet || watch ? {} : { onReading: readingLine(io) }),
     // Titles are read only for the failures the screen shows: never in a quiet or watcher cycle.
     failureTitles: quiet || watch ? 0 : FAILURES_SHOWN,
   };
@@ -109,10 +117,58 @@ export async function syncCommand(args: string[], io: Io, deps: SyncCommandDeps 
     try { await appendSyncLog(dir, logLine(o, at)); } catch { /* a log failure never fails the cycle */ }
   };
 
+  let stopAsked = false;
+  // --watch: the key of the last line the watcher wrote. T3 Code closed for hours is one line, not one per minute; the
+  // over-limit line again only when the count changes. Every line of a watcher cycle goes through `emit`, the first
+  // attempt of a retried cycle included.
+  let lastKey: string | null = null;
+  const emit = async (o: CycleOutcome, at: number): Promise<void> => {
+    const key = o.kind === "t3-down" || o.kind === "locked" ? o.kind : o.kind === "over-limit" ? `over-limit:${o.pending}` : null;
+    const repeat = key !== null && key === lastKey;
+    lastKey = key;
+    if (repeat) return;
+    await log(o, at);
+    if (o.kind === "over-limit") io.stdout(`${overLimitLine(o.pending)}\n`);
+    else if (!quiet) io.stdout(`${logLine(o, at)}\n`);
+  };
+  /**
+   * A background cycle (the watcher's, or --quiet as the scheduler runs it) whose failure was transient runs once more
+   * after 5 s (src/ops/syncRetry.ts). A stop request (Ctrl+C, SIGTERM, the watcher's stop endpoint) ends the wait at once
+   * and runs no second cycle. The first failed attempt is logged, so the log shows the failure and then the healing.
+   * The stop listeners are on for the whole call only in --watch, where startWatch listens for the whole loop anyway.
+   * Elsewhere they are on only while the wait runs: a listener makes Node drop its default exit on SIGINT and SIGTERM,
+   * and a stop while the cycle reads (before anything is written) must still end the process as it always did.
+   */
+  const runRetrying = async (): Promise<CycleOutcome> => {
+    let asked = stopAsked;
+    let wake: (() => void) | null = null;
+    const onStop = (): void => { asked = true; wake?.(); };
+    const listen = (): void => { for (const sig of STOP_SIGNALS) signals.on(sig, onStop); };
+    const unlisten = (): void => { for (const sig of STOP_SIGNALS) signals.off(sig, onStop); };
+    if (watch) listen();
+    try {
+      return await runWithRetry(() => attemptSyncCycle(cycleDeps), {
+        stopped: () => asked || stopAsked,
+        sleep: (ms) => new Promise<void>((resolve) => {
+          if (asked || stopAsked) return resolve();
+          if (!watch) listen();
+          const done = (): void => { wake = null; if (!watch) unlisten(); resolve(); };
+          if (deps.sleep) { wake = done; deps.sleep(ms).then(done, done); return; }
+          const timer = setTimeout(done, ms);
+          wake = () => { clearTimeout(timer); done(); };
+        }),
+        onRetry: (first) => (watch ? emit(first, now()) : log(first, now())),
+        onHealed: (c) => recordTransient(dir, c, new Date(now())).catch(() => { /* a status file that cannot be written never fails the cycle */ }),
+      });
+    } finally {
+      unlisten();
+    }
+  };
+
   if (!watch) {
     let o: CycleOutcome;
     try {
-      o = await runSyncCycle({ ...cycleDeps, dryRun });
+      o = quiet && !dryRun ? await runRetrying() : await runSyncCycle({ ...cycleDeps, dryRun });
       bar.end();
     } finally {
       bar.dispose();
@@ -128,7 +184,6 @@ export async function syncCommand(args: string[], io: Io, deps: SyncCommandDeps 
   // A stop request over the endpoint stops the running cycle after its current step (as Ctrl+C does) and then the loop
   // (it may arrive before startWatch returns).
   let stopLoop: (() => void) | null = null;
-  let stopAsked = false;
   let single: Awaited<ReturnType<typeof acquireWatcherSingleton>>;
   try {
     single = await (deps.singleton ?? acquireWatcherSingleton)(dir, process.platform, undefined, () => { stopAsked = true; stopper?.fire(); stopLoop?.(); });
@@ -162,7 +217,6 @@ export async function syncCommand(args: string[], io: Io, deps: SyncCommandDeps 
       throw e;
     }
     const env = makeEnv(io, home, config, now);
-    let lastKey: string | null = null;
     // The install this watcher runs: compared after every cycle, a newer one restarts the watcher into it.
     const root = installRoot();
     const readStamp = deps.installStamp ?? (() => installStamp(root));
@@ -190,7 +244,7 @@ export async function syncCommand(args: string[], io: Io, deps: SyncCommandDeps 
         return [...new Set(out)];
       },
       watch: deps.watchFactory ?? ((d, cb) => createDirWatch(d, cb)),
-      cycle: () => runSyncCycle(cycleDeps),
+      cycle: runRetrying,
       writeHeartbeat: (h) => writeHeartbeatMerged(dir, h), // keeps what the cycles recorded (needsAttention, undecided, ...)
       install: own ? { root, stamp: own, read: readStamp, ready: deps.installReady ?? (() => installReady(root, now())) } : undefined,
       version: packageVersion(),
@@ -208,16 +262,7 @@ export async function syncCommand(args: string[], io: Io, deps: SyncCommandDeps 
           nodePath: process.execPath, binPath: defaultBinPath(), spawn: deps.spawn ?? (nodeSpawn as unknown as SpawnLike),
         });
       },
-      onCycle: async (o, at) => {
-        // T3 closed for hours = one line, not one per minute; the over-limit line again only when the count changes.
-        const key = o.kind === "t3-down" || o.kind === "locked" ? o.kind : o.kind === "over-limit" ? `over-limit:${o.pending}` : null;
-        const repeat = key !== null && key === lastKey;
-        lastKey = key;
-        if (repeat) return;
-        await log(o, at);
-        if (o.kind === "over-limit") io.stdout(`${overLimitLine(o.pending)}\n`);
-        else if (!quiet) io.stdout(`${logLine(o, at)}\n`);
-      },
+      onCycle: emit,
     });
     stopLoop = w.stop;
     if (stopAsked) w.stop();

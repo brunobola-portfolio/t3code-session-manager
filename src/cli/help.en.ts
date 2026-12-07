@@ -39,6 +39,7 @@ Keep in sync
   t3sm schedule          Run sync in the background: install [--watch], remove, restart, status
   t3sm merge             Bring sessions continued in a terminal into T3 Code
   t3sm recover <id>      Bring back a conversation started in T3 Code whose thread is gone
+  t3sm recover --deleted  List the conversations you started in T3 Code and deleted (read-only)
   t3sm cloud             Bring Claude Code sessions from the cloud to this PC (pull <id>, --all)
 
 Tidy T3 Code
@@ -50,6 +51,7 @@ Clean up and undo
   t3sm runs              List what each run did
   t3sm rollback          Undo a run (--run <id>)
   t3sm journal compact   Fold old file-time entries out of the journal (keeps a backup)
+  t3sm tidy              Remove old run folders and fold the journal, after a preview
 
 Help and maintenance
   t3sm help              What a message means and what to do (t3sm help <topic>)
@@ -67,15 +69,19 @@ export const COMMANDS: Record<string, string> = {
   doctor: `Usage: t3sm doctor [--json] [--repair]
 
 Check everything t3sm depends on and say what to fix: Node, the state folder, config.json, the lock, interrupted runs,
-the shell's CLAUDE_CONFIG_DIR, T3 Code (running, version, CLI, a read-only session), its Claude instances and the
-account each one is signed in to (emails masked), accounts found on this machine but missing from config.json, backup
-and quarantine folders, the agents (Claude Code, Codex, Pi, OpenCode), the /t3sm commands and the background sync.
+the shell's CLAUDE_CONFIG_DIR, old temporary files t3sm left in its state folder (also in schedule/), unreadable lines
+of the journal, what t3sm's own files take (information when \`t3sm tidy\` would free space; a t3-sessions.json over 5 MB
+is a warning), T3 Code (running, version, CLI, a read-only session), its Claude instances and the account each one is
+signed in to (emails masked), the copies t3sm wrote in the last 30 days that T3 Code did not take, accounts found on
+this machine but missing from config.json, backup and quarantine folders, the agents (Claude Code, Codex, Pi,
+OpenCode), the /t3sm commands and the background sync.
 Read-only: it opens one read-only T3 Code session and revokes it before exiting. Exit 1 when a check fails.
 
 Options:
   --json     Print the checks as JSON (always English)
-  --repair   Restore transcript file times left bumped by an interrupted run
-             (takes the lock; the only thing doctor ever writes)
+  --repair   Restore transcript file times left bumped by an interrupted run (takes
+             the lock) and delete the old temporary files of t3sm's own writes in
+             its state folder; the only things doctor ever writes
 `,
   accounts: `Usage: t3sm accounts [--show-emails] [--allow-untested]
        t3sm accounts --init [--force] [--yes]
@@ -194,20 +200,29 @@ Examples:
   t3sm merge --all
 `,
   recover: `Usage: t3sm recover <session id> [--yes | --dry-run] [--allow-untested]
+       t3sm recover --deleted [--json] [--allow-untested]
 
-Bring back one conversation started in T3 Code whose T3 Code thread is gone. t3sm cannot tell that by itself when the
-transcript names no T3 Code thread (\`t3sm status\` lists such conversations under Worth knowing), so you name it. It
-refuses unless the conversation was started in T3 Code and no T3 Code thread t3sm can see holds it. The conversation
-comes back as a faithful copy with a new session id, imported into its project (journaled; undo with \`t3sm rollback
---run <id> --archive-threads\`). The original file stays as it is. If the thread still exists in T3 Code, this makes
-a duplicate. On a terminal it shows what it will do and asks first.
+Bring back one conversation started in T3 Code whose T3 Code thread is gone. One whose transcript names no thread never
+comes back by itself: when t3sm saw its thread deleted, \`t3sm status\` names it under Worth knowing; when t3sm cannot
+tell, only you know whether the thread is gone (\`t3sm help t3-native\`). It refuses unless the conversation was started
+in T3 Code and no T3 Code thread t3sm can see holds it, and says so when some T3 Code conversations are unread, since
+one of them may hold it. The conversation comes back as a faithful copy with a new session id, imported into its
+project (journaled; undo with \`t3sm rollback --run <id> --archive-threads\`). The original file stays as it is. If the
+thread still exists in T3 Code, this makes a duplicate. On a terminal it shows what it will do and asks first.
+
+With --deleted it lists the conversations started in T3 Code that t3sm saw deleted there, newest first: the title,
+folder, account and last activity of each, and the command that brings it back. It changes nothing. While some T3 Code
+conversations are unread, it cannot tell which ones were deleted, and says so instead.
 
 Options:
   --yes              Skip the confirmation (required when not on a terminal)
   --dry-run          Only show what it would do
   --allow-untested   No warning on a T3 Code version t3sm was not tested with (it never blocks)
+  --deleted          List the conversations started in T3 Code and deleted there (read-only)
+  --json             With --deleted: the list as JSON
 
 Examples:
+  t3sm recover --deleted
   t3sm recover 1a2b3c4d --dry-run
   t3sm recover 1a2b3c4d
 `,
@@ -291,10 +306,17 @@ cautious:
   - more than sync.maxUnattendedImports (default 200) pending: nothing is imported, one line says to run \`t3sm
     apply\` once (even with --quiet);
   - a default account you chose in T3 Code is never overridden;
-  - nothing to import means nothing written (no journal entry, no run folder).
+  - without a person watching (--quiet, --watch or no terminal), it reads the details of at most 100 T3 Code
+    conversations per cycle to learn which sessions they hold; the rest wait for later cycles (\`t3sm help t3-native\`);
+  - with nothing to import and no project default to set, a cycle makes no run folder, and journals no run unless
+    the daily history pass, a copy following its original or a merge writes something.
 Exit 3 when T3 Code is not running (silent with --quiet), 0 when another t3sm run holds the lock, 4 for an
-incompatible T3 Code, 2 when T3 Code's default Claude instance reads another home. Each cycle appends one line (counts
-and run ids only) to <state>/logs/sync.log (rotated at 1 MiB, 3 kept).
+incompatible T3 Code, 2 when T3 Code's default Claude instance reads another home. A cycle of the watcher or of
+--quiet that fails because T3 Code was briefly unreachable or its sign-in did not answer runs once more after 5
+seconds; a manual sync and a closed T3 Code are not retried (\`t3sm help watcher\`). Each cycle appends one line (counts
+and run ids only; a failed one ends with step=, reason= or errno=, never a message) to <state>/logs/sync.log (rotated
+at 1 MiB, 3 kept). A cycle that finds far fewer T3 Code
+conversations than t3sm remembers takes it for a reset and also appends one t3-reset line before its own.
 
 Options:
   --quiet            No output except a one-line error (exit 2/4/1/5)
@@ -538,9 +560,13 @@ running, on an older t3sm, or failing); a t3sm update that failed or was interru
 decision; conversations that keep failing to import; rehome copies continued twice; copies waiting for a folder;
 organize changes the last organize run could not make. Worth knowing (never a need): a recent update, an update that
 was rolled back (the previous version runs again: t3sm recovered by itself), a newer release that was not installed (a major release is only announced: t3sm never installs one by itself),
-projects waiting because a conversation is in use, conversations started in T3 Code that t3sm leaves out. Then the
-last and next sync, the last organize run and whether T3 Code is running. Strictly read-only: no lock, no journal or
-cache write, and it never connects to T3 Code (it reads T3's runtime file only).
+projects waiting because a conversation is in use, conversations started in T3 Code that t3sm leaves out (those
+deleted there, with the command that brings one back, and those it matched to no thread), and how many T3 Code
+conversations are still to read or could not be read, and a failure the next background cycle healed ("T3 Code was not
+reachable at 14:05; the next cycle worked.", for 24 hours), and t3sm's own files: when \`t3sm tidy\` would free space
+(t3sm's state folder over 100 MB or its journal over 20 MB), the discovery cache over its 50 MB limit (for 24 hours)
+and a t3-sessions.json over 5 MB. Then the last and next sync, the last organize run, what t3sm's files take and
+whether T3 Code is running. Strictly read-only: no lock, no journal or cache write, and it never connects to T3 Code (it reads T3's runtime file only).
 
 Exit 0, or 10 when something needs you (so a script or a notification can tell); 10 is not an error. 2 for a usage
 error.
@@ -562,8 +588,14 @@ Options:
              update             { installed, available, failure, lastInstalled }
              runInProgress      { pid, startedAt } or null
              lastOrganize       { runId, at, changes, reverted, rolledBackBy } or null
+             transient          { at, step, reason } or null (a failure the next cycle healed, under 24 hours ago)
              plugin             [{ account, state: installed|outdated|missing, version }] (the /t3sm commands)
              t3Code             { running, version }
+             disk               { total, journal, backups, runs, cache, logs, t3Sessions, other, cacheEvictedAt } or null
+                                (t3sm's files in bytes, and the discovery cache's last eviction; null when they could not be measured)
+             refusedCopies      { copies: [{ harness, nativeId, folder, copyId, runId }], unread, source: "plan" | "sync", at }
+                                or null (copies t3sm wrote that T3 Code did not take; folder is a name, never a path; it
+                                keeps the copies whose conversation another item already names, which the item leaves out)
 `,
   journal: `Usage: t3sm journal compact [--older-than <days>] [--yes | --dry-run]
 
@@ -583,6 +615,30 @@ Options:
 Examples:
   t3sm journal compact --dry-run
   t3sm journal compact --older-than 180
+`,
+  tidy: `Usage: t3sm tidy [--runs | --journal] [--yes | --dry-run] [--json]
+
+Keep t3sm's own state folder small. tidy first shows what it would do and what the state folder takes now, asks, then
+does two steps:
+  - Runs: removes the run folders under runs/ (one per \`t3sm plan\` and \`t3sm sync\` run) that are older than 30 days,
+    beyond the newest 20. It never removes the folder of the newest plan, a folder of a run the journal still needs, or
+    a folder holding anything t3sm did not write (a OneDrive placeholder file keeps its folder too). Each folder goes
+    file by file, never recursively. This step is not written to the journal: it does not show in \`t3sm runs\` and
+    \`t3sm rollback\` cannot undo it.
+  - Journal: what \`t3sm journal compact\` does with its default 90 days, only when that saves at least 1 MB. The journal
+    as it was is kept as a backup next to it (t3sm never deletes it).
+Run it by hand: the background sync never tidies. More: t3sm help tidy.
+
+Options:
+  --runs       Only the run folders
+  --journal    Only the journal
+  --yes        Skip the confirmation (required when not on a terminal, and with --json)
+  --dry-run    Only show what would be removed and folded
+  --json       Print the plan, and after --yes what was done, as JSON (English keys)
+
+Examples:
+  t3sm tidy --dry-run
+  t3sm tidy --runs --yes
 `,
   scan: `Usage: t3sm scan [--json]
 
@@ -605,8 +661,10 @@ Options:
   plan: `Usage: t3sm plan [--json] [--html] [--allow-untested]
 
 Connect to the running T3 Code (read-only), find the sessions and write the import plan to
-<state>/runs/<runId>/plan.md and plan.json. It also updates t3sm's discovery cache and, on the first run, saves the
-detected accounts to <state>/config.json. T3 Code and session files are not changed.
+<state>/runs/<runId>/plan.md and plan.json. It also updates t3sm's discovery cache, remembers which sessions the
+Claude conversations in T3 Code hold (<state>/t3-sessions.json: ids and times only, plus marks for a failed read and
+for a conversation T3 Code no longer lists; no titles, paths or content) and, on the first run, saves the detected accounts to <state>/config.json. T3 Code and
+session files are not changed.
 
 Options:
   --json             Print the plan as JSON instead of the summary

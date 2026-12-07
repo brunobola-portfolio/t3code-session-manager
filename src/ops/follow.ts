@@ -53,6 +53,7 @@ import { failureText } from "../organize/apply.ts";
 import { JournalWriteError } from "./quarantine.ts";
 import { IMPORT_THREAD, standingMerges } from "./merge.ts";
 import { readBranch } from "./mergeBranch.ts";
+import { rememberedThreads } from "./threadSessions.ts";
 import { appendOrStop, carryThreadState, importRevision, publishRevision, removeIfOurs, swapThreads, type RevisionImportOutcome } from "./revision.ts";
 
 /** sync follows at most this many rehome copies per cycle (each one is a wave of its own). */
@@ -191,9 +192,17 @@ export async function followRehomed(ctx: FollowCtx): Promise<FollowOutcome> {
 
   // T3, read once and only when needed.
   let threads: T3Thread[] | null = null;
+  /** now() before the list in `threads` was asked for (heldThreads' listedAt). */
+  let threadsListedAt = 0;
   let projects: T3Project[] | null = null;
   let providers: Awaited<ReturnType<T3Api["providerInstances"]>> | null = null;
-  const getThreads = async (): Promise<T3Thread[]> => (threads ??= await api.listThreads());
+  const getThreads = async (): Promise<T3Thread[]> => {
+    if (threads === null) {
+      threadsListedAt = now();
+      threads = await api.listThreads();
+    }
+    return threads;
+  };
   const getProjects = async (): Promise<T3Project[]> => (projects ??= await api.listProjects());
   const threadOf = (list: T3Thread[], nativeId: string): T3Thread | undefined => {
     const own = list.filter((t) => IMPORT_THREAD.exec(t.id)?.[2] === nativeId);
@@ -266,14 +275,23 @@ export async function followRehomed(ctx: FollowCtx): Promise<FollowOutcome> {
     // archived back): left as it is, an archived thread keeps its transcript, and the follow goes on to the new size.
     // Its thread active (the archive failed, or the import was not verified then): that swap is finished first, here,
     // and the next cycle follows the revision in turn; an older one, or two of them, block the follow (a person decides).
+    // The thread map picks threads (the swap), so it comes from T3 Code's list alone. A revision only a listed thread is
+    // remembered naming (heldThreads' memory, nothing read) is in T3 Code too: left alone, never removed nor swapped.
+    const listed = await getThreads();
     const inT3 = new Map<string, T3Thread>();
-    for (const t of await getThreads()) {
+    for (const t of listed) {
       for (const id of [IMPORT_THREAD.exec(t.id)?.[2], t.nativeSessionId]) {
         if (!id) continue;
         const had = inT3.get(id);
         if (had === undefined || (had.archived && !t.archived)) inT3.set(id, t);
       }
     }
+    let remembered: Set<string> | null = null;
+    const memoryHolds = async (id: string): Promise<boolean> => {
+      if (!ctx.stateDir) return false;
+      remembered ??= new Set((await rememberedThreads(api, listed, { dir: ctx.stateDir, now, listedAt: threadsListedAt })).flatMap((t) => t.sessionIds ?? []));
+      return remembered.has(id);
+    };
     const unfinished = new Map<string, Written>();
     for (const u of l.unfinished) unfinished.set(key(u.path), u);
     let pending: { u: Written; thread: T3Thread } | null = null;
@@ -283,6 +301,7 @@ export async function followRehomed(ctx: FollowCtx): Promise<FollowOutcome> {
       if (ust === null) continue;
       const t = inT3.get(path.basename(u.path, ".jsonl"));
       if (t === undefined) {
+        if (await memoryHolds(path.basename(u.path, ".jsonl"))) continue;
         if (!isActive(ust.mtimeMs, now())) await removeIfOurs(u.path, u.sha256);
         continue;
       }

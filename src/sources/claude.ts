@@ -1,16 +1,17 @@
-import { createReadStream, type Dirent } from "node:fs";
-import { readdir } from "node:fs/promises";
+import { createReadStream } from "node:fs";
 import { basename, join } from "node:path";
-import type { DiscoveredSession, SessionFlag } from "../core/types.ts";
+import type { DiscoveredSession, SessionFlag, SourceFile } from "../core/types.ts";
 import { statSafe } from "../core/fsutil.ts";
 import { expandHome } from "../core/paths.ts";
 import { isActive } from "../core/activity.ts";
 import { createDiscoveryCache, readCachedMtimes } from "./cache.ts";
-import { extractText, isNum, isoOrNull, isStrOrNull, scanJsonlChunks, type ReadOptions } from "./jsonl.ts";
+import { extractText, isNum, isoOrNull, isStrOrNull, listDir, scanJsonlChunks, type ReadOptions } from "./jsonl.ts";
 import { isUuid } from "../core/uuid.ts";
+import { errorCode, inOrder, isFileHandleLimit } from "../core/ordered.ts";
 import {
   CWD_SCAN_MAX_BYTES,
   CWD_SCAN_MAX_RECORDS,
+  scanConcurrency,
   type Env,
   type FileTime,
   type SourceAdapter,
@@ -168,26 +169,27 @@ export interface ClaudeAdapterOptions {
   onScan?: (path: string) => void;
   /** Test hook: read options for the transcript stream. */
   readOptions?: ReadOptions;
+  /** Test hook: reads one transcript (default scanTranscript). */
+  scan?: (path: string, readOpts: ReadOptions) => Promise<ScanResult>;
+  /** Test hook: stats one transcript or an account's projects folder; null when it is gone (default statSafe). */
+  stat?: (path: string) => Promise<SourceFile | null>;
 }
 
 interface Candidate { path: string; accountId: string; backup: boolean }
+/** What discovery walks: a transcript, or an error met while listing (reported at its place in the order). */
+type ScanItem = { kind: "file"; c: Candidate } | { kind: "error"; path: string; error: string };
+/** A transcript stat'ed and read (or found in the cache); `at`: the clock right after, for the active check. */
+interface Scanned { file: SourceFile; result: ScanResult; at: number }
 
-async function listDir(dir: string): Promise<Dirent[]> {
-  try {
-    return await readdir(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-}
-
-async function* candidates(accountId: string, projects: string): AsyncGenerator<Candidate> {
-  for (const d of await listDir(projects)) {
+/** Transcripts under one account's projects folder; a folder that cannot be listed goes to `onError` (see listDir). */
+async function* candidates(accountId: string, projects: string, onError?: (path: string, error: string) => void): AsyncGenerator<Candidate> {
+  for (const d of await listDir(projects, onError)) {
     if (!d.isDirectory()) continue;
     const dir = join(projects, d.name);
     if (d.name.startsWith(".bak-")) {
-      for (const sub of await listDir(dir)) {
+      for (const sub of await listDir(dir, onError)) {
         if (!sub.isDirectory()) continue;
-        for (const f of await listDir(join(dir, sub.name))) {
+        for (const f of await listDir(join(dir, sub.name), onError)) {
           if (f.isFile() && f.name.endsWith(".jsonl")) {
             yield { path: join(dir, sub.name, f.name), accountId, backup: true };
           }
@@ -196,13 +198,15 @@ async function* candidates(accountId: string, projects: string): AsyncGenerator<
       continue;
     }
     const backup = BACKUP_DIR.test(d.name);
-    for (const f of await listDir(dir)) {
+    for (const f of await listDir(dir, onError)) {
       if (f.isFile() && f.name.endsWith(".jsonl")) yield { path: join(dir, f.name), accountId, backup };
     }
   }
 }
 
 export function createClaudeAdapter(opts: ClaudeAdapterOptions = {}): ClaudeAdapter {
+  const scan = opts.scan ?? scanTranscript;
+  const stat = opts.stat ?? statSafe;
   const adapter: ClaudeAdapter = {
     id: "claude",
     mode: "native",
@@ -236,74 +240,100 @@ export function createClaudeAdapter(opts: ClaudeAdapterOptions = {}): ClaudeAdap
     async *discover(env: Env): AsyncGenerator<DiscoveredSession> {
       adapter.lastErrors = [];
       const cachePath = join(env.stateDir, "cache", CACHE_FILE);
-      const cache = createDiscoveryCache<ScanResult>(cachePath, CACHE_VERSION, isValidResult);
+      const cache = createDiscoveryCache<ScanResult>(cachePath, CACHE_VERSION, isValidResult, { now: env.now, platform: env.platform });
       await cache.load();
-      const seen = new Set<string>();
-      for (const account of env.config.accounts) {
-        const projects = join(account.home, "projects");
-        // One account or transcript that cannot be read (EACCES, EPERM) is reported, never the end of discovery.
-        const failed = (path: string) => (e: unknown): null => {
-          adapter.lastErrors.push({ path, error: (e as NodeJS.ErrnoException).code ?? String(e) });
-          return null;
-        };
-        if (!(await statSafe(projects).catch(failed(projects)))) continue;
-        for await (const c of candidates(account.id, projects)) {
-          if (seen.has(c.path)) continue;
-          seen.add(c.path);
-          const file = await statSafe(c.path).catch(failed(c.path));
-          if (!file) {
-            if (!adapter.lastErrors.some((e) => e.path === c.path)) adapter.lastErrors.push({ path: c.path, error: "stat failed" });
+      // Every transcript, in enumeration order; an account whose projects folder cannot be stat'ed (EACCES, EPERM),
+      // or a folder that cannot be listed, is an item too, so its error is reported at its place in that order, never
+      // the end of discovery.
+      async function* items(): AsyncGenerator<ScanItem> {
+        const seen = new Set<string>();
+        const listed: ScanItem[] = [];
+        const onError = (path: string, error: string): void => { listed.push({ kind: "error", path, error }); };
+        for (const account of env.config.accounts) {
+          const projects = join(account.home, "projects");
+          let dir: SourceFile | null;
+          try {
+            dir = await stat(projects);
+          } catch (e) {
+            yield { kind: "error", path: projects, error: errorCode(e) };
             continue;
           }
-          let result: ScanResult;
-          const hit = cache.get(c.path, file.size, file.mtimeMs);
-          if (hit) {
-            result = hit;
-          } else {
-            try {
-              opts.onScan?.(c.path);
-              result = await scanTranscript(c.path, opts.readOptions);
-            } catch (e) {
-              adapter.lastErrors.push({ path: c.path, error: (e as NodeJS.ErrnoException).code ?? String(e) });
-              continue;
-            }
+          if (!dir) continue;
+          for await (const c of candidates(account.id, projects, onError)) {
+            yield* listed.splice(0);
+            if (seen.has(c.path)) continue;
+            seen.add(c.path);
+            yield { kind: "file", c };
           }
-          cache.set(c.path, file.size, file.mtimeMs, result);
-          // nativeId is the id T3 Code imports the transcript under (its thread is import:<instance>:<id>): the last
-          // non-hidden record's sessionId, else the file stem (S2 §2.6). Normally both are the same session UUID.
-          const stem = basename(c.path, ".jsonl");
-          const nativeId = claudeNativeId(c.path, result);
-          const flags: SessionFlag[] = [];
-          if (nativeId !== stem) flags.push("id-mismatch");
-          if (result.corruptLines > 0) flags.push("corrupt-lines");
-          if (result.cwd === null) flags.push("no-cwd");
-          if (!result.cwdReadable) flags.push("cwd-unreadable");
-          if (!isUuid(nativeId)) flags.push("non-uuid-id");
-          if (result.visibleUserCount === 0) flags.push("only-hidden");
-          if (result.noReply) flags.push("no-reply");
-          if (file.size > OVER_32MIB) flags.push("over-32mib");
-          if (file.size > OVER_4GIB) flags.push("over-4gib");
-          if (c.backup) flags.push("backup-copy");
-          if (isActive(file.mtimeMs, env.now())) flags.push("active");
-          const mtimeIso = new Date(file.mtimeMs).toISOString();
-          yield {
-            harness: "claude",
-            accountId: c.accountId,
-            nativeId,
-            cwd: result.cwd,
-            startedAt: result.startedAt ?? mtimeIso,
-            updatedAt: result.updatedAt ?? mtimeIso,
-            messageCount: result.messageCount,
-            corruptLines: result.corruptLines,
-            file,
-            flags,
-            cwdOffsetBytes: result.cwdOffsetBytes,
-            origin: result.entrypoint?.startsWith("sdk-") ? "automated" : "human",
-            ...(result.entrypoint !== null ? { startedIn: result.t3Native ? "t3" as const : "elsewhere" as const } : {}),
-            ...(result.handoffThreadId !== null ? { t3ThreadId: result.handoffThreadId } : {}),
-          };
+          yield* listed.splice(0);
         }
       }
+      // Up to scanConcurrency(env) transcripts are stat'ed and read at once; each is stat'ed right before its cache
+      // lookup and read. A task never touches lastErrors or the cache: everything below the `for` line happens at
+      // commit, in enumeration order, so the output, the errors and the cache file are a sequential pass's.
+      const window = inOrder(items(), scanConcurrency(env), async (item): Promise<Scanned | null> => {
+        if (item.kind === "error") return null;
+        const file = await stat(item.c.path);
+        if (!file) return null;
+        let result = cache.get(item.c.path, file.size, file.mtimeMs);
+        if (!result) {
+          opts.onScan?.(item.c.path);
+          result = await scan(item.c.path, opts.readOptions ?? {});
+        }
+        return { file, result, at: env.now() };
+      }, { retryAlone: isFileHandleLimit });
+      for await (const settled of window) {
+        const item = settled.item;
+        if (item.kind === "error") {
+          adapter.lastErrors.push({ path: item.path, error: item.error });
+          continue;
+        }
+        const c = item.c;
+        if (!settled.ok) {
+          adapter.lastErrors.push({ path: c.path, error: errorCode(settled.error) });
+          continue;
+        }
+        if (!settled.value) {
+          adapter.lastErrors.push({ path: c.path, error: "stat failed" });
+          continue;
+        }
+        const { file, result, at } = settled.value;
+        cache.set(c.path, file.size, file.mtimeMs, result);
+        // nativeId is the id T3 Code imports the transcript under (its thread is import:<instance>:<id>): the last
+        // non-hidden record's sessionId, else the file stem (S2 §2.6). Normally both are the same session UUID.
+        const stem = basename(c.path, ".jsonl");
+        const nativeId = claudeNativeId(c.path, result);
+        const flags: SessionFlag[] = [];
+        if (nativeId !== stem) flags.push("id-mismatch");
+        if (result.corruptLines > 0) flags.push("corrupt-lines");
+        if (result.cwd === null) flags.push("no-cwd");
+        if (!result.cwdReadable) flags.push("cwd-unreadable");
+        if (!isUuid(nativeId)) flags.push("non-uuid-id");
+        if (result.visibleUserCount === 0) flags.push("only-hidden");
+        if (result.noReply) flags.push("no-reply");
+        if (file.size > OVER_32MIB) flags.push("over-32mib");
+        if (file.size > OVER_4GIB) flags.push("over-4gib");
+        if (c.backup) flags.push("backup-copy");
+        if (isActive(file.mtimeMs, at)) flags.push("active");
+        const mtimeIso = new Date(file.mtimeMs).toISOString();
+        yield {
+          harness: "claude",
+          accountId: c.accountId,
+          nativeId,
+          cwd: result.cwd,
+          startedAt: result.startedAt ?? mtimeIso,
+          updatedAt: result.updatedAt ?? mtimeIso,
+          messageCount: result.messageCount,
+          corruptLines: result.corruptLines,
+          file,
+          flags,
+          cwdOffsetBytes: result.cwdOffsetBytes,
+          origin: result.entrypoint?.startsWith("sdk-") ? "automated" : "human",
+          ...(result.entrypoint !== null ? { startedIn: result.t3Native ? "t3" as const : "elsewhere" as const } : {}),
+          ...(result.handoffThreadId !== null ? { t3ThreadId: result.handoffThreadId } : {}),
+        };
+      }
+      // Reached only after the whole pass: a consumer that left early (Ctrl+C, an abort) writes no cache.
       try {
         if (!env.readOnly) await cache.save();
       } catch (e) {

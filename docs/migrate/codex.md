@@ -26,7 +26,8 @@
 ## What does not
 
 - Compressed sessions larger than 512 MiB once decompressed, or with one line over 64 MiB (`too-large`), and
-  compressed files that cannot be read completely (corrupt or cut short; `scan` counts them as read errors).
+  compressed files t3sm cannot read or understand, or in a folder it may not open (check the permissions of Codex's
+  session folders; `scan` counts them as read errors, it does not list them).
 - A second rollout file of the same session (a plain and a compressed copy, or a `<id>_<child>` file Codex writes for
   example for a sub-agent): one file is imported, the others are listed in the plan as `duplicate`.
 - Sub-agent rollouts, rollouts without a session id, without a working folder or with only hidden records.

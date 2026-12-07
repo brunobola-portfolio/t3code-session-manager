@@ -2,8 +2,10 @@
 
 ## What it means
 
-The command stopped and says what happened. Nothing is left half done: file times are restored, and every change
-made so far is journaled and can be undone with `t3sm rollback --run <id>`.
+The command stopped and says what happened. Every change made so far was journaled first and can be undone with
+`t3sm rollback --run <id>`. A command that stops on an error puts back the file times it moved. One that is killed
+(a crash, a power cut), or that could not put them back, leaves them moved: the next t3sm command that writes puts
+them back first, and `t3sm doctor` lists them as `pending-mtimes` until then.
 
 ## The common ones
 
@@ -13,9 +15,15 @@ made so far is journaled and can be undone with `t3sm rollback --run <id>`.
 - A usage or configuration problem (exit 2): do what the message says. A command that writes needs `--yes` when it
   does not run in a terminal. Four take no `--yes` and write as soon as they run: `t3sm sync`, `t3sm doctor --repair`,
   `t3sm projects unset` and `t3sm update --auto on|off`.
+- t3sm could not write its journal (exit 1): during an import or a conversion, the disk was full or the state folder
+  could not be written. t3sm stops before that step moves a file time, and the message says the error code (such as
+  `ENOSPC`). Free space or fix the permissions, then run the command again. If a file time is still moved, the next
+  command puts it back.
 - Another t3sm run is in progress (exit 0): wait for it; `t3sm status` shows what runs.
 
 ## What to do
 
 Run `t3sm doctor`: it checks everything t3sm needs and says what to fix. For an issue report, add the output of
-`t3sm doctor --json` (emails are masked and your home folder is shown as ~; read it before you share it).
+`t3sm doctor --json` (emails are masked and your home folder is shown as ~; read it before you share it). For the
+background sync, add the last lines of `logs/sync.log`: a failed cycle ends with `step=`, `reason=` or `errno=` (see
+`t3sm help watcher`).

@@ -43,6 +43,9 @@ quer dizer e o que fazer
   cloud
     Sessões da cloud: o claude.ai/code e
     a app Claude neste PC
+  tidy
+    Tidy: o que ocupam os ficheiros do
+    t3sm e o que o t3sm tidy remove
   errors
     Erros: quando um comando do t3sm
     para

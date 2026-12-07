@@ -17,7 +17,7 @@ export const FLAG_SPECS = {
   sync: { bool: ["--quiet", "--allow-untested", "--watch", "--dry-run", "--verbose"], valued: [] },
   schedule: { bool: ["--watch", "--dry-run", "--yes"], valued: [] },
   merge: { bool: ["--all", "--dry-run", "--yes", "--allow-untested"], valued: ["--session"] },
-  recover: { bool: ["--yes", "--dry-run", "--allow-untested"], valued: [] },
+  recover: { bool: ["--yes", "--dry-run", "--allow-untested", "--deleted", "--json"], valued: [] },
   cloud: { bool: ["--all", "--json", "--yes", "--dry-run", "--allow-untested"], valued: ["--account", "--base"] },
   projects: { bool: ["--json", "--allow-untested", "--yes", "--dry-run", "--force", "--suggest"], valued: [] },
   start: { bool: [], valued: [] },
@@ -29,6 +29,7 @@ export const FLAG_SPECS = {
   },
   status: { bool: ["--json"], valued: [] },
   journal: { bool: ["--yes", "--dry-run"], valued: ["--older-than"] },
+  tidy: { bool: ["--yes", "--dry-run", "--json", "--runs", "--journal"], valued: [] },
   help: { bool: [], valued: [] },
 } as const satisfies Record<string, { bool: readonly string[]; valued: readonly string[] }>;
 

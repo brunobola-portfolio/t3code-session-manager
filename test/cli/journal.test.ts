@@ -143,3 +143,53 @@ test("t3sm journal compact through main, in Portuguese", async () => {
   assert.match(f.out(), /Ensaio: nada foi alterado/);
   assert.ok(existsSync(s.file));
 });
+
+// ---------- the notice when a journal read skipped damaged lines ----------
+
+test("rollback says when journal lines were skipped: one line on stderr, same exit code and same output as without the damage; runs says nothing", async () => {
+  const clean = setup();
+  const damaged = setup();
+  writeFileSync(damaged.file, damaged.text.replace(/\n/, "\n{not json}\n{\"t\":5}\n"));
+  const down = async (): Promise<never> => { throw new Error("T3 Code must not be contacted"); };
+
+  // `runs` only lists: a skipped line changes nothing it shows, so it no longer prints the notice on every call.
+  for (const args of [["--json"], []]) {
+    const c = fakeIo(clean.state), d = fakeIo(damaged.state);
+    assert.equal(await runsCommand(args, c.io, clean.deps), 0);
+    assert.equal(await runsCommand(args, d.io, damaged.deps), 0);
+    assert.equal(d.out(), c.out(), `runs ${args.join(" ")}: the output is untouched`);
+    assert.equal(d.err(), "", `runs ${args.join(" ")}: no notice`);
+  }
+
+  for (const args of [["--dry-run", "--run", "A"], ["--dry-run"], ["--run", "nope", "--yes"]]) {
+    const c = fakeIo(clean.state), d = fakeIo(damaged.state);
+    const codeClean = await rollbackCommand(args, c.io, { ...clean.deps, connect: down });
+    const codeDamaged = await rollbackCommand(args, d.io, { ...damaged.deps, connect: down });
+    assert.equal(codeDamaged, codeClean, `rollback ${args.join(" ")}: the exit code is the same`);
+    assert.equal(d.out(), c.out(), `rollback ${args.join(" ")}: the output is the same`);
+    assert.equal(d.err().split("\n")[0], "2 unreadable journal lines were skipped; part of a run may be unknown; run `t3sm doctor`", args.join(" "));
+    assert.ok(!c.err().includes("unreadable journal"), "a clean journal says nothing");
+  }
+});
+
+test("the rollback notice is singular for one line, Portuguese in Portuguese, and counts a cut last line as doctor does", async () => {
+  const down = async (): Promise<never> => { throw new Error("T3 Code must not be contacted"); };
+  const one = setup();
+  writeFileSync(one.file, one.text.replace(/\n/, "\n{not json}\n"));
+  const en = fakeIo(one.state);
+  await rollbackCommand(["--dry-run", "--run", "A"], en.io, { ...one.deps, connect: down });
+  assert.equal(en.err().split("\n")[0], "1 unreadable journal line was skipped; part of a run may be unknown; run `t3sm doctor`");
+  const pt = fakeIo(one.state, { lang: "pt" });
+  await rollbackCommand(["--dry-run", "--run", "A"], pt.io, { ...one.deps, connect: down });
+  assert.equal(pt.err().split("\n")[0], "1 linha ilegível do diário foi ignorada; parte de uma execução pode ficar por saber; corre `t3sm doctor`");
+
+  // A last line cut short by a killed run is one unreadable line, in this notice and in doctor's count alike.
+  const cut = setup();
+  writeFileSync(cut.file, `${cut.text}{"t":"run-end","runId":"R`);
+  const f = fakeIo(cut.state);
+  await rollbackCommand(["--dry-run", "--run", "A"], f.io, { ...cut.deps, connect: down });
+  assert.equal(f.err().split("\n")[0], "1 unreadable journal line was skipped; part of a run may be unknown; run `t3sm doctor`");
+  const r = fakeIo(cut.state);
+  assert.equal(await runsCommand([], r.io, cut.deps), 0);
+  assert.equal(r.err(), "");
+});

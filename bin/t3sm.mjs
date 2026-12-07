@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { createInterface } from "node:readline/promises";
 import { resolveEntry } from "./entry.mjs";
 
 // The OpenCode adapter reads a private copy of OpenCode's database with node:sqlite, which Node 22/24 still label
@@ -24,7 +23,9 @@ const io = {
   isTTY: Boolean(process.stdin.isTTY && process.stdout.isTTY),
   // Ctrl+C at a prompt, or input closed (Ctrl+D / Ctrl+Z), answers "\u0003": every confirmation reads it as "no", the
   // guided assistant as "quit". Ctrl+C while a command runs is that command's own signal handling.
+  // readline loads only when a question is asked (start-up time: most runs never ask).
   prompt: async (q) => {
+    const { createInterface } = await import("node:readline/promises");
     const rl = createInterface({ input: process.stdin, output: process.stderr });
     const ac = new AbortController();
     rl.on("SIGINT", () => ac.abort());

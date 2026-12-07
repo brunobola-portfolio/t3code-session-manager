@@ -43,6 +43,9 @@ what to do
   cloud
     Cloud sessions: claude.ai/code and
     the Claude app on this PC
+  tidy
+    Tidy: what t3sm's own files take and
+    what t3sm tidy removes
   errors
     Errors: when a t3sm command stops
 

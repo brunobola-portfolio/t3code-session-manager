@@ -12,12 +12,14 @@ export const GENERIC_SEGMENTS: readonly string[] = [
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const graphemes = (s: string): string[] => [...segmenter.segment(s)].map((g) => g.segment);
 
+/** No control or format (invisible, bidi) character; a joiner survives only inside an emoji sequence. Nothing else changes. */
+export function stripInvisible(s: string): string {
+  return s.replace(/[\p{Cc}\p{Cf}]/gu, (c, i: number, all: string) => (c === "\u200D" && /\p{Extended_Pictographic}\uFE0F?$/u.test(all.slice(0, i)) ? c : ""));
+}
+
 /** NFC, no control or invisible characters (a joiner survives only inside an emoji sequence), single spaces, trimmed. */
 export function cleanText(s: string): string {
-  return s
-    .normalize("NFC")
-    .replace(/[\t\n\r\v\f]/g, " ")
-    .replace(/[\p{Cc}\p{Cf}]/gu, (c, i: number, all: string) => (c === "\u200D" && /\p{Extended_Pictographic}\uFE0F?$/u.test(all.slice(0, i)) ? c : ""))
+  return stripInvisible(s.normalize("NFC").replace(/[\t\n\r\v\f]/g, " "))
     .replace(/\s+/g, " ")
     .trim();
 }

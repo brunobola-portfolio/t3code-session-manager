@@ -285,3 +285,35 @@ test("schedulerRefused: only schtasks /Create refusing access, in any language",
   assert.equal(schedulerRefused("schtasks.exe /Run failed: ERROR: Access is denied."), false, "another call");
   assert.equal(schedulerRefused("schtasks.exe /Create failed: ERROR: The task XML is malformed."), false, "another reason");
 });
+
+test("schedule status adds a quiet row for a failure the next cycle healed, only when the view carries one", async () => {
+  const { renderScheduleStatus } = await import("../../src/cli/commands/schedule.ts");
+  const { makeCliUi } = await import("../../src/i18n/cli.ts");
+  const now = Date.UTC(2026, 10, 15, 12, 0, 0);
+  const ui = (lang: "en" | "pt") => makeCliUi({ color: 0, unicode: true, isTTY: false, columns: 120 }, lang, () => now);
+  const base = { kind: "schtasks", installed: true, nextRun: null, detail: null, command: "x", missing: [], watch: true, watcher: null, lastLogged: null };
+  const at = "2026-11-15T10:20:00.000Z";
+  assert.match(renderScheduleStatus(ui("en"), { ...base, transient: { at } }).join(" ").replace(/\s+/g, " "), /T3 Code was not reachable at \d\d:\d\d; the next cycle worked\./);
+  assert.match(renderScheduleStatus(ui("pt"), { ...base, transient: { at } }).join(" ").replace(/\s+/g, " "), /O T3 Code não estava acessível às \d\d:\d\d; o ciclo seguinte funcionou\./);
+  assert.doesNotMatch(renderScheduleStatus(ui("en"), { ...base, transient: null }).join("\n"), /not reachable/);
+  assert.doesNotMatch(renderScheduleStatus(ui("en"), base).join("\n"), /not reachable/);
+});
+
+test("schedule status reads the healed failure from sync-status.json by the same rule as status (under 24 h, no failures, no need)", async () => {
+  const NOW = Date.UTC(2026, 10, 15, 12, 0, 0);
+  const hoursAgo = (h: number): string => new Date(NOW - h * 3600_000).toISOString();
+  const cause = { step: "ticket", reason: "unreachable" };
+  const cases: [string, object, boolean][] = [
+    ["2 h old", { failures: 0, lastTransient: { at: hoursAgo(2), ...cause } }, true],
+    ["25 h old", { failures: 0, lastTransient: { at: hoursAgo(25), ...cause } }, false],
+    ["failing again", { failures: 2, lastTransient: { at: hoursAgo(2), ...cause } }, false],
+    ["no field", { failures: 0 }, false],
+  ];
+  for (const [name, body, shown] of cases) {
+    const h = setup({ how: "none", pid: null, running: false });
+    mkdirSync(h.state, { recursive: true });
+    writeFileSync(join(h.state, "sync-status.json"), JSON.stringify(body));
+    assert.equal(await scheduleCommand(["status"], h.io, { ...h.deps, now: () => NOW }), 0);
+    assert.equal(/not reachable/.test(h.out().replace(/\s+/g, " ")), shown, name);
+  }
+});

@@ -8,7 +8,7 @@ import { expandHome, normalizeCwd, sameCwd, stateDir, tildePath } from "../../co
 import { DEFAULT_ID, assertDefaultInstanceHome, defaultClaudeHome } from "../../ops/accounts.ts";
 import { loadConfig, saveConfig, defaultConfig } from "../../core/config.ts";
 import { resolveAccountsWithSources } from "../../ops/discoverAccounts.ts";
-import { atomicWrite } from "../../core/fsutil.ts";
+import { atomicWrite, statSafe } from "../../core/fsutil.ts";
 import { Journal, newRunId } from "../../core/journal.ts";
 import { buildPlan } from "../../plan/planner.ts";
 import { renderPlanMarkdown, renderTerminalSummary } from "../../plan/report.ts";
@@ -19,8 +19,11 @@ import type { SourceAdapter } from "../../sources/types.ts";
 import { RUN_IN_PROGRESS_NOTE, discoverAll, makeEnv, runInProgress } from "./scan.ts";
 import { FLAG_SPECS } from "../flags.ts";
 import type { Io } from "../main.ts";
-import { cliUi, unknownOption } from "../ui.ts";
+import { cliT, cliUi, ioTerm, unknownOption } from "../ui.ts";
 import { shownAccountName } from "../../plan/names.ts";
+import { heldThreads } from "../../ops/threadSessions.ts";
+import { copyFacts, findRefusedCopies, refusedRecord } from "../../ops/refusedCopies.ts";
+import { truncateEnd } from "../../ui/text.ts";
 
 export interface PlanDeps {
   adapters?: SourceAdapter[];
@@ -34,6 +37,14 @@ export interface PlanDeps {
 
 export async function isDir(p: string): Promise<boolean> {
   try { return (await stat(p)).isDirectory(); } catch { return false; }
+}
+
+/**
+ * A copy that cannot be stat'ed for any reason (not only ENOENT) counts as not there: the list stays a diagnostic and
+ * never fails a plan or an unattended cycle.
+ */
+async function fileExists(p: string): Promise<boolean> {
+  try { return (await statSafe(p)) !== null; } catch { return false; }
 }
 
 export interface FreshPlanOptions {
@@ -53,6 +64,21 @@ export interface FreshPlanOptions {
   readOnly?: boolean;
   /** Claude session ids `t3sm recover` brings back (PlanInput.recover). */
   recover?: { has(nativeId: string): boolean };
+  /** Whether a copy t3sm wrote is still on disk (findRefusedCopies); default: it can be stat'ed. */
+  fileExists?: (p: string) => Promise<boolean>;
+  /** How journaled paths compare when the copies are looked for (default: this machine's). */
+  platform?: NodeJS.Platform;
+  /** Reading the sessions behind T3 Code's own threads (heldThreads): every caller decides. */
+  sessions: {
+    /** Remember what was read: false for previews, dry runs and read-only commands. */
+    save: boolean;
+    /** At most this many thread details (default: all that are missing). */
+    limit?: number;
+    /** After each read; its `end`, when it has one (readingLine), is called once the reading is over. */
+    onProgress?: ((done: number, total: number) => void) & { end?: () => void };
+    /** Called as soon as a reset dropped remembered entries, before anything later in the plan can fail. */
+    onReset?: (dropped: number) => Promise<void>;
+  };
 }
 
 export interface FreshPlan {
@@ -60,11 +86,52 @@ export interface FreshPlan {
   config: Config;
   projects: T3Project[];
   names: Record<string, string>;
+  /** T3 Code thread details requested for this plan. */
+  detailsRead: number;
 }
 
-/** Read-only against T3 (an already connected api): read T3's state, discover sessions, build the plan. */
+/** Reading T3 Code thread details is only worth a word above this many. */
+const READING_ABOVE = 20;
+
+/** The progress of the thread reads; `end` closes a line left open (the reading stopped before the last one). */
+export type ReadingLine = ((done: number, total: number) => void) & { end(): void };
+
+/**
+ * Says that T3 Code conversations are being read, when there are more than READING_ABOVE: on a terminal one line redrawn
+ * in place, otherwise one line, once. On stderr, so `--json` output stays whole.
+ */
+export function readingLine(io: Io): ReadingLine {
+  const ui = cliUi(io);
+  const live = io.isTTY && (ui.s.caps.cursor ?? ui.s.caps.isTTY);
+  const term = ioTerm(io, ui);
+  let said = false;
+  let open = false;
+  const end = (): void => {
+    if (!open) return;
+    open = false;
+    io.stderr("\n");
+  };
+  const read = (done: number, total: number): void => {
+    if (total <= READING_ABOVE) return;
+    if (!live) {
+      if (!said) io.stderr(`${ui.t("t3.readingOnce", { total })}\n`);
+      said = true;
+      return;
+    }
+    io.stderr(`\r${truncateEnd(ui.t("t3.reading", { done, total }), Math.max(1, term.columns - 1), ui.s.sym.ellipsis)}\x1b[K`);
+    open = true;
+    if (done >= total) end();
+  };
+  return Object.assign(read, { end });
+}
+
+/**
+ * Read-only against T3 (an already connected api): read T3's state and the sessions behind its own threads, discover
+ * sessions, build the plan.
+ */
 export async function freshPlan(api: T3Api, o: FreshPlanOptions): Promise<FreshPlan> {
   const dir = stateDir(o.env, o.home);
+  const listedAt = o.now(); // before the listing starts (HeldOptions.listedAt)
   const [projects, threads, providers, t3cfg] = await Promise.all([api.listProjects(), api.listThreads(), api.providerInstances(), api.getConfig()]);
   const instances = instancesFromConfig(t3cfg);
 
@@ -87,16 +154,43 @@ export async function freshPlan(api: T3Api, o: FreshPlanOptions): Promise<FreshP
   const accountHomes = config.accounts.map((a) => expandHome(a.home, o.home));
   assertDefaultInstanceHome(providers, accountHomes, o.home, process.platform, t3cfg.settings.providerInstances);
 
+  const lang = o.lang ?? resolveLang(null, o.env, config.language);
+  const { onProgress } = o.sessions;
+  // After the refusal above: nothing is read or remembered for a T3 Code t3sm will not work with.
+  const held = await heldThreads(api, threads, {
+    dir, now: o.now, listedAt, save: o.sessions.save, limit: o.sessions.limit, onProgress,
+    claudeInstances: new Set(providers.filter((p) => p.driver === "claudeAgent").map((p) => p.instanceId)),
+  }).finally(() => onProgress?.end?.());
+  if (held.reset > 0) await o.sessions.onReset?.(held.reset);
+
   const io = { env: o.env } as Io;
   const { sessions } = await discoverAll(o.adapters ?? allAdapters(), { ...makeEnv(io, o.home, config, o.now), readOnly: o.readOnly ?? false });
   const journal = await new Journal(join(dir, "journal.jsonl")).readAll();
   const runId = o.runId ?? newRunId(new Date(o.now()));
   const plan: Plan = await buildPlan({
     sessions, config, journal, now: o.now(), runId, home: o.home,
-    t3: { version: api.version, projects, threads, instances, providers },
-    existsDir: o.existsDir ?? isDir, lang: o.lang ?? resolveLang(null, o.env, config.language),
+    t3: { version: api.version, projects, threads: held.threads, deleted: held.deleted, instances, providers },
+    existsDir: o.existsDir ?? isDir, lang,
     ...(o.recover ? { recover: o.recover } : {}),
   });
+  plan.t3Sessions = { unread: held.unread, unreadable: held.unreadable };
+  // The copies t3sm wrote that T3 Code did not take: the journal, threads and sessions already read, then one file check
+  // per copy left. Read-only, no T3 Code request; a path never leaves refusedRecord. A diagnostic: when it fails, the plan
+  // goes on without it (no record, one warning), so it never fails a plan or an unattended cycle.
+  const cwds = new Map<string, string | null>();
+  for (const s of sessions) if (!cwds.has(`${s.harness}:${s.nativeId}`)) cwds.set(`${s.harness}:${s.nativeId}`, s.cwd);
+  try {
+    const refused = await findRefusedCopies(copyFacts(journal, o.platform ?? process.platform), { threads: held.threads, deleted: held.deleted, unread: held.unread }, {
+      now: o.now(), exists: o.fileExists ?? fileExists, cwdOf: (harness, nativeId) => cwds.get(`${harness}:${nativeId}`) ?? null,
+    });
+    plan.refusedCopies = refusedRecord(refused);
+  } catch {
+    plan.warnings.push(cliT("en", "t3.refusedUnchecked"));
+  }
+  if (held.reset > 0) {
+    plan.warnings.push(cliT("en", "t3.reset"));
+    o.onNotice?.(cliT(lang, "t3.reset"));
+  }
   // Implicit default instance (no settings entry) + a config account for ~/.claude: apply pins it there.
   const defHome = defaultClaudeHome(o.home);
   const implicit = providers.some((p) => p.instanceId === DEFAULT_ID && p.driver === "claudeAgent") && !Object.hasOwn(t3cfg.settings.providerInstances, DEFAULT_ID);
@@ -105,7 +199,7 @@ export async function freshPlan(api: T3Api, o: FreshPlanOptions): Promise<FreshP
   const names: Record<string, string> = {};
   for (const a of config.accounts) names[a.id] = shownAccountName(a.displayName);
   for (const i of instances) names[i.id] ??= shownAccountName(i.displayName);
-  return { plan, config, projects, names };
+  return { plan, config, projects, names, detailsRead: held.read };
 }
 
 export async function planCommand(args: string[], io: Io, deps: PlanDeps = {}): Promise<number> {
@@ -139,16 +233,18 @@ export function planForJson(plan: Plan): Plan {
  * runs/<runId>/plan.md, plan.html with `o.html` (`--html`), and plan.json (and config.json on the first run). Shared with
  * the guided assistant.
  */
-export async function writeFreshPlan(io: Io, deps: PlanDeps, allowUntested: boolean, o: { html?: boolean } = {}): Promise<FreshPlan & { planPath: string; htmlPath: string | null }> {
+export async function writeFreshPlan(io: Io, deps: PlanDeps, allowUntested: boolean, o: { html?: boolean; reading?: ReadingLine } = {}): Promise<FreshPlan & { planPath: string; htmlPath: string | null }> {
   const home = deps.home ?? homedir();
   const now = deps.now ?? Date.now;
   const dir = stateDir(io.env, home);
   const connect = deps.connect ?? connectT3;
+  const lang = deps.lang ?? io.lang;
   // Connect first: with T3 down (exit 3, thrown, mapped in main) nothing is written.
   const api = await connect(home, { allowUntested, manageProviders: false, onNotice: (l) => io.stderr(`${l}\n`) });
   try {
     const fresh = await freshPlan(api, {
-      home, env: io.env, now, adapters: deps.adapters, existsDir: deps.existsDir, lang: deps.lang ?? io.lang, missingConfig: "save", onNotice: (l) => io.stderr(`${l}\n`),
+      home, env: io.env, now, adapters: deps.adapters, existsDir: deps.existsDir, lang, missingConfig: "save", onNotice: (l) => io.stderr(`${l}\n`),
+      sessions: { save: true, onProgress: o.reading ?? readingLine({ ...io, ...(lang ? { lang } : {}) }) },
     });
     const runDir = join(dir, "runs", fresh.plan.runId);
     await mkdir(runDir, { recursive: true });

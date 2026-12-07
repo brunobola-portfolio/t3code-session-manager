@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyPlan, ApplyRefusal, type ApplyDeps, type SignalSource } from "../../src/apply/apply.ts";
 import { applyCommand, defaultFolderEnv } from "../../src/cli/commands/apply.ts";
@@ -8,10 +8,15 @@ import { organizeCommand } from "../../src/cli/commands/organize.ts";
 import { main, type Io } from "../../src/cli/main.ts";
 import { Journal } from "../../src/core/journal.ts";
 import { acquireLock } from "../../src/core/lock.ts";
-import type { CanonicalTranscript, DiscoveredSession, JournalEntry, Plan, PlanItem } from "../../src/core/types.ts";
+import type { CanonicalTranscript, Config, DiscoveredSession, JournalEntry, Plan, PlanItem } from "../../src/core/types.ts";
+import { defaultConfig, saveConfig } from "../../src/core/config.ts";
+import { saveSessionMemory } from "../../src/core/t3Sessions.ts";
+import { freshPlan } from "../../src/cli/commands/plan.ts";
 import { encodeClaudeProjectDir, normalizeCwd, tildePath } from "../../src/core/paths.ts";
 import type { FolderEnv } from "../../src/plan/folders.ts";
 import { rollbackRun } from "../../src/ops/rollback.ts";
+import { JournalWriteError } from "../../src/ops/quarantine.ts";
+import { describeError, errorParts } from "../../src/cli/errors.ts";
 import { uuidV5 } from "../../src/core/uuid.ts";
 import { SessionActiveError, SourceBusyError, type SourceAdapter } from "../../src/sources/types.ts";
 import { compatGate } from "../../src/t3/compat.ts";
@@ -523,6 +528,90 @@ test("applyPlan (noopWithoutWrites): a cycle where everything pending is held (i
   assert.deepEqual(r.heldRoots, [ROOT]);
   assert.deepEqual(await e.journal(), [], "no run-start");
   assert.ok(!f.calls.some((c) => c.startsWith("create:") || c.startsWith("default:")), "no project created, no default set");
+});
+
+test("applyPlan (noopWithoutWrites): an earlier import T3 Code applied but never confirmed (answer lost) is journaled imported, without a run", async () => {
+  const f = fakeT3();
+  const e = env(f);
+  f.projects.push({ id: "p0", title: "demo", workspaceRoot: ROOT, defaultModelSelection: { instanceId: "claudeAgent", model: "m" } as never, archived: false, deleted: false, pinned: false, createdAt: null });
+  const a = transcript(f, e.dir, ROOT, Date.now() - 60 * DAY);
+  const threadId = `import:claudeAgent:${a.session.nativeId}`;
+  f.threads.set(threadId, { id: threadId, projectId: "p0", instanceId: "claudeAgent", archived: false, title: "t", updatedAt: Date.now() });
+  const old = "20261110-080000-aaaa";
+  const j = new Journal(join(e.state, "journal.jsonl"));
+  const { path, size, mtimeMs } = a.session.file;
+  await j.append({ t: "run-start", runId: old, at: new Date().toISOString(), command: `sync ${old}` });
+  await j.append({ t: "import-attempt", runId: old, items: [{ harness: "claude", nativeId: a.session.nativeId, threadId, source: { path, size, mtimeMs } }] });
+  await j.append({ t: "run-end", runId: old, at: new Date().toISOString(), status: "aborted" });
+  const r = await applyPlan(mkPlan([a]), e.deps({ noopWithoutWrites: true }));
+  assert.equal(r.status, "noop");
+  const added = (await e.journal()).slice(3);
+  assert.deepEqual(added.map((x) => [x.t, x.runId]), [["imported", old]], "the attempt's own run; no run-start or run-end");
+  // Without it, a session resumed before the next writing cycle has no baseline: never flagged continued-outside-t3.
+  const again = await applyPlan(mkPlan([a]), e.deps({ noopWithoutWrites: true }));
+  assert.equal(again.status, "noop");
+  assert.equal((await e.journal()).length, 4, "recorded once");
+});
+
+test("applyPlan: a conversion failure the journal cannot record (full disk) stops the run with JournalWriteError before the waves", async () => {
+  const { f, e, reads, deps } = convertEnv();
+  const now = Date.now();
+  const bad = converted(f, e.home, ROOT2, "ses_bad", now - 50 * DAY, reads);
+  reads.set("ses_bad", new Error("unreadable"));
+  const ok = converted(f, e.home, ROOT2, "ses_ok", now - 40 * DAY, reads);
+  const orig = Journal.prototype.append;
+  Journal.prototype.append = async function (this: InstanceType<typeof Journal>, entry: Parameters<typeof orig>[0]) {
+    if (entry.t === "import-failed") throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+    return orig.call(this, entry);
+  } as typeof orig;
+  let err: unknown = null;
+  try { await applyPlan(mkPlan([bad, ok]), deps()); } catch (x) { err = x; } finally { Journal.prototype.append = orig; }
+  assert.ok(err instanceof JournalWriteError, String(err));
+  assert.equal((err as NodeJS.ErrnoException).code, "ENOSPC");
+  assert.equal(errorParts(err).title, "error.journal.title");
+  assert.ok(!f.calls.includes("scan"), "no wave started");
+});
+
+test("applyPlan (noopWithoutWrites, dryRun): an import T3 Code applied but never confirmed is left as it is: a dry run appends nothing to the journal", async () => {
+  const f = fakeT3();
+  const e = env(f);
+  f.projects.push({ id: "p0", title: "demo", workspaceRoot: ROOT, defaultModelSelection: { instanceId: "claudeAgent", model: "m" } as never, archived: false, deleted: false, pinned: false, createdAt: null });
+  const a = transcript(f, e.dir, ROOT, Date.now() - 60 * DAY);
+  const threadId = `import:claudeAgent:${a.session.nativeId}`;
+  f.threads.set(threadId, { id: threadId, projectId: "p0", instanceId: "claudeAgent", archived: false, title: "t", updatedAt: Date.now() });
+  const old = "20261110-080000-aaaa";
+  const j = new Journal(join(e.state, "journal.jsonl"));
+  const { path, size, mtimeMs } = a.session.file;
+  await j.append({ t: "run-start", runId: old, at: new Date().toISOString(), command: `sync ${old}` });
+  await j.append({ t: "import-attempt", runId: old, items: [{ harness: "claude", nativeId: a.session.nativeId, threadId, source: { path, size, mtimeMs } }] });
+  await j.append({ t: "run-end", runId: old, at: new Date().toISOString(), status: "aborted" });
+  const bytes = readFileSync(j.file);
+  const r = await applyPlan(mkPlan([a]), e.deps({ noopWithoutWrites: true, dryRun: true }));
+  assert.equal(r.status, "noop");
+  assert.ok(readFileSync(j.file).equals(bytes), "the journal is byte for byte as it was");
+});
+
+test("applyPlan: a full disk or read-only state folder at the run's start or a wave's file-time entries stops with JournalWriteError (exit 1, the journal's words, the code kept, no path), before any file time moves", async () => {
+  for (const [at, code] of [["run-start", "ENOSPC"], ["mtime-bump", "EROFS"], ["import-attempt", "EACCES"]] as const) {
+    const f = fakeT3();
+    const e = env(f);
+    const items = [transcript(f, e.dir, ROOT, Date.now() - 60 * DAY), transcript(f, e.dir, ROOT, Date.now() - 3 * DAY)];
+    const before = mtimes(items);
+    const orig = Journal.prototype.append;
+    Journal.prototype.append = async function (this: InstanceType<typeof Journal>, entry: Parameters<typeof orig>[0]) {
+      if (entry.t === at) throw Object.assign(new Error(`${code}: injected, open '${join(e.state, "journal.jsonl")}'`), { code });
+      return orig.call(this, entry);
+    } as typeof orig;
+    let err: unknown = null;
+    try { await applyPlan(mkPlan(items), e.deps()); } catch (x) { err = x; } finally { Journal.prototype.append = orig; }
+    assert.ok(err instanceof JournalWriteError, `${at}: ${String(err)}`);
+    assert.equal((err as NodeJS.ErrnoException).code, code, "the system error's code is kept (sync.log's errno=)");
+    assert.equal(describeError(err).code, 1);
+    assert.equal(errorParts(err).title, "error.journal.title");
+    assert.ok(!describeError(err).message.includes(e.state), "no path in what the user sees");
+    assert.deepEqual(mtimes(items).map((m, k) => Math.abs(m - before[k]!) <= 2), [true, true], `${at}: no file time moved`);
+    assert.ok(!f.calls.includes("scan"), `${at}: T3 Code never asked to scan`);
+  }
 });
 
 test("applyPlan: an instance T3 reports without a home is listed through the config account's home; unknown -> a warning, nothing held", async () => {
@@ -1458,4 +1547,140 @@ test("applyPlan: a failed re-check of T3 Code's threads defers the orphan copies
   const j = await e.journal();
   assert.ok(!j.some((x) => x.t === "file-written" || x.t === "folder-created" || x.t === "import-failed" || x.t === "project-created"), JSON.stringify(j.map((x) => x.t)));
   assert.ok(notices.some((l) => /Could not list T3 Code's conversations again \(T3 Code did not answer\): 1 conversation deleted in T3 Code waits for the next run/.test(l)), notices.join("\n"));
+});
+
+// ---------- the sessions behind T3 Code's own threads (spec 2026-12-04 §5) ----------
+
+/** One own thread T3 Code started on claudeAgent; its detail names `sessions`. */
+function ownThread(f: FakeT3, id: string, sessions: string[], o: { nativeSessionId?: string; archived?: boolean } = {}): void {
+  f.threads.set(id, { id, projectId: "p-own", instanceId: "claudeAgent", archived: o.archived ?? false, title: "Own", ...(o.nativeSessionId ? { nativeSessionId: o.nativeSessionId } : {}), updatedAt: 0 });
+  f.details.set(id, sessions);
+}
+
+test("applyPlan: an orphan copy planned earlier is not written once a thread's detail names the session", async () => {
+  const f = fakeT3();
+  const e = env(f, { projectHome: true });
+  const claudeHome = join(e.home, ".claude");
+  f.opts.instances = [inst("claudeAgent", claudeHome)];
+  const general = normalizeCwd(join(e.home, "T3 General"));
+  const homeCwd = normalizeCwd(e.home);
+  const id = "41111111-2222-4333-8444-555555555555";
+  const gone = "51111111-2222-4333-8444-555555555555";
+  const srcDir = join(claudeHome, "projects", encodeClaudeProjectDir(homeCwd));
+  mkdirSync(srcDir, { recursive: true });
+  const src = join(srcDir, `${id}.jsonl`);
+  const t0 = Date.now() - 3 * DAY;
+  const iso = new Date(t0).toISOString();
+  writeFileSync(src, JSON.stringify({ parentUuid: null, isSidechain: false, cwd: homeCwd, sessionId: id, type: "user", entrypoint: "t3-code", message: { role: "user", content: "synthetic question" }, uuid: "u-1", timestamp: iso }) + "\n");
+  utimesSync(src, t0 / 1000, t0 / 1000);
+  const uuid = uuidV5(`claude-orphan:${id}`);
+  const targetFile = join(claudeHome, "projects", encodeClaudeProjectDir(general), `${uuid}.jsonl`);
+  f.files.push({ path: targetFile, root: general, threadId: `import:claudeAgent:${uuid}` });
+  const st = statSync(src);
+  const item: PlanItem = {
+    session: { harness: "claude", accountId: "claudeAgent", nativeId: id, cwd: homeCwd, startedAt: iso, updatedAt: iso, messageCount: 1, corruptLines: 0, file: { path: src, size: st.size, mtimeMs: st.mtimeMs, atimeMs: st.atimeMs }, flags: [], cwdOffsetBytes: 0, startedIn: "t3", t3ThreadId: gone },
+    action: { kind: "convert-import", projectRoot: general, instanceId: "claudeAgent", expectedThreadId: `import:claudeAgent:${uuid}`, uuid, targetFile, copy: "faithful", rehomeFrom: homeCwd },
+    notes: [],
+  };
+  // The plan saw no thread of it. A thread T3 Code lists holds it, which only its detail says (the list names another).
+  ownThread(f, "own-live", [id], { nativeSessionId: "61111111-2222-4333-8444-555555555555" });
+  const notices: string[] = [];
+  const r = await applyPlan(mkPlan([item]), e.deps({ rehomeFolders: { env: folderEnvOf(e.home) }, onNotice: (l) => void notices.push(l) }));
+  assert.deepEqual(f.detailCalls, ["own-live"], "the re-check reads what is missing");
+  assert.equal(r.converted, 0, JSON.stringify(r));
+  assert.equal(r.deferred, 1);
+  assert.ok(!existsSync(targetFile), "no second thread for a live conversation");
+  assert.ok(!existsSync(general), "no folder created for it");
+  assert.ok(!(await e.journal()).some((x) => x.t === "file-written" || x.t === "folder-created"));
+  assert.ok(notices.some((l) => /lists its thread/.test(l)), notices.join("\n"));
+  assert.ok(existsSync(join(e.state, "t3-sessions.json")), "the re-check remembers what it read");
+});
+
+test("applyPlan: a plan with orphaned answered copy writes nothing for a proven-deleted session", async () => {
+  const f = fakeT3();
+  const e = env(f);
+  const claudeHome = join(e.home, ".claude");
+  f.opts.instances = [inst("claudeAgent", claudeHome)];
+  (f.api as { getConfig: unknown }).getConfig = async () => ({ settings: { providerInstances: { claudeAgent: { driver: "claudeAgent", config: { homePath: claudeHome } } } }, providers: [] });
+  const c = defaultConfig([{ id: "claudeAgent", home: claudeHome, displayName: "Claude", accentColor: null }]);
+  c.organize = { decided: ["orphaned"], sessions: { orphaned: "copy" } } as unknown as Config["organize"];
+  await saveConfig(e.state, c);
+  const base = Date.now();
+  const item = transcript(null, e.dir, ROOT, base - 3 * DAY);
+  item.session.startedIn = "t3"; // no thread id in the transcript
+  const native = item.session.nativeId;
+  // A thread remembered naming it, read before this listing and gone from it: proven deleted.
+  await saveSessionMemory(e.state, { environmentId: "env-test", threads: { "t-gone": { changedAt: "2026-01-01T00:00:00.000Z", readAt: base - 1000, sessions: [native] } } });
+  const api = await e.deps().connect!(e.home, { allowUntested: false, manageProviders: false, onNotice: () => {} });
+  const fp = await freshPlan(api, {
+    home: e.home, env: { T3SM_HOME: e.state, LANG: "en_US.UTF-8" }, now: () => base, missingConfig: "memory", existsDir: async () => true,
+    adapters: [{ id: "claude", mode: "native", isAvailable: async () => true, async *discover() { yield item.session; } }],
+    sessions: { save: true },
+  });
+  assert.deepEqual(fp.plan.items.map((i) => i.action), [{ kind: "skip", reason: "deleted-in-t3" }]);
+  const r = await applyPlan(fp.plan, e.deps({ now: () => base, rehomeFolders: { env: folderEnvOf(e.home) } }));
+  assert.equal(r.converted + r.imported, 0, JSON.stringify(r));
+  assert.deepEqual(readdirSync(e.dir), [`${native}.jsonl`], "no copy written");
+  assert.ok(!f.calls.some((x) => x.startsWith("create:") || x.startsWith("import:") || x === "scan"), f.calls.join(", "));
+  assert.ok(!(await e.journal()).some((x) => x.t === "file-written" || x.t === "folder-created" || x.t === "imported"));
+});
+
+test("applyPlan: an older plan's item for a session a thread now remembers counts as already in T3", async () => {
+  const f = fakeT3();
+  const e = env(f);
+  const now = Date.now();
+  const item = transcript(f, e.dir, ROOT, now - 3 * DAY);
+  const before = mtimes([item]);
+  // Planned before t3sm knew: a listed thread's detail named the session since (its list entry names another one).
+  ownThread(f, "own-1", [], { nativeSessionId: "71111111-2222-4333-8444-555555555555" });
+  mkdirSync(e.state, { recursive: true });
+  await saveSessionMemory(e.state, { environmentId: "env-test", threads: { "own-1": { changedAt: null, readAt: now - 1000, sessions: [item.session.nativeId] } } });
+  const r = await applyPlan(mkPlan([item]), e.deps());
+  assert.equal(r.alreadyInT3, 1, JSON.stringify(r));
+  assert.equal(r.imported, 0);
+  assert.ok(!f.threads.has(item.action.kind === "import" ? item.action.expectedThreadId : ""), "no second thread");
+  assert.ok(!f.calls.some((x) => x.startsWith("import:") || x === "scan"), f.calls.join(", "));
+  assert.deepEqual(f.detailCalls, [], "apply's own check reads the memory only");
+  assert.deepEqual(mtimes([item]), before);
+});
+
+for (const how of ["remembered by a listed thread that names another session now", "proven deleted"] as const) {
+  test(`applyPlan: an import wave hides a session ${how} from T3 Code's importer`, async () => {
+    const f = fakeT3();
+    const e = env(f);
+    const now = Date.now();
+    const a = transcript(f, e.dir, ROOT, now - 3 * DAY); // inside T3 Code's import window, idle
+    const c = transcript(f, e.dir, ROOT, now - 4 * DAY); // what the wave imports into the same project
+    const aId = a.session.nativeId;
+    mkdirSync(e.state, { recursive: true });
+    if (how === "proven deleted") {
+      await saveSessionMemory(e.state, { environmentId: "env-test", threads: { "t-gone": { changedAt: null, readAt: now - 1000, sessions: [aId] } } });
+    } else {
+      ownThread(f, "own-1", [], { nativeSessionId: "81111111-2222-4333-8444-555555555555" });
+      await saveSessionMemory(e.state, { environmentId: "env-test", threads: { "own-1": { changedAt: null, readAt: now - 1000, sessions: [aId] } } });
+    }
+    const skipA: PlanItem = { session: a.session, action: { kind: "skip", reason: how === "proven deleted" ? "deleted-in-t3" : "already-in-t3" }, notes: [] };
+    const before = statSync(a.session.file.path).mtimeMs;
+    let duringImport: number | null = null;
+    f.opts.onImport = () => { duringImport = statSync(a.session.file.path).mtimeMs; };
+    const r = await applyPlan(mkPlan([c, skipA]), e.deps());
+    assert.equal(r.imported, 1, JSON.stringify(r));
+    assert.ok(duringImport !== null && duringImport > Date.now(), "parked in the future while T3 Code imported");
+    assert.ok(!f.threads.has(`import:claudeAgent:${aId}`), "T3 Code's importer never took it");
+    assert.ok(Math.abs(statSync(a.session.file.path).mtimeMs - before) <= 2, "its file time is back");
+  });
+}
+
+test("applyPlan: a session only the memory holds, written right now, still holds its project (T3 Code's importer would take it)", async () => {
+  const f = fakeT3();
+  const e = env(f);
+  const now = Date.now();
+  const x = transcript(f, e.dir, ROOT, now); // in use right now
+  const c = transcript(f, e.dir, ROOT, now - 4 * DAY);
+  ownThread(f, "own-1", [], { nativeSessionId: "a2111111-2222-4333-8444-555555555555" });
+  mkdirSync(e.state, { recursive: true });
+  await saveSessionMemory(e.state, { environmentId: "env-test", threads: { "own-1": { changedAt: null, readAt: now - 1000, sessions: [x.session.nativeId] } } });
+  const r = await applyPlan(mkPlan([x, c]), e.deps({ dryRun: true }));
+  // Only c waits (x is in T3 Code by the memory), but x's file is what holds the project.
+  assert.deepEqual(r.dryRun?.held, { roots: [ROOT], sessions: 1 }, "the list alone decides what T3 Code's importer could take");
 });

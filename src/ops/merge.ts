@@ -53,6 +53,7 @@ import { WRITTEN_MAX_AGE_MS, writtenMtime } from "../apply/materialize.ts";
 import { firstLineLength, readBranch, type BranchProblem, type TranscriptBranch } from "./mergeBranch.ts";
 import { readCache, writeCache, type Verdict } from "./mergeCache.ts";
 import { appendOrStop, importRevision, prepareRevision, publishRevision, removeIfOurs, swapThreads, sweepStaleTemps, type PreparedRevision } from "./revision.ts";
+import { rememberedThreads } from "./threadSessions.ts";
 
 export { readBranch, type BranchNode, type BranchProblem, type TranscriptBranch } from "./mergeBranch.ts";
 export { readMergePending, setMergePending, type MergePending } from "./mergeCache.ts";
@@ -315,13 +316,18 @@ export async function executeMerges(candidates: MergeCandidate[], deps: MergeDep
     if (!swept.has(dir)) { swept.add(dir); await sweepStaleTemps(dir); }
 
     // Earlier revisions of this session that were never merged (import failed, unverified, crash) and are still ours:
-    // removed, unless T3 holds a thread for them.
+    // removed, unless T3 holds a thread for them (in its list, or remembered in a listed thread's detail: memory only).
     journalNow ??= await deps.journal.readAll();
     threadIdsNow = null;
     for (const e of unmergedRevisionFiles(journalNow, platform)) {
       if (e.revisionOf?.nativeId !== c.nativeId || e.path === c.revisionFile) continue;
       // Any instance's thread for that revision (an import under another account) keeps it.
-      threadIdsNow ??= new Set((await deps.api.listThreads()).flatMap((t) => [IMPORT_THREAD.exec(t.id)?.[2] ?? "", t.nativeSessionId ?? ""]).filter((x) => x !== ""));
+      if (threadIdsNow === null) {
+        const listedAt = now();
+        const listed = await deps.api.listThreads();
+        const ts = deps.stateDir ? await rememberedThreads(deps.api, listed, { dir: deps.stateDir, now, listedAt }) : listed;
+        threadIdsNow = new Set(ts.flatMap((t) => [IMPORT_THREAD.exec(t.id)?.[2] ?? "", t.nativeSessionId ?? "", ...(t.sessionIds ?? [])]).filter((x) => x !== ""));
+      }
       if (threadIdsNow.has(path.basename(e.path, ".jsonl"))) continue;
       if (await removeIfOurs(e.path, e.sha256)) deps.onProgress?.(`Removed an unmerged earlier revision ${e.path}`);
     }

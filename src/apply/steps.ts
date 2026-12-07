@@ -7,7 +7,7 @@ import { near, type Journal } from "../core/journal.ts";
 import { statSafe } from "../core/fsutil.ts";
 import { shownText } from "../plan/names.ts";
 import { conversationTitle } from "../plan/ownership.ts";
-import type { ProviderInstanceInfo, T3Api } from "../t3/api.ts";
+import type { ProviderInstanceInfo, T3Api, T3Thread } from "../t3/api.ts";
 import type { ApplyResult, Tr } from "./applyTypes.ts";
 import type { ActiveFile } from "./exposure.ts";
 
@@ -68,17 +68,21 @@ export function isOrphanCopy(i: PlanItem): boolean {
 /**
  * Orphan copies (a session T3 Code started whose thread it no longer lists) rely on T3's thread lists being
  * complete: listed once more before anything is written for them (their folder, project or copy), and one whose
- * thread (its handoff id, or a thread of the session itself) is listed now is not copied. It waits for the next
- * plan, which sees it in T3. A listing that fails defers every orphan copy (nothing journaled for them); the
- * rest of the run goes on.
+ * thread (its handoff id, or a thread of the session itself) is listed now is not copied. The fresh list goes through
+ * `hold` (heldThreads: what changed is read, and the sessions a listed thread is remembered naming count as listed).
+ * It waits for the next plan, which sees it in T3. Only a thrown error (the listing's, or one out of `hold`) defers every
+ * orphan copy (nothing journaled for them); the rest of the run goes on. Thread details that cannot be read, a reading
+ * that stops after 5 reads that could not reach T3 Code and a used-up limit throw nothing: the copies are then checked
+ * against the list and what the memory already holds, and written.
  * Returns the convert items still to write and the held orphan copies (their project is not created).
  */
 export async function recheckOrphans(
   api: T3Api, toConvert: PlanItem[], heldItems: PlanItem[], result: ApplyResult, notice: (l: string) => void, tr: Tr,
+  hold: (fresh: T3Thread[]) => Promise<T3Thread[]>,
 ): Promise<{ toConvert: PlanItem[]; orphanHeld: Set<PlanItem> }> {
   let orphanHeld = new Set<PlanItem>();
-  let fresh: Awaited<ReturnType<T3Api["listThreads"]>> | null = null;
-  try { fresh = await api.listThreads(); } catch (e) {
+  let fresh: T3Thread[] | null = null;
+  try { fresh = await hold(await api.listThreads()); } catch (e) {
     const waiting = toConvert.filter(isOrphanCopy);
     result.deferred += waiting.length;
     orphanHeld = new Set(heldItems.filter(isOrphanCopy));
@@ -87,7 +91,7 @@ export async function recheckOrphans(
     toConvert = toConvert.filter((i) => !isOrphanCopy(i));
   }
   if (fresh !== null) {
-    const ids = new Set(fresh.flatMap((t) => [t.id, /^import:[^:]+:(.+)$/s.exec(t.id)?.[1] ?? "", t.nativeSessionId ?? ""]).filter((x) => x !== ""));
+    const ids = new Set(fresh.flatMap((t) => [t.id, /^import:[^:]+:(.+)$/s.exec(t.id)?.[1] ?? "", t.nativeSessionId ?? "", ...(t.sessionIds ?? [])]).filter((x) => x !== ""));
     const listed = (i: PlanItem): boolean => isOrphanCopy(i) && (ids.has(i.session.nativeId) || (i.session.t3ThreadId !== undefined && ids.has(i.session.t3ThreadId)));
     const live = toConvert.filter(listed);
     orphanHeld = new Set(heldItems.filter(listed));

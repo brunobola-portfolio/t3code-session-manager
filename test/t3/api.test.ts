@@ -55,11 +55,11 @@ function ids(...xs: string[]) {
   return () => { const v = q.shift(); if (!v) throw new Error("id factory exhausted"); return v; };
 }
 
-async function makeApi(opts: { routes?: Record<string, Route>; replies?: Record<string, unknown>; newId?: () => string; onClose?: () => Promise<void>; origin?: string; backdate?: boolean } = {}) {
+async function makeApi(opts: { routes?: Record<string, Route>; replies?: Record<string, unknown>; newId?: () => string; onClose?: () => Promise<void>; origin?: string; backdate?: boolean; environmentId?: string | null; detailCapBytes?: number } = {}) {
   const ff = fakeFetch(opts.routes ?? {});
   const rpc = new FakeRpc();
   Object.assign(rpc.replies, opts.replies ?? {});
-  const api = createT3Api({ origin: opts.origin ?? ORIGIN, token: TOKEN, rpc, fetchImpl: ff.fetch, version: "0.1.9-nightly.20261110.4465", newId: opts.newId ?? ids(), platform: "win32", onClose: opts.onClose, backdate: opts.backdate });
+  const api = createT3Api({ origin: opts.origin ?? ORIGIN, token: TOKEN, rpc, fetchImpl: ff.fetch, version: "0.1.9-nightly.20261110.4465", newId: opts.newId ?? ids(), platform: "win32", onClose: opts.onClose, backdate: opts.backdate, environmentId: opts.environmentId, detailCapBytes: opts.detailCapBytes });
   return { api, rpc, calls: ff.calls };
 }
 
@@ -152,7 +152,7 @@ test("HTTP: a failed fetch (redirect/timeout/refused) is a T3HttpError without t
 
 test("non-local origin is refused before any request", async () => {
   const { api, calls } = await makeApi({ origin: "http://example.com:3773", routes: { "GET /api/projects": () => json({ projects: [] }) } });
-  await assert.rejects(api.listProjects(), T3AuthError);
+  await assert.rejects(api.listProjects(), (e: unknown) => e instanceof T3AuthError && e.step === "ticket" && e.reason === "rejected");
   assert.equal(calls.length, 0);
 });
 
@@ -461,6 +461,7 @@ test("connectT3: tested version connects with least-privilege scopes; close revo
   try {
     const api = await connectT3(h.home, { allowUntested: false, fetchImpl: h.ff.fetch, run: h.run, transportFactory: h.transportFactory });
     assert.equal(api.version, "0.1.9-nightly.20261110.4465");
+    assert.equal(api.environmentId, "00000000-0000-4000-8000-000000000001", "the environment's id");
     const issue = h.runs.find((r) => r.args.includes("issue"))!;
     assert.ok(!issue.args.includes("providers:manage"));
     assert.ok(!issue.args.includes("settings:write"), "least privilege: no settings:write");
@@ -713,4 +714,84 @@ test("connectT3: writeSettings adds settings:write (and only that); without it t
     assert.deepEqual(scopes(h.runs.filter((r) => r.args.includes("issue"))[1]!.args).sort(), ["orchestration:operate", "orchestration:read", "providers:manage", "settings:write"]);
     await both.close();
   } finally { await h.cleanup(); }
+});
+
+// ---------- threadSessions ----------
+
+const DETAIL_ID = "import:claudeAgent:00000000-0000-4000-8000-000000000011";
+const DETAIL_PATH = `/api/orchestration/threads/${encodeURIComponent(DETAIL_ID)}`;
+const detailRoute = (r: Route, extra: { detailCapBytes?: number; origin?: string } = {}) => makeApi({ routes: { [`GET ${DETAIL_PATH}`]: r }, ...extra });
+
+test("environmentId: what the API was built with, else null", async () => {
+  assert.equal((await makeApi()).api.environmentId, null);
+  assert.equal((await makeApi({ environmentId: "env-1" })).api.environmentId, "env-1");
+});
+
+test("threadSessions: GET the thread's detail with the protocol header; only the session ids come back", async () => {
+  const body = await fx("http-orchestration-thread-detail.json");
+  const { api, calls, rpc } = await detailRoute(() => json(body));
+  assert.deepEqual(await api.threadSessions(DETAIL_ID), { ok: true, sessionIds: ["00000000-0000-4000-8000-000000000021", "00000000-0000-4000-8000-000000000022"] });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.method, "GET");
+  assert.equal(calls[0]!.url, `${ORIGIN}${DETAIL_PATH}`);
+  assert.ok(DETAIL_PATH.includes("%3A"), "the id is encoded");
+  assert.equal(calls[0]!.headers["x-t3-orchestration-protocol"], "2");
+  assertHttpBasics(calls[0]!);
+  assert.equal(rpc.calls.length, 0);
+});
+
+test("threadSessions: a read that fails says why and never throws", async () => {
+  const gone = { _tag: "EnvironmentResourceNotFoundError", code: "not_found", reason: "thread_not_found", traceId: "x" };
+  const cases: [string, Route][] = [
+    ["gone", () => json(gone, 404)],
+    ["http", () => json({ _tag: "X" }, 500)],
+    ["http", () => json({ _tag: "X" }, 403)],
+    ["shape", () => json({})],
+    ["shape", () => new Response("<html>", { status: 200 })],
+    ["shape", () => new Response(null, { status: 200 })],
+    ["unreachable", () => Promise.reject(new TypeError(`fetch failed ${TOKEN}`))],
+    ["unreachable", () => Promise.reject(new DOMException("timed out", "TimeoutError"))],
+    ["unreachable", () => new Response(new ReadableStream({ pull(c) { c.error(new TypeError("reset")); } }), { status: 200 })],
+  ];
+  for (const [why, route] of cases) {
+    const { api } = await detailRoute(route);
+    assert.deepEqual(await api.threadSessions(DETAIL_ID), { ok: false, why }, why);
+  }
+});
+
+test("threadSessions: a body past the size cap is cancelled and reported too-large", async () => {
+  const body = await fx("http-orchestration-thread-detail.json");
+  const long = await detailRoute(() => json(body), { detailCapBytes: 100 });
+  assert.deepEqual(await long.api.threadSessions(DETAIL_ID), { ok: false, why: "too-large" });
+  // An endless body: the read stops at the cap and the stream is cancelled.
+  let cancelled = false;
+  let pulls = 0;
+  const endless = await detailRoute(() => new Response(new ReadableStream({
+    pull(c) { pulls++; c.enqueue(new Uint8Array(60)); },
+    cancel() { cancelled = true; },
+  }), { status: 200 }), { detailCapBytes: 100 });
+  assert.deepEqual(await endless.api.threadSessions(DETAIL_ID), { ok: false, why: "too-large" });
+  assert.equal(cancelled, true);
+  assert.ok(pulls < 10, `read stopped early (${pulls} pulls)`);
+  // Exactly at the cap is accepted.
+  const text = JSON.stringify(body);
+  const exact = await detailRoute(() => new Response(text, { status: 200 }), { detailCapBytes: Buffer.byteLength(text) });
+  assert.equal((await exact.api.threadSessions(DETAIL_ID)).ok, true);
+});
+
+test("threadSessions: a body split inside a multi-byte character still decodes", async () => {
+  const id = "00000000-0000-4000-8000-000000000021";
+  const bytes = new TextEncoder().encode(JSON.stringify({ projection: { title: "sessão", providerThreads: [{ driver: "claudeAgent", nativeThreadRef: { nativeId: id, strength: "strong" } }] } }));
+  const cut = bytes.indexOf(0xc3) + 1;
+  assert.ok(cut > 0);
+  const { api } = await detailRoute(() => new Response(new ReadableStream({
+    start(c) { c.enqueue(bytes.slice(0, cut)); c.enqueue(bytes.slice(cut)); c.close(); },
+  }), { status: 200 }));
+  assert.deepEqual(await api.threadSessions(DETAIL_ID), { ok: true, sessionIds: [id] });
+});
+
+test("threadSessions: a non-loopback origin is refused before any request", async () => {
+  const { api, calls } = await detailRoute(() => json({}), { origin: "http://example.com:3773" });
+  await assert.rejects(api.threadSessions(DETAIL_ID), T3AuthError);
+  assert.equal(calls.length, 0);
 });

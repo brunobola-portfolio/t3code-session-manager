@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { registerSecret, pinSecret, unregisterSecret, T3AuthError } from "./errors.ts";
+import { registerSecret, pinSecret, unregisterSecret, T3AuthError, type AuthStep } from "./errors.ts";
 import { parseLocalOrigin } from "./runtime.ts";
 import { system32 } from "../core/sysroot.ts";
 
@@ -149,9 +149,9 @@ function childEnv(): Record<string, string> {
 }
 
 /** Shell only for .cmd/.bat on Windows; the path must be safe to put inside one pair of double quotes. */
-function useShell(cli: string): boolean {
+function useShell(cli: string, step: AuthStep): boolean {
   if (process.platform !== "win32" || !/\.(cmd|bat)$/i.test(cli)) return false;
-  if (/["\r\n\0!]/.test(cli)) throw new T3AuthError("refusing to run a CLI path containing quotes, '!' or control characters");
+  if (/["\r\n\0!]/.test(cli)) throw new T3AuthError("refusing to run a CLI path containing quotes, '!' or control characters", { step, reason: "rejected" });
   return true;
 }
 
@@ -165,13 +165,14 @@ const FAIL_HINT = "Run `t3 auth session issue --token-only` yourself to see T3's
 /** The command to run by hand for a failed `t3 auth session <what>` (the revoke hint names revoke, not issue). */
 const hintFor = (what: string, sessionId?: string): string =>
   what === "revoke" ? `Run \`t3 auth session revoke -- ${sessionId ?? "<session id>"}\` yourself to see T3's message (the session expires on its own within 1 h).` : FAIL_HINT;
+const stepOf = (what: string): AuthStep => (what === "revoke" ? "revoke" : "token");
 const failed = (what: string, code: number | null, sessionId?: string) => {
   const hint = hintFor(what, sessionId);
-  return new T3AuthError(`\`t3 auth session ${what}\` failed (exit ${code}). ${hint}`, { hint });
+  return new T3AuthError(`\`t3 auth session ${what}\` failed (exit ${code}). ${hint}`, { hint, step: stepOf(what), reason: "cli-failed" });
 };
 const timedOut = (what: string, sessionId?: string) => {
   const hint = hintFor(what, sessionId);
-  return new T3AuthError(`\`t3 auth session ${what}\` timed out after 30 s. ${hint}`, { hint });
+  return new T3AuthError(`\`t3 auth session ${what}\` timed out after 30 s. ${hint}`, { hint, step: stepOf(what), reason: "cli-timeout" });
 };
 
 export interface IssuedSession { token: string; sessionId: string }
@@ -189,8 +190,8 @@ function parseIssueJson(stdout: string): unknown {
 export async function issueSessionToken(cli: string, opts: IssueOptions = {}): Promise<IssuedSession> {
   const run = opts.run ?? defaultRunner;
   const scopes = opts.scopes ?? DEFAULT_SCOPES;
-  for (const s of scopes) if (!SCOPE_RE.test(s)) throw new T3AuthError("invalid scope requested");
-  const shell = useShell(cli);
+  for (const s of scopes) if (!SCOPE_RE.test(s)) throw new T3AuthError("invalid scope requested", { step: "token", reason: "rejected" });
+  const shell = useShell(cli, "token");
   const args = ["auth", "session", "issue", "--json", "--label", "t3sm", "--ttl", "1h", ...scopes.flatMap((s) => ["--scope", s])];
   const r = await run(cli, args, { shell, timeoutMs: 30_000, env: childEnv() });
   if (r.timedOut) throw timedOut("issue");
@@ -202,7 +203,7 @@ export async function issueSessionToken(cli: string, opts: IssueOptions = {}): P
     // Exit 0 but unusable. A parsed token is pinned so later output cannot leak it. Without a valid session id it cannot
     // be revoked: residual risk is a live token until its TTL (`--ttl 1h`) expires.
     if (token) pinSecret(token);
-    throw new T3AuthError("T3 returned an unexpected issue response", { hint: FAIL_HINT });
+    throw new T3AuthError("T3 returned an unexpected issue response", { hint: FAIL_HINT, step: "token", reason: "bad-response" });
   }
   pinSecret(token);
   return { token, sessionId };
@@ -210,8 +211,8 @@ export async function issueSessionToken(cli: string, opts: IssueOptions = {}): P
 
 /** `t3 auth session revoke -- <id>`: stops sessions from accumulating. Pass the token to drop it from the redaction registry. */
 export async function revokeSession(cli: string, sessionId: string, run: Runner = defaultRunner, token?: string): Promise<void> {
-  if (!SESSION_ID_RE.test(sessionId)) throw new T3AuthError("invalid session id");
-  const shell = useShell(cli);
+  if (!SESSION_ID_RE.test(sessionId)) throw new T3AuthError("invalid session id", { step: "revoke", reason: "rejected" });
+  const shell = useShell(cli, "revoke");
   const r = await run(cli, ["auth", "session", "revoke", "--", sessionId], { shell, timeoutMs: 30_000, env: childEnv() });
   if (r.timedOut) throw timedOut("revoke", sessionId);
   if (r.code !== 0) throw failed("revoke", r.code, sessionId);
@@ -226,7 +227,7 @@ export async function revokeSession(cli: string, sessionId: string, run: Runner 
 export async function mintWsTicket(origin: string, token: string, fetchImpl: typeof fetch = fetch): Promise<string> {
   pinSecret(token);
   const base = parseLocalOrigin(origin);
-  if (!base) throw new T3AuthError("refusing to send credentials to a non-local origin");
+  if (!base) throw new T3AuthError("refusing to send credentials to a non-local origin", { step: "ticket", reason: "rejected" });
   const post = async (pathname: string): Promise<Response> => {
     try {
       return await fetchImpl(new URL(pathname, base).href, {
@@ -237,20 +238,20 @@ export async function mintWsTicket(origin: string, token: string, fetchImpl: typ
       });
     } catch (e) {
       const timeout = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
-      throw new T3AuthError(timeout ? "websocket ticket request timed out after 10 s" : "could not reach T3 Code to mint a websocket ticket");
+      throw new T3AuthError(timeout ? "websocket ticket request timed out after 10 s" : "could not reach T3 Code to mint a websocket ticket", { step: "ticket", reason: timeout ? "timeout" : "unreachable" });
     }
   };
   let res = await post("/api/auth/websocket-ticket/rpc");
   if (res.status === 404) res = await post("/api/auth/websocket-ticket");
   if (res.status === 401 || res.status === 403) {
-    throw new T3AuthError(`websocket ticket refused (HTTP ${res.status}): token expired or lacks permissions`, { hint: "token expired or lacks permissions" });
+    throw new T3AuthError(`websocket ticket refused (HTTP ${res.status}): token expired or lacks permissions`, { hint: "token expired or lacks permissions", step: "ticket", reason: "refused" });
   }
-  if (res.status === 404) throw new T3AuthError("websocket ticket request failed (HTTP 404): this T3 Code has no ticket route; update T3 Code");
-  if (!res.ok) throw new T3AuthError(`websocket ticket request failed (HTTP ${res.status})`);
+  if (res.status === 404) throw new T3AuthError("websocket ticket request failed (HTTP 404): this T3 Code has no ticket route; update T3 Code", { step: "ticket", reason: "no-route" });
+  if (!res.ok) throw new T3AuthError(`websocket ticket request failed (HTTP ${res.status})`, { step: "ticket", reason: "http" });
   let body: unknown;
-  try { body = await res.json(); } catch { throw new T3AuthError("websocket ticket response was not JSON"); }
+  try { body = await res.json(); } catch { throw new T3AuthError("websocket ticket response was not JSON", { step: "ticket", reason: "bad-response" }); }
   const ticket = (body as { ticket?: unknown } | null)?.ticket;
-  if (typeof ticket !== "string" || !ticket) throw new T3AuthError("websocket ticket response had no ticket");
+  if (typeof ticket !== "string" || !ticket) throw new T3AuthError("websocket ticket response had no ticket", { step: "ticket", reason: "bad-response" });
   registerSecret(ticket);
   return ticket;
 }

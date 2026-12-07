@@ -39,6 +39,72 @@ and the package is not inside `node_modules`, so a stale `dist/` never shadows y
 runs `dist/cli/main.js` (`bin/entry.mjs` decides). With neither, it asks you to run `npm run build`. The tests always
 import `src/`.
 
+## Benchmark
+
+`npm run bench` times t3sm on a synthetic corpus, so a change that claims to be faster can show a before and an
+after. It builds everything in a new folder under your OS temp folder and removes it when it ends: invented sessions
+in the shapes Claude Code, Codex and Pi write (`scripts/benchCorpus.js`, seeded, so one seed gives the same bytes),
+a copy of the package as a global install runs it (`dist/` under `node_modules`), and a second state folder,
+`state-tidied/`, shaped like one after `t3sm tidy` (a short journal, large `journal.<run>.bak.jsonl` backups, run
+folders). It never reads your sessions or your state folder. Every child it starts gets `HOME`, `USERPROFILE` and
+`T3SM_HOME` pointed into that folder and no `CLAUDE_CONFIG_DIR`; it makes no network call and never starts T3 Code.
+
+```bash
+npm run bench                                  # 1500 Claude, 300 Codex and 100 Pi transcripts, 5 runs a row
+npm run bench -- --out .spike/bench/now.json   # also write the rows as JSON
+npm run bench -- --claude 200 --codex 40 --pi 10 --runs 3   # a quick look
+```
+
+Options: `--claude`, `--codex`, `--pi` (transcripts per agent), `--lines` (records per transcript, default 120),
+`--runs` (timed runs per row, default 5), `--backups-mb` (size of the backups in `state-tidied/`, default 120),
+`--run-folders` (default 40), `--seed` (default 1), `--keep` (keep the temp folder and print its path) and `--out
+<file>` (the rows as JSON). A run killed half way leaves a `t3sm-bench-*` folder in the temp folder: delete it.
+
+The table lists the median and the best time of each row, then the machine and the corpus size. Close other programs
+first, and compare numbers from one machine only. The rows:
+
+- **Start-up:** bare Node (`node -e 0`), then `--version` and `--help`, from the checkout (`src/`, types stripped on
+  the fly) and installed (`dist/`). One warm-up run is discarded for each.
+- **`scan`:** *cold* means t3sm's discovery cache is deleted before each run (the operating system's file cache cannot
+  be dropped without a reboot, so the files themselves are read warm); once with `T3SM_SCAN_CONCURRENCY=1` and once
+  with the default, then *warm*, with the cache the previous run left.
+- **`status`**, on the plain state folder and on `state-tidied/`.
+- **`doctor`**, inside a child that runs `runDoctor` over the corpus and prints its own elapsed time (start-up
+  excluded). The checks that need T3 Code or start a program are fakes with fixed latencies: probe 20 ms, connect
+  400 ms, the instance list 40 ms, the config 40 ms, the thread list 80 ms, close 20 ms, each version probe of an
+  agent's program 450 ms and the schedule query 350 ms. It measures how t3sm waits, not your T3 Code.
+
+When a change is justified by these numbers, put them in the CHANGELOG with the machine described (CPU, cores, OS,
+Node), as the table's last line does. The bench does not run in CI, since the
+numbers depend on the machine; part 4's before and after are in [docs/architecture.md](docs/architecture.md#speed).
+
+## Failure tests (`test/failure/`)
+
+These run in `npm test` like the others, with no T3 Code and no real folder. They break one thing on purpose (T3 Code
+closing mid-import, a killed process, a full disk, a read-only folder, a long or non-ASCII path, a file that cannot be
+read or changes while it is read, two writers, a stale lock, a corrupt state file) and check what is true afterwards:
+the exit code, the words the user reads (from the catalogues, never "Unexpected error", never the home folder), no file
+t3sm did not write changed, no half-written file under a final name, and file times restored or still journaled. A bug
+one of them finds gets its fix and a regression test in the usual place (`test/<folder of the code>/`).
+
+To add a case, put it in the file of its kind (`waves`, `killed`, `disk`, `files`, `state`) and use
+`test/failure/helpers.ts`:
+
+- `withScratch(fn)`: a folder under `os.tmpdir()`, removed afterwards. Never a real home or state folder.
+- `errno(code)`: an error as Node's file system throws it (`ENOSPC`, `EROFS`, `EACCES`, `EBUSY`).
+- `faultyFs(base, faults)`: a deps object that already exists (`AtomicWriteDeps`, `MaterializeFs`, the importer's
+  `utimes` and `stat`) with calls that fail on cue (`Fault`: which call, which path, after how many).
+- `withFsFaults(dir, faults, fn)` and `withReadFaults(dir, faults, fn)`: the same for what has no deps seam (the
+  journal's appends, `sync.log`, a transcript read), by replacing Node's own functions for the length of `fn`, only
+  for paths under `dir`. They change a global, so never run two such tests at once (`node:test` runs the tests of a
+  file one after another; leave it so).
+- `Crash`, `life()`, `die()` and `MortalJournal`: "the process died here". Everything that process shares stops
+  touching the disk, so a `finally` block does what a killed process could not do. The test then starts a new run
+  against the same folders and checks that it recovers.
+- `t3Link(api, error, closing)`: a fake T3 Code that goes away at the call, the answer or just after.
+
+Write the failing test first. Prefer an existing deps seam to a new one. Synthetic data only.
+
 ## Live tests against a real T3 Code (`T3_E2E=1`)
 
 `test/e2e/*.live.test.ts` are skipped unless `T3_E2E=1`. They talk to the T3 Code running on your machine:

@@ -27,10 +27,12 @@ const CHECK_NAME: Record<string, CliKey> = {
   "t3-version": "doctor.check.t3Version", "t3-cli": "doctor.check.t3Cli", "t3-token": "doctor.check.t3Token",
   instances: "doctor.check.instances", "instance-home-drift": "doctor.check.instanceHomeDrift",
   "instance-unpinned": "doctor.check.instanceUnpinned", "instance-accounts": "doctor.check.instanceAccounts",
+  "refused-copies": "doctor.check.refusedCopies",
   "accounts-undiscovered": "doctor.check.accountsUndiscovered", "backups-present": "doctor.check.backupsPresent",
   "quarantine-orphans": "doctor.check.quarantineOrphans", harnesses: "doctor.check.harnesses",
   "t3sm-plugin": "doctor.check.t3smPlugin", schedule: "doctor.check.schedule", "sync-watcher": "doctor.check.syncWatcher",
-  "merge-pending": "doctor.check.mergePending",
+  "merge-pending": "doctor.check.mergePending", "tmp-leftovers": "doctor.check.tmpLeftovers", "journal-damaged-lines": "doctor.check.journalDamaged",
+  "state-size": "doctor.check.stateSize", "t3-sessions-size": "doctor.check.t3SessionsSize",
 };
 const HARNESS_NAME: Record<string, string> = { claude: "Claude Code", codex: "Codex", pi: "Pi", opencode: "OpenCode" };
 
@@ -51,16 +53,18 @@ export function checkWords(c: Check, lang: CliUi["lang"]): { message: string; fi
 
 /**
  * The checks as one table (symbol, check, result cut to the width), then every warning and failure in full with what
- * to do, then the verdict as a panel as wide as it needs. Results and fixes in the user's language (checkWords).
+ * to do and every information in full, then the verdict as a panel as wide as it needs (information never counts). Results and fixes in the user's language (checkWords).
  */
 export function renderDoctor(checks: Check[], ui: CliUi): string {
   const { s, t } = ui;
   const width = Math.max(1, ui.width);
+  // `info` and `skip` share the ring: nothing to do; what an `info` check found is said in full below the table.
   const symOf = (c: Check): string => c.status === "ok" ? s("ok", s.sym.ok) : c.status === "warn" ? s("warn", s.sym.warn) : c.status === "fail" ? s("err", s.sym.err) : s("muted", s.sym.ring);
-  // A warning or failure is told once, in full, below the table: its row only points there.
+  // A warning, a failure or an information is told once, in full, below the table: its row only points there.
+  const below = (c: Check): boolean => c.status === "warn" || c.status === "fail" || c.status === "info";
   const rows: Row[] = checks.map((c) => ({
     sym: symOf(c), name: checkName(ui, c.id),
-    message: c.status === "warn" || c.status === "fail" ? s("muted", t("doctor.seeBelow")) : shownText(checkWords(c, ui.lang).message, 400),
+    message: below(c) ? s("muted", t("doctor.seeBelow")) : shownText(checkWords(c, ui.lang).message, 400),
   }));
   const cols: Column[] = [
     { header: "", get: (r) => (r as Row).sym, priority: 9, min: 1 },
@@ -69,11 +73,11 @@ export function renderDoctor(checks: Check[], ui: CliUi): string {
   ];
   const out = table(s, cols, rows, width);
   // What is wrong, in full: the message and the fix, never cut.
-  for (const c of checks.filter((x) => x.status === "fail" || x.status === "warn")) {
+  for (const c of checks.filter(below)) {
     const w = checkWords(c, ui.lang);
     // `backticked` commands are shown whole, in the key style, without their backticks.
     const body = [...textLines(s, shownText(w.message, 1000), Math.max(1, width - 2)), ...(w.fix ? textLines(s, t("doctor.whatToDo", { fix: shownText(w.fix, 1000) }), Math.max(1, width - 2)) : [])];
-    out.push("", ...callout(s, { kind: c.status === "fail" ? "needs-you" : "warn", title: checkName(ui, c.id), body }, width));
+    out.push("", ...callout(s, { kind: c.status === "fail" ? "needs-you" : c.status === "info" ? "info" : "warn", title: checkName(ui, c.id), body }, width));
   }
   const fails = checks.filter((c) => c.status === "fail").length;
   const warns = checks.filter((c) => c.status === "warn").length;

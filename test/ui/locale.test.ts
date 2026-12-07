@@ -1,7 +1,7 @@
 // Locale formatting: numbers, dates, relative times and durations in English and Portuguese, on a fixed clock.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeFmt } from "../../src/ui/locale.ts";
+import { formatSize, makeFmt } from "../../src/ui/locale.ts";
 
 const NOW = Date.parse("2026-11-15T12:00:00Z"); // 12:00 in Lisbon (WET, UTC+0 in November)
 const TZ = "Europe/Lisbon";
@@ -66,4 +66,36 @@ test("dur: minutes and zero-padded seconds, the same in both languages", () => {
   assert.equal(en.dur(0), "0 s");
   assert.equal(en.dur(3_725_000), "1 h 02 min 05 s");
   assert.equal(en.dur(120_000), "2 min 00 s");
+});
+
+test("time: the clock time of a moment in the given time zone, the same in both languages", () => {
+  assert.equal(pt.time("2026-11-15T10:20:00Z"), "10:20");
+  assert.equal(en.time("2026-11-15T10:20:00Z"), "10:20");
+  assert.equal(makeFmt("en", () => NOW, "America/New_York").time("2026-11-15T10:20:00Z"), "05:20");
+  assert.equal(makeFmt("pt", () => NOW, "Asia/Tokyo").time("2026-07-01T23:30:00Z"), "08:30");
+  assert.equal(en.time("not a date"), "not a date");
+});
+
+test("formatSize: whole KB under a MB, whole MB under a GB, one decimal from a GB", () => {
+  const MB = 1024 * 1024;
+  assert.equal(formatSize(0, "en"), "0 KB");
+  assert.equal(formatSize(1, "en"), "1 KB");
+  assert.equal(formatSize(1023, "pt"), "1 KB");
+  assert.equal(formatSize(1536, "en"), "2 KB");
+  assert.equal(formatSize(1023 * 1024, "en"), "1,023 KB");
+  assert.equal(formatSize(1023 * 1024, "pt"), "1 023 KB");
+  assert.equal(formatSize(85 * MB, "en"), "85 MB");
+  assert.equal(formatSize(85 * MB, "pt"), "85 MB");
+  assert.equal(formatSize(5 * 2 ** 30, "en"), "5.0 GB");
+  assert.equal(formatSize(5 * 2 ** 30, "pt"), "5,0 GB");
+  assert.equal(formatSize(4.5 * 2 ** 30, "en"), "4.5 GB");
+  assert.equal(formatSize(4.5 * 2 ** 30, "pt"), "4,5 GB");
+  assert.equal(formatSize(2 ** 42, "en"), "4,096.0 GB");
+  assert.equal(formatSize(2 ** 42, "pt"), "4 096,0 GB");
+});
+
+test("Fmt.size delegates to formatSize in the Fmt's language", () => {
+  assert.equal(pt.size(4.5 * 2 ** 30), "4,5 GB");
+  assert.equal(en.size(4.5 * 2 ** 30), "4.5 GB");
+  assert.equal(pt.size(1023 * 1024), "1 023 KB");
 });

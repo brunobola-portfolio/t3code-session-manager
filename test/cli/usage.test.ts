@@ -49,7 +49,7 @@ test("projects: the options of each subcommand together are exactly the command'
 });
 
 test("every command refuses an option it does not list (the parsers read src/cli/flags.ts)", async () => {
-  for (const cmd of ["sync", "apply", "plan", "status", "organize", "projects", "scan", "runs", "doctor", "changelog", "merge", "rollback", "quarantine", "update"]) {
+  for (const cmd of ["sync", "apply", "plan", "status", "organize", "projects", "scan", "runs", "doctor", "changelog", "merge", "rollback", "quarantine", "update", "tidy"]) {
     const errs: string[] = [];
     const io: Io = { stdout: () => undefined, stderr: (s) => void errs.push(s), isTTY: false, prompt: async () => "", env: { LANG: "en_US.UTF-8", T3SM_HOME: tempDir("t3sm-flags-") } };
     assert.equal(await main([cmd, "--not-an-option"], io), 2, cmd);

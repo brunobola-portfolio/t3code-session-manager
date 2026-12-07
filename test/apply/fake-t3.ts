@@ -6,7 +6,7 @@ import { after } from "node:test";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { PlanItem } from "../../src/core/types.ts";
-import type { ProviderInstanceInfo, T3Api, T3Project, T3Thread } from "../../src/t3/api.ts";
+import type { ProviderInstanceInfo, T3Api, T3Project, T3Thread, ThreadSessionsRead } from "../../src/t3/api.ts";
 import { sameCwd } from "../../src/core/paths.ts";
 import { T3HttpError } from "../../src/t3/errors.ts";
 import { projectScratch, sess } from "../plan/helpers.ts";
@@ -30,6 +30,8 @@ export interface FakeOpts {
   onScan?: () => void | Promise<void>;
   onImport?: (projectId: string) => void | Promise<void>;
   instances?: ProviderInstanceInfo[];
+  /** The environment descriptor's `environmentId` (default "env-test"); null: T3 Code reports none. */
+  environmentId?: string | null;
   /** The platform this T3 Code runs on: how it compares workspace roots (default: the host). */
   platform?: NodeJS.Platform;
   /**
@@ -46,6 +48,10 @@ export interface FakeT3 {
   projects: T3Project[];
   threads: Map<string, T3Thread & { updatedAt: number }>;
   calls: string[];
+  /** What a thread's detail answers: the sessions it names, or why it cannot be read. No entry: it names nothing. */
+  details: Map<string, string[] | Exclude<ThreadSessionsRead, { ok: true }>["why"]>;
+  /** The thread ids whose detail was requested (reads: never in `calls`). */
+  detailCalls: string[];
   scanned: Map<string, number>;
   opts: FakeOpts;
   /** The fake T3's sidebarAutoSettleAfterDays (T3's default is 7). */
@@ -65,7 +71,7 @@ export function inst(id: string, home: string | null, extra: Partial<ProviderIns
 
 export function fakeT3(opts: FakeOpts = {}): FakeT3 {
   const f: FakeT3 = {
-    files: [], projects: [], threads: new Map(), calls: [], scanned: new Map(), opts, autoSettleDays: 7, api: null as never,
+    files: [], projects: [], threads: new Map(), calls: [], details: new Map(), detailCalls: [], scanned: new Map(), opts, autoSettleDays: 7, api: null as never,
     finishTitle(id, title, status = title === null ? "unchanged" : "renamed", message) {
       const t = f.threads.get(id);
       const req = t?.titleRegeneration;
@@ -92,6 +98,12 @@ export function fakeT3(opts: FakeOpts = {}): FakeT3 {
   }
   f.api = {
     version: opts.version ?? "0.1.9-nightly.20261110.4465",
+    environmentId: opts.environmentId === undefined ? "env-test" : opts.environmentId,
+    threadSessions: async (threadId: string): Promise<ThreadSessionsRead> => {
+      f.detailCalls.push(threadId);
+      const d = f.details.get(threadId) ?? [];
+      return typeof d === "string" ? { ok: false, why: d } : { ok: true, sessionIds: [...d] };
+    },
     listProjects: async () => f.projects.filter((p) => !p.deleted).map((p) => ({ ...p })), // T3's listProjects drops deleted ones
     listThreads: async () => [...f.threads.values()].map(({ updatedAt: _u, ...t }) => ({ ...t })),
     providerInstances: async () => (opts.instances ?? [inst("claudeAgent", null)]).map((i) => ({ ...i })),

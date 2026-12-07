@@ -16,7 +16,8 @@ import { defaultDoctorDeps, maskEmail, runDoctor } from "../ops/doctor.ts";
 import { dedupe, findBackupDirs, quarantine } from "../ops/quarantine.ts";
 import { listRuns } from "../ops/rollback.ts";
 import { connectT3, type T3Api } from "../t3/api.ts";
-import { freshPlan, writeFreshPlan } from "../cli/commands/plan.ts";
+import { heldThreads } from "../ops/threadSessions.ts";
+import { freshPlan, readingLine, writeFreshPlan } from "../cli/commands/plan.ts";
 import { buildOrganize, connectForOrganize } from "../cli/commands/organize.ts";
 import type { FolderEnv } from "../plan/folders.ts";
 import { nodeTerm, type Term } from "../ui/terminal.ts";
@@ -122,7 +123,12 @@ export function realAssistantDeps(io: Io, o: RealDepsOptions): AssistantDeps {
         let api: T3Api | null = null;
         try {
           api = await connect(home, { allowUntested: false, manageProviders: false, onNotice: notice });
-          const f = await freshPlan(api, { home, env: childEnv, now, adapters: o.adapters, missingConfig: "memory", readOnly: true, lang: io.lang ?? resolveLang(null, io.env, language), onNotice: notice });
+          const lang = io.lang ?? resolveLang(null, io.env, language);
+          const f = await freshPlan(api, {
+            home, env: childEnv, now, adapters: o.adapters, missingConfig: "memory", readOnly: true, lang, onNotice: notice,
+            // Remembered, so that a first `t3sm start` reads T3 Code's conversations once, not again for its plan.
+            sessions: { save: true, onProgress: readingLine({ ...io, env: childEnv, lang }) },
+          });
           decisionsPending = (f.plan.decisionsPending ?? []).length > 0;
         } catch { decisionsPending = null; } finally { await api?.close().catch(() => undefined); }
       }
@@ -158,7 +164,9 @@ export function realAssistantDeps(io: Io, o: RealDepsOptions): AssistantDeps {
     },
 
     async plan(allowUntested, lang) {
-      const r = await writeFreshPlan({ ...io, env: childEnv, stderr: notice }, { home, now, connect, adapters: o.adapters, lang }, allowUntested);
+      // The reading line goes to the terminal itself: `notice` wraps and shows each line once, which a redrawn one is not.
+      const reading = readingLine({ ...io, env: childEnv, lang });
+      const r = await writeFreshPlan({ ...io, env: childEnv, stderr: notice }, { home, now, connect, adapters: o.adapters, lang }, allowUntested, { reading });
       return { plan: r.plan, names: r.names, planPath: r.planPath, config: r.config };
     },
 
@@ -249,14 +257,24 @@ export function realAssistantDeps(io: Io, o: RealDepsOptions): AssistantDeps {
 
     // Read-only: the same listing as `t3sm cloud` (the user's own `claude`, one child per account), plus T3 Code's threads
     // for the archived state and its project roots for the suggested base folder.
-    async cloudOverview(allowUntested): Promise<CloudOverview> {
+    async cloudOverview(allowUntested, lang): Promise<CloudOverview> {
       const bin = (o.claudeBin ?? (() => defaultDoctorDeps({ home, env: io.env, repair: false }).findBin("claude")))();
       if (bin === null) return { status: "no-claude" };
       let api: T3Api;
       try { api = await connect(home, { allowUntested, manageProviders: false, onNotice: () => {} }); } catch { return { status: "t3-down" }; }
       const open = new Map<string, Promise<CloudConn>>();
       try {
-        const threads = await api.listThreads().catch(() => null);
+        // The sessions a thread's detail names count too: what the memory does not know is read, nothing saved (read-only).
+        const listedAt = now();
+        const listed = await api.listThreads().catch(() => null);
+        let threads = listed;
+        if (listed !== null) {
+          const reading = readingLine({ ...io, env: childEnv, ...(lang ? { lang } : {}) });
+          threads = await (async () => {
+            const claudeInstances = new Set((await api.providerInstances()).filter((x) => x.driver === "claudeAgent").map((x) => x.instanceId));
+            return (await heldThreads(api, listed, { dir, now, listedAt, save: false, onProgress: reading, claudeInstances })).threads;
+          })().catch(() => listed).finally(() => reading.end());
+        }
         const roots = (await api.listProjects().catch(() => [])).map((p) => p.workspaceRoot);
         const cfg = (await readConfig()) ?? defaultConfig(await resolveAccounts(home, [], io.env));
         const accounts = cfg.accounts.map((a) => ({ ...a, home: expandHome(a.home, home) }));

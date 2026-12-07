@@ -79,7 +79,7 @@ export const pt: Record<keyof typeof en, string> = {
   checkMergeWhy: "O T3 Code ainda não mostra esse trabalho. Este comando lista-as e trá-las:",
   didFullFailures: "Importação terminada; algumas conversas não foram importadas",
   didFullPartial: "Importação terminada com {n} {n|falha|falhas}",
-  checkReadErrors: "{n} {n|ficheiro|ficheiros} do {name} não {n|pôde|puderam} ser {n|lido|lidos} (dados estragados, cortados ou sem suporte). O t3sm scan {n|conta-o|conta-os}; t3sm help convert explica porquê.",
+  checkReadErrors: "{n} {n|erro|erros} de leitura do {name}: um ficheiro que o t3sm não consegue ler ou perceber, ou uma pasta que o t3sm não tem permissão para abrir. Verifica as permissões das pastas de sessões do {name}; o t3sm scan {n|conta-o|conta-os}; o t3sm help convert explica os ficheiros.",
   checkSideBranch: "{n} {n|sessão tem|sessões têm} trabalho num ramo lateral que o T3 Code não mostra: {n|continua-a|continua-as} num terminal com claude --resume.",
   checkUntested: "O T3 Code {version} não foi testado com o t3sm. O t3sm continua: cada alteração fica no diário e pode ser desfeita com t3sm rollback.",
   checkAsk: "Continuar para as contas?",
@@ -195,6 +195,7 @@ export const pt: Record<keyof typeof en, string> = {
   "skip_t3-refused": "pasta que o T3 Code recusa",
   skip_undecided: "à espera da tua decisão",
   "skip_removed-in-t3": "saiu do T3 Code e foi recusada",
+  "skip_deleted-in-t3": "a conversa foi apagada no T3 Code",
 
   // ---------- 5 decisões ----------
   decisionsNewTitle: "{n} {n|pergunta nova|perguntas novas} antes da importação",

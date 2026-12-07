@@ -71,7 +71,7 @@ se chamar `t3code-session-manager`), `~` a tua pasta pessoal; no macOS ou no Lin
 A partir do GitHub, quando a versão que testas lá estiver publicada:
 
 ```bash
-npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.7.3
+npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.8.0
 ```
 
 (Usa a etiqueta da versão que estás a testar: a linha do README indica sempre a atual.)
@@ -265,8 +265,8 @@ Abre o T3 Code (pelo menu Iniciar) e confirma:
 - [ ] **Sem duplicados das conversas começadas no T3 Code**: cada uma continua a aparecer uma vez. O `t3sm plan`
   lista-as no `plan.md`, em "Skipped by reason", como `already-in-t3` com a nota `started-in-t3`.
 - [ ] **A apagada voltou**: uma conversa cuja thread tinhas apagado no T3 Code é outra vez uma thread, no seu projeto,
-  com o histórico. Quando a transcrição não indica nenhuma thread do T3 Code, o t3sm não consegue saber que foi
-  apagada: o `t3sm status` lista-a em Bom saber ("... trá-la de volta com t3sm recover <id>"). Aí o
+  com o histórico. Quando a transcrição não indica nenhuma thread do T3 Code, não volta sozinha: o `t3sm status`
+  lista-a em Bom saber, como apagada no T3 Code quando o t3sm já tinha lido a thread. Aí o
   `t3sm recover <id> --dry-run` mostra o que faria, e o `t3sm recover <id>` pergunta e trá-la de volta como cópia com
   um id novo (um duplicado se a thread ainda existir; desfaz-se com `t3sm rollback --run <id> --archive-threads`).
 - [ ] **Nenhuma conversa continua a falhar sem razão**: o `t3sm status` não lista conversas começadas no T3 Code em

@@ -1,11 +1,11 @@
 // What every command prints with: the language, its catalogue, the style (colour and symbols), the locale formatter
 // and the width, from the Io that `main` set up once (`Io.lang`, `Io.caps`: the global --lang and --no-color). Also the
-// one parser of those global flags, and the one yes/no confirmation every writing command asks through.
+// parser of those global flags (from argv.ts), and the one yes/no confirmation every writing command asks through.
 //
 // An Io without `lang` (a test, or a caller that bypasses main) is English; without `caps`, the capabilities are
 // detected from its env and isTTY. --json, plan.md, journal.jsonl and logs/sync.log never go through here.
 
-import { isLang, resolveLang, type Lang } from "../assistant/i18n.ts";
+import { resolveLang, type Lang } from "../i18n/lang.ts";
 import { detectCaps, type Caps } from "../ui/caps.ts";
 import type { Term } from "../ui/terminal.ts";
 import { cliT, makeCliUi, type CliKey, type CliUi } from "../i18n/cli.ts";
@@ -51,31 +51,8 @@ export function ioTerm(io: Io, ui: CliUi): Term {
   };
 }
 
-export type GlobalFlags = { lang: Lang | null; noColor: boolean; rest: string[] } | { error: string };
-
-/**
- * The global options, anywhere on the command line: `--lang en|pt` (or `--lang=pt`) and `--no-color`. They are taken
- * out of argv, so no command has to know them. `--` ends them: it and everything after it go to the command as they
- * are. An invalid --lang is a usage error, worded in English (the language is not known yet).
- */
-export function parseGlobalFlags(argv: string[]): GlobalFlags {
-  let lang: Lang | null = null;
-  let noColor = false;
-  const rest: string[] = [];
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]!;
-    if (a === "--") { rest.push(...argv.slice(i)); break; }
-    if (a === "--no-color") { noColor = true; continue; }
-    if (a === "--lang" || a.startsWith("--lang=")) {
-      const v = a === "--lang" ? argv[++i] : a.slice("--lang=".length);
-      if (!isLang(v)) return { error: "--lang must be en or pt. Run `t3sm --help`.\n" };
-      lang = v;
-      continue;
-    }
-    rest.push(a);
-  }
-  return { lang, noColor, rest };
-}
+// The global option parser lives in argv.ts (main loads it without the catalogues); re-exported here.
+export { parseGlobalFlags, type GlobalFlags } from "./argv.ts";
 
 /** A usage error or a refusal, on stderr in the Io's language (the caller returns exit 2). */
 export function usageLine(io: { lang?: Lang; stderr(s: string): void }, key: CliKey, vars: Record<string, string | number> = {}): void {

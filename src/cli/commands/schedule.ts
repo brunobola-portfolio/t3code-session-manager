@@ -7,6 +7,7 @@ import {
   ScheduleError, TASK_NAME, defaultBinPath, installSchedule, schedulerRefused, realRunner, removeSchedule, scheduleSpec, scheduleStatus, type CommandRunner, type ScheduleFs, type ScheduleSpec,
 } from "../../ops/schedule.ts";
 import { pidAlive, readHeartbeat, realClock } from "../../ops/watch.ts";
+import { readSyncStatus, shownTransient } from "../../ops/syncStatus.ts";
 import { markGoneWatcher, stopWatcher as realStopWatcher, type StopResult } from "../../ops/watcherControl.ts";
 import { acquireLock, type Lock } from "../../core/lock.ts";
 import { reportLockBusy } from "../locked.ts";
@@ -31,6 +32,8 @@ export interface ScheduleCommandDeps {
   /** win32: conhost.exe for a hidden window (undefined = detect). */
   conhost?: string | null;
   isAlive?: (pid: number) => boolean;
+  /** The clock `status` ages the healed failure by (default Date.now). */
+  now?: () => number;
   /** Where install and remove write the task XML or plist (default: the real file system). */
   fs?: ScheduleFs;
   /** Stops the background watcher (default: ops/watcherControl stopWatcher against the real endpoint); `restart`: a new one follows. */
@@ -57,6 +60,8 @@ export interface ScheduleStatusView {
   kind: string; installed: boolean; nextRun: string | null; detail: string | null; command: string | null | undefined; missing: string[]; watch: boolean;
   watcher: { running: boolean; pid: number; lastCycleAt: string | null; outcome: string | null; nextCycleAt: string | null } | null;
   lastLogged: string | null;
+  /** A failure the next cycle healed (the same rule as `t3sm status`: under 24 hours, nothing failing or needing you). */
+  transient?: { at: string } | null;
 }
 
 /** The scheduler's own state for a healthy entry (schtasks "Ready"/"Running", launchd "running"): not worth a word. */
@@ -124,6 +129,7 @@ export function renderScheduleStatus(ui: CliUi, v: ScheduleStatusView, width: nu
   rows.push([t("schedule.st.watcher"), w === null ? t("schedule.st.noWatcher")
     : w.running ? t("schedule.st.running", { pid: w.pid, last, next: w.nextCycleAt ? ui.f.date(w.nextCycleAt) : "-" }) : t("schedule.st.notRunning", { last })]);
   if (v.lastLogged) rows.push([t("schedule.st.logged"), loggedLine(ui, v.lastLogged)]);
+  if (v.transient) rows.push([t("schedule.st.healed"), t("status.transient", { time: ui.f.time(v.transient.at) })]);
   const out = kv(s, rows, width);
   if (v.installed && v.missing.length > 0) {
     out.push("", ...callout(s, { kind: "warn", title: t("schedule.st.missingTitle"), body: textLines(s, t("schedule.st.missing", { paths: v.missing.map((m) => shownText(m, 300)).join(", "), n: v.missing.length }), Math.max(1, width - 2)), command: `t3sm schedule install${v.watch ? " --watch" : ""}` }, width));
@@ -277,10 +283,12 @@ export async function scheduleCommand(args: string[], io: Io, deps: ScheduleComm
     const hb = await readHeartbeat(dir);
     let lastLogged: string | null = null;
     try { lastLogged = (await readFile(join(dir, "logs", "sync.log"), "utf8")).trimEnd().split("\n").at(-1) || null; } catch { /* no log yet */ }
+    const transient = shownTransient(await readSyncStatus(dir), (deps.now ?? Date.now)());
     say(renderScheduleStatus(ui, {
       kind: spec.kind, installed: st.installed, nextRun: st.nextRun, detail: st.detail, command: st.command, missing: st.missing, watch: spec.watch,
       watcher: hb ? { running: !hb.stoppedAt && alive(hb.pid), pid: hb.pid, lastCycleAt: hb.lastCycleAt ?? null, outcome: typeof hb.lastResult?.["outcome"] === "string" ? hb.lastResult["outcome"] as string : null, nextCycleAt: hb.nextCycleAt ?? null } : null,
       lastLogged,
+      transient,
     }));
     return 0;
   } catch (e) {

@@ -1,11 +1,14 @@
 // t3sm recover <session-id> [--dry-run | --yes] [--allow-untested]
+// t3sm recover --deleted [--json] [--allow-untested]   (recoverDeleted.ts: the list, read-only)
 //
 // Brings back one conversation started in T3 Code whose T3 thread is gone, when t3sm cannot tell that by itself: its
 // transcript names no T3 thread (the plan skips it as `t3-native-unknown`), so only the user knows the thread was
 // deleted. It refuses unless the session was started in T3 Code and no T3 thread t3sm can see holds it. The conversation
 // comes back the way an orphaned one does (organize.sessions.orphaned "copy"): a faithful copy with a new session id,
 // written and imported by apply (journaled; `t3sm rollback --run <id> --archive-threads` undoes it). If the thread
-// still exists in T3 Code where t3sm cannot see it, this makes a duplicate: the screen says so before asking.
+// still exists in T3 Code where t3sm cannot see it, this makes a duplicate: the screen says so before asking. One whose
+// thread t3sm saw and has since been deleted (skipped `deleted-in-t3`) comes back the same way. While some T3 Code
+// thread is unread, the screen also says that t3sm cannot be sure none holds the conversation.
 //
 // Writes ask (invariant 12): without a terminal it needs --yes, and --dry-run writes nothing. The real run plans under
 // the lock, after the recovery of pending file times, before it contacts T3 Code (applyPlan's loader: invariant 3).
@@ -22,7 +25,8 @@ import type { FolderEnv } from "../../plan/folders.ts";
 import { orphanUuid } from "../../plan/planner.ts";
 import { SKIP_WORDS } from "../../plan/report.ts";
 import { shownText } from "../../plan/names.ts";
-import { freshPlan } from "./plan.ts";
+import { freshPlan, readingLine } from "./plan.ts";
+import { recoverDeletedCommand } from "./recoverDeleted.ts";
 import { defaultFolderEnv } from "./apply.ts";
 import { discoverAll, makeEnv } from "./scan.ts";
 import { importProgress, renderApplyResult } from "../applyScreen.ts";
@@ -106,8 +110,8 @@ class RecoverRefused extends Error {
   constructor(pick: Extract<RecoverPick, { ok: false }>) { super(pick.key); this.pick = pick; }
 }
 
-/** What will happen, as a panel, and the duplicate warning under it. */
-function willLines(ui: CliUi, p: Extract<RecoverPick, { ok: true }>, home: string, platform: NodeJS.Platform): string[] {
+/** What will happen, as a panel, and the warnings under it: a duplicate, and the T3 Code threads not read (`unread`). */
+function willLines(ui: CliUi, p: Extract<RecoverPick, { ok: true }>, home: string, platform: NodeJS.Platform, unread: number): string[] {
   const { s, t } = ui;
   const width = Math.max(1, ui.width);
   const body = kv(s, [
@@ -117,7 +121,11 @@ function willLines(ui: CliUi, p: Extract<RecoverPick, { ok: true }>, home: strin
     [t("recover.row.undo"), s("key", "t3sm rollback --run <id> --archive-threads")],
   ], Math.max(1, width - 4));
   const title = t("recover.title");
-  return [...panel(s, { title, body }, snugWidth(title, body, width)), "", ...noteLines(s, "warn", t("recover.duplicate"), width)];
+  return [
+    ...panel(s, { title, body }, snugWidth(title, body, width)), "",
+    ...noteLines(s, "warn", t("recover.duplicate"), width),
+    ...(unread > 0 ? noteLines(s, "warn", t("recover.unread", { n: unread }), width) : []),
+  ];
 }
 
 function refuse(io: Io, ui: CliUi, p: Extract<RecoverPick, { ok: false }>): number {
@@ -134,6 +142,12 @@ export async function recoverCommand(args: string[], io: Io, deps: RecoverDeps =
     else if (a.startsWith("-")) { unknownOption(io, a, "recover"); return 2; }
     else if (id === null) id = a;
     else { usageLine(io, "recover.oneId"); return 2; }
+  }
+  // `--deleted` lists, read-only: no id, no question, so it goes before every check of a recovery.
+  if (flags.has("--json") && !flags.has("--deleted")) { usageLine(io, "recover.jsonNeedsDeleted"); return 2; }
+  if (flags.has("--deleted")) {
+    if (id !== null || flags.has("--yes") || flags.has("--dry-run")) { usageLine(io, "recover.deleted.alone"); return 2; }
+    return recoverDeletedCommand({ json: flags.has("--json"), allowUntested: flags.has("--allow-untested") }, io, deps);
   }
   if (id === null) { usageLine(io, "recover.needsId"); return 2; }
   if (!ID_RE.test(id)) { usageLine(io, "recover.badId", { id: shownText(id, 60) }); return 2; }
@@ -154,7 +168,10 @@ export async function recoverCommand(args: string[], io: Io, deps: RecoverDeps =
   const want = id.toLowerCase();
   // The planner treats every session whose id starts with `id` as named; pickRecover refuses when that is not one.
   const recover = { has: (nativeId: string): boolean => nativeId.toLowerCase().startsWith(want) };
-  const planOpts = { home, env: io.env, now, adapters: deps.adapters, existsDir: deps.existsDir, lang: ui.lang, missingConfig: "memory" as const, recover };
+  const planOpts = {
+    home, env: io.env, now, adapters: deps.adapters, existsDir: deps.existsDir, lang: ui.lang, missingConfig: "memory" as const, recover, onNotice, platform,
+    sessions: { save: !dryRun, onProgress: readingLine(io) },
+  };
 
   if (dryRun) {
     const api = await connect(home, { allowUntested, manageProviders: false, onNotice });
@@ -162,7 +179,7 @@ export async function recoverCommand(args: string[], io: Io, deps: RecoverDeps =
       const fp = await freshPlan(api, { ...planOpts, readOnly: true });
       const p = pickRecover(fp.plan, id);
       if (!p.ok) return refuse(io, ui, p);
-      say([...willLines(ui, p, home, platform), "", ...noteLines(ui.s, "info", ui.t("recover.dryDone", { id: shownText(p.item.session.nativeId, 40) }), Math.max(1, ui.width))]);
+      say([...willLines(ui, p, home, platform, fp.plan.t3Sessions?.unread ?? 0), "", ...noteLines(ui.s, "info", ui.t("recover.dryDone", { id: shownText(p.item.session.nativeId, 40) }), Math.max(1, ui.width))]);
       return 0;
     } finally {
       await api.close();
@@ -173,6 +190,7 @@ export async function recoverCommand(args: string[], io: Io, deps: RecoverDeps =
   let api: T3Api | null = null;
   let picked: Extract<RecoverPick, { ok: true }> | null = null;
   let full: PlanItem[] = [];
+  let unread = 0;
   // Under the lock, after the recovery (applyPlan's loader): read-only against T3, its connection lent to applyPlan.
   const build = async (): Promise<Plan> => {
     api = await connect(home, { allowUntested, manageProviders: false, onNotice });
@@ -181,6 +199,7 @@ export async function recoverCommand(args: string[], io: Io, deps: RecoverDeps =
     if (!p.ok) throw new RecoverRefused(p);
     picked = p;
     full = fp.plan.items;
+    unread = fp.plan.t3Sessions?.unread ?? 0;
     return recoverPlan(fp.plan, p.item, platform);
   };
   const bar = importProgress(io, ui, now, { silent: false, verbose: false });
@@ -200,7 +219,7 @@ export async function recoverCommand(args: string[], io: Io, deps: RecoverDeps =
       onImportStart: (n) => bar.onImportStart(n), onWave: (p) => bar.onWave(p), onProgress: (l) => bar.onProgress(l),
       onNotice: (l) => { if (!bar.note(l)) onNotice(l); }, lang: ui.lang,
       confirm: async () => {
-        say(willLines(ui, picked!, home, platform));
+        say(willLines(ui, picked!, home, platform, unread));
         if (yes) return true;
         io.stdout("\n");
         return confirm(io, ui.t("recover.confirm"));

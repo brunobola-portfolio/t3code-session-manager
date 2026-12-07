@@ -2,12 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, statSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PARK_AHEAD_MS, runWaves, type Progress, type WaveCtx } from "../../src/apply/importer.ts";
+import { appendBeforeTimes, PARK_AHEAD_MS, runWaves, type Progress, type WaveCtx } from "../../src/apply/importer.ts";
 import { exposureOf } from "../../src/apply/apply.ts";
 import { buildWaves, IMPORT_DATE_FLOOR_MS } from "../../src/apply/waves.ts";
 import { Journal } from "../../src/core/journal.ts";
 import type { JournalEntry, PlanItem } from "../../src/core/types.ts";
 import { RpcError } from "../../src/t3/errors.ts";
+import { JournalWriteError } from "../../src/ops/quarantine.ts";
 import { DAY, fakeT3, inst, tempHome, transcript, type FakeT3 } from "./fake-t3.ts";
 
 const ROOT = "C:/work/demo";
@@ -1054,4 +1055,18 @@ test("runWaves: a worktree's own project never shares a wave with its main check
   assert.equal(f.threads.get(`import:claudeAgent:${a.session.nativeId}`)!.projectId, "p-1");
   assert.equal(f.threads.get(`import:claudeAgent:${b.session.nativeId}`)!.projectId, "p-2");
   assertRestored(o);
+});
+
+test("a journal write that fails before a wave's file times says only what stays true at every wave: this step moved nothing, and what an earlier wave left moved is journaled for recovery; the system error is kept as the cause", async () => {
+  // A second wave's entry can fail after the first wave moved file times and put them back: "before any file time was
+  // changed" would then be false, and so would "none is left moved" after a restore that failed (restoreErrors). The
+  // words name this step, and the recovery that puts back whatever is still moved (invariants 1 and 3).
+  const injected = Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+  const journal = { append: async () => { throw injected; } } as unknown as Journal;
+  let err: unknown = null;
+  try { await appendBeforeTimes(journal, { t: "mtime-bump", runId: "20261206-000000-abcd", files: [] }); } catch (x) { err = x; }
+  assert.ok(err instanceof JournalWriteError, String(err));
+  assert.equal(err.message, "Could not write the journal (ENOSPC); stopped before this step moved any file time. Any file time still moved is in the journal, and the next t3sm run puts it back.");
+  assert.equal((err as NodeJS.ErrnoException).code, "ENOSPC");
+  assert.equal(err.cause, injected, "the original error is kept as the cause");
 });

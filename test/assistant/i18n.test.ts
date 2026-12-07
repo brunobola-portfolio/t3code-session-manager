@@ -5,6 +5,8 @@ import { CATALOGUES, fmt, resolveLang, wrap } from "../../src/assistant/i18n.ts"
 import { en } from "../../src/assistant/messages.en.ts";
 import { pt } from "../../src/assistant/messages.pt.ts";
 import { SKIP_REASONS } from "../../src/plan/report.ts";
+import { en as cliEn } from "../../src/i18n/messages.en.ts";
+import { pt as cliPt } from "../../src/i18n/messages.pt.ts";
 
 test("fmt: {name|one|many} picks the form by the number; a missing value stays; plain placeholders still work", () => {
   assert.equal(fmt("{n} {n|file|files}", { n: 1 }), "1 file");
@@ -18,6 +20,13 @@ test("fmt: {name|one|many} picks the form by the number; a missing value stays; 
 
 test("catalogues: every reason a plan leaves a session out has words, never its key", () => {
   for (const c of [en, pt]) assert.deepEqual(SKIP_REASONS.filter((r) => !(`skip_${r}` in c)), []);
+});
+
+test("catalogues: a conversation deleted in T3 Code is told apart from an unknown one, in both languages", () => {
+  assert.equal(en["skip_deleted-in-t3"], "its thread was deleted in T3 Code");
+  assert.equal(pt["skip_deleted-in-t3"], "a conversa foi apagada no T3 Code");
+  assert.equal(cliEn["plan.skip.deletedInT3"], "started in T3 Code, its thread deleted there");
+  assert.equal(cliPt["plan.skip.deletedInT3"], "iniciada no T3 Code, a conversa foi lá apagada");
 });
 
 test("catalogues: EN and PT have the same keys, the same placeholders and the same plural switches", () => {

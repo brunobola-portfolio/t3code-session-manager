@@ -30,6 +30,7 @@ node --test --test-name-pattern="sameCwd" test/core/paths.test.ts   # matching t
 npm run build                           # dist/ (only the installed package runs it)
 npm run release:check                   # versions, install pins, repo URLs and CHANGELOG agree; prints OK
 npm run assets                          # regenerate docs/assets/*.svg; `git status docs/assets` must stay clean
+npm run bench                           # timings on a synthetic corpus in a temp folder, a few minutes; never in CI
 ```
 
 CI (`.github/workflows/ci.yml`) runs `npm ci`, typecheck, test, build and the release check, plus the assets drift
@@ -46,11 +47,14 @@ and the other agents' folders from the home folder, so `T3SM_HOME` alone still r
 ## Project map
 
 - `bin/t3sm.mjs`, `bin/entry.mjs`: launcher. A checkout runs `src/` directly; an installed package runs `dist/`.
-- `src/cli/`: `main.ts` (dispatch), `help.en.ts` / `help.pt.ts` (the usage and every command's help, styled by
-  `helpText.ts`), `helpTopics.ts` (`t3sm help <topic>`: `HELP_TOPICS`, read from `docs/help/` in a checkout and
+- `src/cli/`: `main.ts` (dispatch; it statically imports only `argv.ts`, `i18n/lang.ts`, `ui/caps.ts` and
+  `core/paths.ts` and loads every command, the help texts and `errors.ts` by a literal `await import()` only when
+  called, so `--version` loads 7 modules), `argv.ts` (`parseGlobalFlags`), `help.en.ts` / `help.pt.ts` (the usage
+  and every command's help, styled by `helpText.ts`), `helpTopics.ts` (`t3sm help <topic>`: `HELP_TOPICS`, read from `docs/help/` in a checkout and
   `dist/help/` when installed), `flags.ts` (the options each command accepts), `commands/*.ts` (one per command),
   `screen.ts` / `applyScreen.ts` / `failures.ts` / `ui.ts` (the command screens on the UI kit), `errors.ts` (error to
-  exit code and user message, drawn as a panel).
+  exit code and user message, drawn as a panel). `commands/tidy.ts` is `t3sm tidy` (guide: `docs/help/tidy.md`).
+  `commands/recoverDeleted.ts` is `t3sm recover --deleted` (read-only; `recover.ts` dispatches to it).
 - `src/assistant/`: the guided set-up (`t3sm start`): `steps.ts` (the 12 steps, the decisions gate, `resumePoint`),
   `core.ts` (context, questions, step header), `runner.ts`, `deps.ts` (the real dependencies), its own catalogues
   (`messages.en.ts`, `messages.pt.ts`).
@@ -65,11 +69,17 @@ and the other agents' folders from the home folder, so `T3SM_HOME` alone still r
   path identity: `normalizeCwd`, `sameCwd`, Claude folder encoding), `worktree.ts` (linked git worktrees and their main
   checkout), `journal.ts` (append-only, fsync'd;
   `recoverPendingMtimes`), `compact.ts` (`t3sm journal compact`: drops old runs' file-time entries; backup, then
-  rename), `lock.ts`, `fsutil.ts` (`atomicWrite`, `publishNoClobber`), `config.ts`, `activity.ts`
-  (the 10-minute and 30-day windows), `glob.ts`, `uuid.ts`, `pid.ts`, `version.ts` (install stamp: what build an install root holds),
-  `sysroot.ts` (Windows programs by their absolute System32 path, never a bare name).
+  rename), `ordered.ts` (`inOrder`: the ordered window, up to N tasks in flight and results committed in input
+  order; scan, doctor's version probes and `heldThreads` use it),
+  `t3Sessions.ts` (`<state>/t3-sessions.json`: the sessions T3 Code's threads have named, ids and times only,
+  plus a mark for a failed read and a mark for a thread T3 Code no longer lists; merged on save under its own lock; reset detection), `lock.ts`, `fsutil.ts`
+  (`atomicWrite`, `publishNoClobber`), `config.ts`, `activity.ts` (the 10-minute and 30-day windows), `glob.ts`,
+  `uuid.ts`, `pid.ts`, `version.ts` (install stamp: what build an install root holds),
+  `sysroot.ts` (Windows programs by their absolute System32 path, never a bare name), `stateSize.ts` (what each part of
+  the state folder takes: one `lstat` walk, links count 0 and are never followed; `MB`, `SizeFs`).
 - `src/sources/`: one adapter per agent (`claude`, `codex`, `pi` native; `opencode` convert), `types.ts`
-  (`SourceAdapter`, `Env`, adapter errors), `registry.ts`, shared JSONL scanning and discovery cache.
+  (`SourceAdapter`, `Env`, adapter errors), `registry.ts`, shared JSONL scanning and discovery cache (`cache.ts`: the
+  50 MB ceiling, which drops the oldest entries of a cache it saves and records `evicted` for `status`).
 - `src/plan/`: `planner.ts` (one action per session), `ownership.ts` (which account owns a copy or a project),
   `dedupe.ts` (mirror copies), `report.ts` (`plan.md` and summaries).
 - `src/apply/`: `apply.ts` (orchestration; `applyTypes.ts` its deps and result, `checks.ts` the read-only checks,
@@ -79,20 +89,29 @@ and the other agents' folders from the home folder, so `T3SM_HOME` alone still r
 - `src/ops/`: `accounts`, `discoverAccounts`, `doctor` (`doctorCheck` a check and its wording, `doctorChecks`,
   `doctorDeps`), `merge` (`mergeBranch`, `mergeCache`), `revision` (the write, import and swap steps merge and follow
   share), `follow` (rehome copies follow their original), `quarantine` (and dedupe), `rollback` (`rollbackTypes`,
-  `rollbackEntries`, `rollbackMerges`, `rollbackInstances`, `rollbackRuns`), `sync`,
+  `rollbackEntries`, `rollbackMerges`, `rollbackInstances`, `rollbackRuns`), `threadSessions` (`heldThreads`: which
+  sessions the listed T3 Code threads hold, read from their details and the memory, and which are proven deleted),
+  `deletedSessions` (the rows of `recover --deleted`: the plan's `deleted-in-t3` items with their titles),
+  `refusedCopies` (the copies t3sm wrote that T3 Code did not take: pure, from the journal, the threads and one file
+  check per copy; doctor's `refused-copies` check, the plan and sync records and `status` use it), `sync`,
   `watch` (the watcher, its single-instance endpoint, token and heartbeat), `watcherControl` (`stopWatcher`: the stop
   request, then a verified pid), `successor` (starting the next watcher), `notify`, `plugin`, `elevated`,
   `watcherHealth` (the watcher's state from its heartbeat: one classification for `status` and `doctor`),
-  `syncStatus`, `seen` (what a sync cycle or a plan saw, as `status` reads it), `schedule`, `update` (install kind, the release spec, the git/npm runner), `updater` (the update engine:
+  `syncStatus`, `syncRetry` (the one retry of a transient failure in a background cycle), `tmpLeftovers` (doctor's old `.tmp` files), `seen` (what a sync cycle or a plan saw, as `status` reads it), `schedule`, `update` (install kind, the release spec, the git/npm runner), `updater` (the update engine:
   install, restart, health check, rollback), `autoUpdate` (the watcher's daily check; it starts `t3sm update --auto-run`
-  in a separate process). `t3sm update` and that child are the only things that start npm.
+  in a separate process). `t3sm update` and that child are the only things that start npm. `t3sm tidy`: `runFolders`
+  (run folder names, the proof a folder holds only t3sm's own plan files, `latestPlan`), `tidyPlan` (the pure planner
+  and `inspectDisk`, the read-only report `status` and `doctor` share), `tidy` (the executor: the only module that
+  deletes a run folder, file by file, never recursively; only `cli/commands/tidy.ts` imports it).
 - `src/t3/`: the only way to T3 Code: `runtime.ts` (find the server, loopback check, `t3` CLI), `auth.ts` (session
   tokens), `rpc.ts`, `api.ts`, `decode.ts` (strict response decoders), `compat.ts` (tested versions), `errors.ts`.
-- `test/`: mirrors `src/`. Fakes: `test/apply/fake-t3.ts`, `test/ops/helpers.ts`, `test/plan/helpers.ts`. Fixtures
+- `test/`: mirrors `src/`; `test/failure/` injects failures (T3 Code closing, a kill, a full disk, damaged state) with
+  `test/failure/helpers.ts` (see CONTRIBUTING.md). Fakes: `test/apply/fake-t3.ts`, `test/ops/helpers.ts`, `test/plan/helpers.ts`. Fixtures
   are generated in code (`test/fixtures/*/generate.ts`, `opencode/build.ts`). `test/safety/`, `test/e2e/` (gated).
 - `scripts/release.js` (`--check`, version bump), `scripts/build-assets.js` (all README art, deterministic),
   `scripts/build.js` (`npm run build`: dist/ by stripping types with Node alone; no TypeScript needed, so a global
-  install from git works).
+  install from git works), `scripts/bench.js` (`npm run bench`: the benchmark) with `scripts/benchCorpus.js` (its
+  seeded synthetic corpus, child environment and table; guide in CONTRIBUTING.md).
 - `src/cloud/`: `t3sm cloud` (user guide: `docs/help/cloud.md`): `client.ts` (the user's `claude` child and its
   control requests), `decode.ts` (strict decoders), `transcript.ts` (cloud entries to a local transcript),
   `checkout.ts` (clone, branch, worktree), `state.ts` (where each session stands), `list.ts` (what `t3sm cloud`
@@ -183,6 +202,9 @@ Each names where it is enforced, then the test that pins it.
     `src/ops/follow.ts` (`followRehomed`), `src/ops/autoUpdate.ts`; `test/ops/sync.test.ts`, `test/ops/follow.test.ts`.
 14. Only an unknown T3 Code response shape or an orchestration protocol other than 2 aborts (exit 4) before the first write; an untested version warns once and proceeds.
     `src/t3/decode.ts` (decoders throw `ShapeError`), `src/t3/compat.ts` (`compatGate`); `test/t3/decode.test.ts`.
+    One exception, approved by the owner on 2026-12-04: a T3 Code thread detail that cannot be decoded never aborts;
+    that thread stays unread, and no session is counted as deleted or copied because of it. `src/t3/api.ts`
+    (`threadSessions`); `test/ops/threadSessions.test.ts`.
 15. Never kill processes by image name or pattern (`taskkill /IM node.exe`, `pkill node`): only PIDs you started. The
     product stops its watcher the same way: `stopWatcher` asks over the watcher's authenticated endpoint first and
     kills only the heartbeat's pid, and only once that process's command line is a t3sm watcher (`isT3smWatcher`) and
@@ -243,9 +265,9 @@ Read [docs/adding-a-harness.md](docs/adding-a-harness.md); `src/sources/opencode
 
 - Anything that writes real session data, t3sm's real state folder or a real T3 Code: `apply`, `dedupe`,
   `quarantine`, `merge --all` / `--session`, `rollback`, `doctor --repair`, `accounts --init [--force]`,
-  `accounts --apply`, `accounts --rename`, `journal compact`, `sync` (without `--dry-run`) and `sync --watch`,
-  `schedule install` / `remove` / `restart`, `projects set` / `unset`, every write step of the guided assistant, and
-  the live tests.
+  `accounts --apply`, `accounts --rename`, `journal compact`, `tidy` (without `--dry-run`), `sync` (without
+  `--dry-run`) and `sync --watch`, `schedule install` / `remove` / `restart`, `projects set` / `unset`, every write
+  step of the guided assistant, and the live tests.
 - `t3sm update` without `--check` or `--dry-run`: it reinstalls the user's global t3sm with npm; `update --auto on|off`
   changes config.json.
 - Pushing, tagging, publishing or running `node scripts/release.js <version>`.

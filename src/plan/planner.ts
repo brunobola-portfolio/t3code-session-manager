@@ -42,6 +42,11 @@ export interface PlanInput {
     instances: InstanceSpec[];
     /** Every T3 provider instance (providerInstances): resolves the codex / pi instance ids. No fallback ids. */
     providers: { instanceId: string; driver: string; enabled?: boolean }[];
+    /**
+     * Claude session ids proven deleted in T3 Code (heldThreads' `deleted`): a session T3 Code started, with no thread
+     * id in it and no thread holding it, is skipped `deleted-in-t3` instead of `t3-native-unknown`.
+     */
+    deleted?: ReadonlySet<string>;
   };
   journal: JournalEntry[];
   now: number;
@@ -268,6 +273,18 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
     }
   }
   /**
+   * session id -> the first listed thread whose remembered sessions (`sessionIds`, heldThreads) name it. It only says
+   * that T3 Code holds the session: it never joins the maps above, which choose threads and feed the continuation notes
+   * `follow` and `merge` act on.
+   */
+  const rememberedThreadOf = new Map<string, T3Thread>();
+  for (const t of t3.threads) for (const id of t.sessionIds ?? []) if (!rememberedThreadOf.has(id)) rememberedThreadOf.set(id, t);
+  /** Counts the live project of a thread T3 Code holds a session in as used. */
+  const useProjectOf = (t: T3Thread): void => {
+    const p = liveProjects.find((x) => x.id === t.projectId);
+    if (p) rootsUsed.set(rootKey(p.workspaceRoot), canonicalRoot(p.workspaceRoot));
+  };
+  /**
    * The thread of a session T3 Code started: the one its handoff names (T3-native thread ids are plain uuids, matched
    * exactly), else one T3 holds of the session itself. Active or archived, any instance; undefined when none is left.
    */
@@ -448,10 +465,13 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
     // mirror of a copy kept in another account stays a mirror copy (below), for `t3sm dedupe`.
     const fromT3 = s.harness === "claude" && s.startedIn === "t3" && !ownCopy && !loserOf.has(s);
     if (fromT3) {
-      const held = t3ThreadOf(s);
+      // Held (spec 2026-12-04 §4, step 1): by its handoff, the list, or a thread remembered naming it. Before the
+      // orphaned path and before proven deleted. Only a thread the list or the handoff names counts its project: a
+      // remembered id never picks a project whose account default `apply` or `sync` would write.
+      const listed = t3ThreadOf(s);
+      const held = listed ?? rememberedThreadOf.get(s.nativeId);
       if (held !== undefined) {
-        const p = liveProjects.find((x) => x.id === held.projectId);
-        if (p) rootsUsed.set(rootKey(p.workspaceRoot), canonicalRoot(p.workspaceRoot));
+        if (listed !== undefined) useProjectOf(listed);
         note(s, "started-in-t3");
         return skip("already-in-t3");
       }
@@ -462,8 +482,9 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
         note(s, "recovered");
         return skip("already-in-t3");
       }
-      // `t3sm recover <id>` names one: the user says its thread is gone, so it is treated as orphaned (below).
-      if (s.t3ThreadId === undefined && !recovering(s)) return skip("t3-native-unknown");
+      // `t3sm recover <id>` names one: the user says its thread is gone, so it is treated as orphaned (below). Proven
+      // deleted (every thread remembered naming it is gone): a skip of its own, never copied and never asked about.
+      if (s.t3ThreadId === undefined && !recovering(s)) return skip(t3.deleted?.has(s.nativeId) ? "deleted-in-t3" : "t3-native-unknown");
     }
     /** Started in T3 Code and its thread is gone (every other case returned above). */
     const orphan = fromT3;
@@ -586,6 +607,11 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
       note(s, "in-t3-under-other-account");
       return skip("already-in-t3");
     }
+    // A Claude session or copy the list does not hold, but a listed thread is remembered naming (T3 Code replaced the
+    // session in place, or it changed agent): in T3. No note: a remembered id never feeds `follow` or `merge`. No
+    // project counted either, as in the T3-native block: this check precedes skips that count none (`removed-in-t3`, a
+    // hold, `only-hidden`), and the memory alone must not add a project default for `apply` or `sync` to write.
+    if ((s.harness === "claude" || asCopy) && rememberedThreadOf.has(uuid ?? s.nativeId)) return skip("already-in-t3");
     // Imported once, its thread gone, and refused since: proposing it again fails every time, and in another form (a
     // new id) it could come back unasked. `t3sm recover <id>` still names it. After a T3 Code reset no refusal exists
     // yet, so it is imported.

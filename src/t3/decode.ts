@@ -4,6 +4,7 @@
 // element by element. A nightly that changes a shape therefore stops t3sm (exit 4) before it acts on it.
 
 import { ShapeError } from "./errors.ts";
+import { isUuid } from "../core/uuid.ts";
 
 type Obj = Record<string, unknown>;
 
@@ -81,7 +82,11 @@ class D {
 
 // ---------- environment ----------
 
-export interface T3Environment { serverVersion: string; orchestrationProtocolVersion: number }
+export interface T3Environment {
+  serverVersion: string; orchestrationProtocolVersion: number;
+  /** Names this T3 Code's state; null when the descriptor has none. */
+  environmentId: string | null;
+}
 
 /** GET /.well-known/t3/environment (S1 §1). */
 export function decodeEnvironment(u: unknown): T3Environment {
@@ -90,7 +95,8 @@ export function decodeEnvironment(u: unknown): T3Environment {
   const serverVersion = d.str(o, "serverVersion", "$");
   const v = o.orchestrationProtocolVersion;
   if (typeof v !== "number" || !Number.isInteger(v)) return d.fail("$.orchestrationProtocolVersion", "integer");
-  return { serverVersion, orchestrationProtocolVersion: v };
+  const environmentId = d.optStr(o, "environmentId", "$", true) ?? null;
+  return { serverVersion, orchestrationProtocolVersion: v, environmentId };
 }
 
 // ---------- projects ----------
@@ -149,9 +155,23 @@ export interface T3Thread {
   /**
    * The native session behind the thread, from `activeProviderThreadId` ("provider-thread:...:native-thread:<id>",
    * fixture http-orchestration-shell-imported.json). Lets a session started inside T3 (thread id is T3's own) count as
-   * already in T3. Null when absent, null, or in another format.
+   * already in T3. Null when absent, null, in another format, or a placeholder ("native-thread:pending:...").
    */
   nativeSessionId?: string | null;
+  /**
+   * The list's `updatedAt`: when the thread last changed (T3 Code moves it when a provider thread changes). Undefined
+   * when the field is absent.
+   */
+  changedAt?: string | null;
+  /** Session ids t3sm remembers the thread naming. No decoder sets it: only `heldThreads` does. */
+  sessionIds?: string[];
+  /**
+   * Whether the thread ever had a provider thread: true when `activeProviderThreadId` is a string (a placeholder
+   * included); false only when it is null and `providerInstanceHistory` is present and empty; undefined otherwise.
+   */
+  hasProviderThread?: boolean;
+  /** `providerInstanceHistory`: the instances of the thread's provider threads. Undefined unless a list of strings. */
+  instanceHistory?: string[];
   /**
    * Time of the newest user message T3 shows (`latestUserMessageAt`). For an imported thread it is the transcript's
    * newest user message; a later value means a turn was sent in T3 (t3sm merge's "T3 evidently wrote" check).
@@ -204,6 +224,13 @@ function lastTitleRegeneration(d: D, o: Obj, path: string): T3Thread["lastTitleR
 }
 
 const NATIVE_THREAD_RE = /:native-thread:(.+)$/s;
+/** A native id T3 Code has not been told yet ("pending:run:thread:..."): it names no session. */
+const PENDING_PREFIX = "pending:";
+
+/** Never an error: this list only says which details are worth reading, so another shape is ignored. */
+function stringList(u: unknown): string[] | undefined {
+  return Array.isArray(u) && u.every((x): x is string => typeof x === "string") ? [...u] : undefined;
+}
 
 function shellThread(d: D, u: unknown, path: string, inArchived: boolean): T3Thread {
   const o = d.obj(u, path);
@@ -213,7 +240,11 @@ function shellThread(d: D, u: unknown, path: string, inArchived: boolean): T3Thr
   const instanceId = d.str(o, "providerInstanceId", path); // ProviderInstanceId: never null in OrchestrationV2ThreadShell
   const archivedAt = d.strOrNull(o, "archivedAt", path);
   const ref = d.optStr(o, "activeProviderThreadId", path, true);
-  const nativeSessionId = typeof ref === "string" ? (NATIVE_THREAD_RE.exec(ref)?.[1] ?? null) : null;
+  const captured = typeof ref === "string" ? (NATIVE_THREAD_RE.exec(ref)?.[1] ?? null) : null;
+  const nativeSessionId = captured?.startsWith(PENDING_PREFIX) ? null : captured;
+  const instanceHistory = stringList(o.providerInstanceHistory);
+  const hasProviderThread = typeof ref === "string" ? true : ref === null && instanceHistory?.length === 0 ? false : undefined;
+  const changedAt = d.optStr(o, "updatedAt", path, true);
   const latestUserMessageAt = d.optStr(o, "latestUserMessageAt", path, true) ?? null;
   const settledOverride = d.optEnumOrUnknown(o, "settledOverride", path, ["settled", "active"] as const);
   const settledAt = d.optStr(o, "settledAt", path, true) ?? null;
@@ -228,6 +259,9 @@ function shellThread(d: D, u: unknown, path: string, inArchived: boolean): T3Thr
   return {
     id, projectId, instanceId, archived: inArchived || archivedAt !== null, title, nativeSessionId, latestUserMessageAt, settledOverride, settledAt, unsettledAt, pinnedAt,
     latestRunRequestedAt, latestRunStartedAt, latestRunCompletedAt, createdAt,
+    ...(changedAt !== undefined ? { changedAt } : {}),
+    ...(hasProviderThread !== undefined ? { hasProviderThread } : {}),
+    ...(instanceHistory !== undefined ? { instanceHistory } : {}),
     ...(regenerating !== undefined ? { titleRegeneration: regenerating } : {}),
     ...(lastRegeneration !== undefined ? { lastTitleRegeneration: lastRegeneration } : {}),
   };
@@ -267,6 +301,30 @@ export function decodeArchivedShell(u: unknown): T3Thread[] {
   completeList(d, o);
   d.count(o, "snapshotSequence", "$");
   return d.arr(o, "threads", "$", (x, p) => shellThread(d, x, p, true));
+}
+
+// ---------- thread detail ----------
+
+/**
+ * GET /api/orchestration/threads/:threadId (protocol 2): the Claude sessions `projection.providerThreads[]` names, once
+ * each, in wire order. Only `claudeAgent` entries with a strong reference to a UUID count; nothing else of the body is
+ * looked at or returned. Another driver, an absent or null reference, a null native id (T3 Code's contract allows it),
+ * another strength or an id that is no UUID is ignored. Unlike the other responses, a ShapeError here never stops
+ * t3sm: `threadSessions` (api.ts) turns it into an unread thread.
+ */
+export function decodeThreadSessions(u: unknown): string[] {
+  const d = new D("GET /api/orchestration/threads/:threadId");
+  const projection = d.obj(d.obj(u, "$").projection, "$.projection");
+  const named = d.arr(projection, "providerThreads", "$.projection", (x, p) => {
+    const entry = d.obj(x, p);
+    const driver = d.str(entry, "driver", p);
+    if (entry.nativeThreadRef === undefined || entry.nativeThreadRef === null) return null;
+    const refPath = key(p, "nativeThreadRef");
+    const ref = d.obj(entry.nativeThreadRef, refPath);
+    const nativeId = d.strOrNull(ref, "nativeId", refPath);
+    return driver === "claudeAgent" && ref.strength === "strong" && nativeId !== null && isUuid(nativeId) ? nativeId : null;
+  });
+  return [...new Set(named.filter((id) => id !== null))];
 }
 
 // ---------- server config / settings ----------

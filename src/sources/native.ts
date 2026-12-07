@@ -3,8 +3,17 @@ import type { DiscoveredSession, HarnessId, SessionFlag, SourceFile } from "../c
 import { statSafe } from "../core/fsutil.ts";
 import { createDiscoveryCache, readCachedMtimes } from "./cache.ts";
 import { isNum, isStrOrNull, type ReadOptions } from "./jsonl.ts";
-import { type Env, type FileTime, type SourceAdapter } from "./types.ts";
+import { scanConcurrency, type Env, type FileTime, type SourceAdapter } from "./types.ts";
 import { isActive } from "../core/activity.ts";
+import { errorCode, inOrder, isFileHandleLimit } from "../core/ordered.ts";
+
+/** What discovery walks: a transcript, or an error met while listing (reported at its place in the order). */
+type ScanItem = { kind: "file"; path: string } | { kind: "error"; path: string; error: string };
+/**
+ * A file stat'ed and read (or found in the cache), `at` the clock right after, for the active check. `read` is null
+ * for a compressed file: it is read in the second pass, or never.
+ */
+interface Scanned { file: SourceFile; read: { result: NativeScan; at: number } | null }
 
 const MIB = 1024 * 1024;
 const OVER_32MIB = 32 * MIB;
@@ -49,6 +58,10 @@ export interface NativeAdapterOptions {
   onScan?: (path: string) => void;
   /** Test hook: read options for the transcript stream. */
   readOptions?: ReadOptions;
+  /** Test hook: reads one transcript instead of the harness's own scan (default `spec.scan`). */
+  scan?: (path: string, readOpts: ReadOptions) => Promise<NativeScan>;
+  /** Test hook: stats one transcript; null when it is gone (default statSafe). */
+  stat?: (path: string) => Promise<SourceFile | null>;
 }
 
 export interface NativeSpec {
@@ -75,6 +88,8 @@ export interface NativeSpec {
 }
 
 export function createNativeAdapter(spec: NativeSpec, opts: NativeAdapterOptions = {}): NativeAdapter {
+  const scan = opts.scan ?? spec.scan;
+  const stat = opts.stat ?? statSafe;
   const adapter: NativeAdapter = {
     id: spec.id,
     mode: "native",
@@ -100,56 +115,72 @@ export function createNativeAdapter(spec: NativeSpec, opts: NativeAdapterOptions
     async *discover(env: Env): AsyncGenerator<DiscoveredSession> {
       adapter.lastErrors = [];
       const cachePath = join(env.stateDir, "cache", spec.cacheFile);
-      const cache = createDiscoveryCache<NativeScan>(cachePath, spec.cacheVersion ?? CACHE_VERSION, isValidScan);
+      const cache = createDiscoveryCache<NativeScan>(cachePath, spec.cacheVersion ?? CACHE_VERSION, isValidScan, { now: env.now, platform: env.platform });
       await cache.load();
-      const seen = new Set<string>();
-      /** The cached or fresh scan of a file; null (error recorded) when it cannot be read. */
-      const scanned = async (path: string, file: SourceFile): Promise<NativeScan | null> => {
-        let result = cache.get(path, file.size, file.mtimeMs);
-        if (!result) {
-          try {
-            opts.onScan?.(path);
-            result = await spec.scan(path, opts.readOptions ?? {});
-          } catch (e) {
-            adapter.lastErrors.push({ path, error: (e as NodeJS.ErrnoException).code ?? String(e) });
-            return null;
-          }
-        }
-        cache.set(path, file.size, file.mtimeMs, result);
-        return result;
+      const width = scanConcurrency(env);
+      /** The cached scan of a file, else a fresh read. Never touches lastErrors or the cache: the commit does. */
+      const scanned = async (path: string, file: SourceFile): Promise<NativeScan> => {
+        const hit = cache.get(path, file.size, file.mtimeMs);
+        if (hit) return hit;
+        opts.onScan?.(path);
+        return scan(path, opts.readOptions ?? {});
       };
+      // Every transcript, in T3's order. An error met while listing becomes an item at the place it was met, so it is
+      // reported between the same files as in a sequential pass.
+      async function* items(): AsyncGenerator<ScanItem> {
+        const seen = new Set<string>();
+        const listed: ScanItem[] = [];
+        for await (const path of spec.files(env, (p, error) => listed.push({ kind: "error", path: p, error }))) {
+          yield* listed.splice(0);
+          if (seen.has(path)) continue;
+          seen.add(path);
+          yield { kind: "file", path };
+        }
+        yield* listed.splice(0);
+      }
       // Compressed transcripts to convert: scanned after the plain ones, so a plain copy of the same session wins.
       const compressed: { path: string; file: SourceFile }[] = [];
       const plainIds = new Set<string>();
-      for await (const path of spec.files(env, (p, error) => adapter.lastErrors.push({ path: p, error }))) {
-        if (seen.has(path)) continue;
-        seen.add(path);
-        let file;
-        try {
-          file = await statSafe(path);
-        } catch (e) {
-          adapter.lastErrors.push({ path, error: (e as NodeJS.ErrnoException).code ?? String(e) });
+      // Up to `width` files are stat'ed and read at once, each stat right before its cache lookup and read (a compressed
+      // file is only stat'ed here). Everything below the `for` line happens at commit, in T3's order.
+      const window = inOrder(items(), width, async (item): Promise<Scanned | null> => {
+        if (item.kind === "error") return null;
+        const file = await stat(item.path);
+        if (!file) return null;
+        if (spec.compressed?.id(item.path) != null) return { file, read: null };
+        const result = await scanned(item.path, file);
+        return { file, read: { result, at: env.now() } };
+      }, { retryAlone: isFileHandleLimit });
+      for await (const settled of window) {
+        const item = settled.item;
+        if (item.kind === "error") {
+          adapter.lastErrors.push({ path: item.path, error: item.error });
           continue;
         }
-        if (!file) {
+        const path = item.path;
+        if (!settled.ok) {
+          adapter.lastErrors.push({ path, error: errorCode(settled.error) });
+          continue;
+        }
+        if (!settled.value) {
           adapter.lastErrors.push({ path, error: "stat failed" });
           continue;
         }
-        const compressedId = spec.compressed?.id(path) ?? null;
-        if (compressedId !== null) {
+        const { file, read } = settled.value;
+        if (read === null) { // a compressed transcript
           if (spec.compressed!.convert(env)) {
             compressed.push({ path, file });
             continue;
           }
           const mtimeIso = new Date(file.mtimeMs).toISOString();
           yield {
-            harness: spec.id, accountId: null, nativeId: compressedId, cwd: null, startedAt: null, updatedAt: mtimeIso,
-            messageCount: 0, corruptLines: 0, file, flags: ["compressed"], cwdOffsetBytes: 0,
+            harness: spec.id, accountId: null, nativeId: spec.compressed!.id(path)!, cwd: null, startedAt: null,
+            updatedAt: mtimeIso, messageCount: 0, corruptLines: 0, file, flags: ["compressed"], cwdOffsetBytes: 0,
           };
           continue;
         }
-        const result = await scanned(path, file);
-        if (!result) continue;
+        const { result, at } = read;
+        cache.set(path, file.size, file.mtimeMs, result);
         if (result.id !== null) plainIds.add(result.id);
         const flags: SessionFlag[] = [];
         if (result.corruptLines > 0) flags.push("corrupt-lines");
@@ -162,7 +193,7 @@ export function createNativeAdapter(spec: NativeSpec, opts: NativeAdapterOptions
         if (result.visibleUserCount === 0) flags.push("only-hidden");
         if (file.size > OVER_32MIB) flags.push("over-32mib");
         if (file.size > OVER_4GIB) flags.push("over-4gib");
-        if (isActive(file.mtimeMs, env.now())) flags.push("active");
+        if (isActive(file.mtimeMs, at)) flags.push("active");
         const mtimeIso = new Date(file.mtimeMs).toISOString();
         yield {
           harness: spec.id,
@@ -180,10 +211,17 @@ export function createNativeAdapter(spec: NativeSpec, opts: NativeAdapterOptions
       }
       // Compressed transcripts, converted (convert mode): T3 never reads them, so its cwd window and 32 MiB read do not
       // apply (the converted transcript carries cwd on its first record and is sized by the writer).
+      // Read `width` at a time too; the errors, the cache and `scans` are filled at commit, in the same order.
       const scans: { path: string; file: SourceFile; result: NativeScan }[] = [];
-      for (const { path, file } of compressed) {
-        const result = await scanned(path, file);
-        if (result) scans.push({ path, file, result });
+      const second = inOrder(compressed, width, ({ path, file }) => scanned(path, file), { retryAlone: isFileHandleLimit });
+      for await (const settled of second) {
+        const { path, file } = settled.item;
+        if (!settled.ok) {
+          adapter.lastErrors.push({ path, error: errorCode(settled.error) });
+          continue;
+        }
+        cache.set(path, file.size, file.mtimeMs, settled.value);
+        scans.push({ path, file, result: settled.value });
       }
       // One planned file per session id; every other copy is listed, flagged `duplicate-file`. A plain copy wins. Among
       // compressed copies (Codex writes `<id>_<child>` rollouts carrying the parent's id): a usable one (not a

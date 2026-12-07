@@ -263,3 +263,30 @@ test("real dependencies: config() sees new pending questions in a fresh read-onl
   assert.equal((await d.config()).decisionsPending, true);
   assert.deepEqual(f.calls.filter((c) => c !== "close"), [], "nothing written to T3 Code");
 });
+
+test("real dependencies: config()'s check remembers what it read, so the plan after it reads nothing again; both say the reading", async () => {
+  const t = tmp();
+  writeFileSync(join(t.state, "config.json"), JSON.stringify({ version: 1, accounts: [{ id: "claudeAgent", home: "~/.claude", displayName: "Claude", accentColor: null }], defaultAccount: "claudeAgent" }));
+  const runDir = join(t.state, "runs", "20261114-100000-aaaa");
+  mkdirSync(runDir, { recursive: true });
+  writeFileSync(join(runDir, "plan.json"), JSON.stringify({ version: 1, items: [] }));
+  const f = fakeT3({ instances: [inst("claudeAgent", join(t.home, ".claude"))] });
+  for (let i = 0; i < 21; i++) {
+    f.threads.set(`own-${i}`, { id: `own-${i}`, projectId: "p1", instanceId: "claudeAgent", archived: false, title: "t", changedAt: "2026-01-01T00:00:00.000Z", updatedAt: 0 });
+  }
+  const adapter = { id: "claude", mode: "native", isAvailable: async () => true, async *discover() { /* no transcripts */ } } as SourceAdapter;
+  const errs: string[] = [];
+  const d = realAssistantDeps({ ...io({ T3SM_HOME: t.state }).io, lang: "pt", stderr: (x) => void errs.push(x) }, { main: noMain, home: t.home, noColor: true, connect: async () => f.api, adapters: [adapter] });
+  await d.config();
+  assert.equal(f.detailCalls.length, 21);
+  assert.ok(existsSync(join(t.state, "t3-sessions.json")));
+  assert.deepEqual(errs, ["A ler 21 conversas do T3 Code.\n"]);
+  await d.plan(false, "pt");
+  assert.equal(f.detailCalls.length, 21, "nothing read again");
+  // A plan that has to read says so itself, past the assistant's notices (shown once each).
+  rmSync(join(t.state, "t3-sessions.json"));
+  errs.length = 0;
+  await d.plan(false, "pt");
+  assert.equal(f.detailCalls.length, 42);
+  assert.deepEqual(errs, ["A ler 21 conversas do T3 Code.\n"]);
+});

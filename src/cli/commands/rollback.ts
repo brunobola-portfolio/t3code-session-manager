@@ -125,6 +125,15 @@ export function renderRollback(ui: CliUi, r: RollbackReport, dry: boolean, words
   return [...panel(s, { title: head, body }, snugWidth(head, body, w)), ...out];
 }
 
+/**
+ * One line on stderr when the journal `rollback` just read had lines it could not read (`Journal.lastReadUnreadable`, the
+ * count `doctor` shows: damaged lines and a last line cut short), since part of the run it undoes may be unknown. `runs`
+ * only lists and says nothing. Never changes an exit code or the command's output.
+ */
+function noteSkippedLines(io: Io, ui: CliUi, j: Journal): void {
+  if (j.lastReadUnreadable > 0) io.stderr(`${ui.t("journal.skippedLines", { n: j.lastReadUnreadable })}\n`);
+}
+
 export async function rollbackCommand(args: string[], io: Io, deps: OpsDeps = {}): Promise<number> {
   const spec = flagsOf("rollback");
   const p = parseFlags(args, io, "rollback", spec.bool, spec.valued);
@@ -138,6 +147,7 @@ export async function rollbackCommand(args: string[], io: Io, deps: OpsDeps = {}
   const dir = stateDir(io.env, home);
   const j = new Journal(join(dir, "journal.jsonl"));
   const entries = await j.readAll();
+  noteSkippedLines(io, ui, j);
   const target = p.values.get("--run") ?? latestRunId(entries);
   if (target === null) { say(noteLines(ui.s, "ok", ui.t("rollback.noRuns"), ui.width)); return 0; }
   if (!entries.some((e) => e.runId === target)) { io.stderr(`${ui.t("rollback.noSuchRun", { runId: shown(target) })}\n`); return 2; }
@@ -197,6 +207,7 @@ export async function rollbackCommand(args: string[], io: Io, deps: OpsDeps = {}
     const all: JournalEntry[] = await j.readAll().catch(() => []);
     for (const e of all) {
       if (e.t !== "cloud-code-forwarded" || e.runId !== target) continue;
+      if (typeof e.cwd !== "string" || typeof e.branch !== "string" || typeof e.from !== "string") continue; // a damaged entry: nothing to name
       say(noteLines(ui.s, "info", ui.t("rollback.codeStays", { path: shown(homeAsTilde(e.cwd, home)), branch: shown(e.branch), from: shown(e.from.slice(0, 12)) }), ui.width));
     }
   };
@@ -282,9 +293,11 @@ export async function runsCommand(args: string[], io: Io, deps: { home?: string 
   const p = parseFlags(args, io, "runs", [...FLAG_SPECS.runs.bool]);
   if (!p) return 2;
   const dir = stateDir(io.env, deps.home ?? homedir());
-  const runs = listRuns(await new Journal(join(dir, "journal.jsonl")).readAll());
+  const j = new Journal(join(dir, "journal.jsonl"));
+  const runs = listRuns(await j.readAll());
+  const ui = cliUi(io);
   if (p.flags.has("--json")) { io.stdout(JSON.stringify(runs, null, 2) + "\n"); return 0; }
-  io.stdout(renderRuns(cliUi(io), runs).join("\n") + "\n");
+  io.stdout(renderRuns(ui, runs).join("\n") + "\n");
   return 0;
 }
 

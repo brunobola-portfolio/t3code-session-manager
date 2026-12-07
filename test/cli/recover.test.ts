@@ -3,16 +3,22 @@
 // synthetic transcripts (invented text, `<home>/work/demo`) only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { recoverCommand, type RecoverDeps } from "../../src/cli/commands/recover.ts";
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { recoverCommand, recoverPlan, type RecoverDeps } from "../../src/cli/commands/recover.ts";
+import { T3NotRunning } from "../../src/t3/errors.ts";
+import { describeError } from "../../src/ops/errorCodes.ts";
+import { renderDeleted } from "../../src/cli/commands/recoverDeleted.ts";
+import { makeCliUi } from "../../src/cli/ui.ts";
+import { displayWidth } from "../../src/ui/text.ts";
+import { saveSessionMemory } from "../../src/core/t3Sessions.ts";
 import { rollbackCommand } from "../../src/cli/commands/rollback.ts";
 import { planCommand } from "../../src/cli/commands/plan.ts";
 import { statusCommand } from "../../src/cli/commands/status.ts";
 import type { Plan } from "../../src/core/types.ts";
 import { main, type Io } from "../../src/cli/main.ts";
 import { Journal } from "../../src/core/journal.ts";
-import { encodeClaudeProjectDir, normalizeCwd } from "../../src/core/paths.ts";
+import { encodeClaudeProjectDir, normalizeCwd, tildePath } from "../../src/core/paths.ts";
 import { uuidV5 } from "../../src/core/uuid.ts";
 import type { SignalSource } from "../../src/apply/apply.ts";
 import { DAY, fakeT3, inst, tempHome, type FakeT3 } from "../apply/fake-t3.ts";
@@ -59,12 +65,15 @@ function world(): World {
   return { home: t.home, state: t.state, demo, f, copy, copyId, deps };
 }
 
+// The screens draw their separators and symbols from the terminal's capabilities. They are fixed here (ASCII, no colour)
+// so the assertions do not depend on the host that runs the tests.
 function io(state: string, o: { isTTY?: boolean; answer?: string; lang?: "en" | "pt" } = {}) {
   const out: string[] = [];
   const err: string[] = [];
   const asked: string[] = [];
   const i: Io = {
     stdout: (s) => void out.push(s), stderr: (s) => void err.push(s), isTTY: o.isTTY ?? false,
+    caps: { color: 0, unicode: false, isTTY: o.isTTY ?? false, columns: 80 },
     prompt: async (q) => { asked.push(q); return o.answer ?? ""; }, env: { T3SM_HOME: state, LANG: "en_US.UTF-8" }, ...(o.lang ? { lang: o.lang } : {}),
   };
   return { io: i, out: () => out.join("").replace(/\s+/g, " "), err: () => err.join("").replace(/\s+/g, " "), asked };
@@ -195,4 +204,287 @@ test("recover refuses an ambiguous short id, and an account without a T3 Code in
   assert.equal(await recoverCommand([orgId, "--yes"], o.io, w.deps), 2);
   assert.match(o.err(), /demo \(claude 7d4e5f60\) belongs to an account with no T3 Code instance yet: run t3sm accounts --apply first\./);
   assert.ok(!(await journal(w.state)).some((e) => e.t === "file-written"));
+});
+
+// ---------- the sessions behind T3 Code's threads (spec 2026-12-04) ----------
+
+/** A thread T3 Code started itself, on claudeAgent: only its detail names its sessions. */
+function ownThread(f: FakeT3, id: string, sessions: string[]): void {
+  f.threads.set(id, { id, projectId: "p1", instanceId: "claudeAgent", archived: false, title: "t", changedAt: "2026-01-01T00:00:00.000Z", updatedAt: 0 });
+  f.details.set(id, sessions);
+}
+
+const transcripts = (w: World): string[] => readdirSync(join(w.home, ".claude", "projects", encodeClaudeProjectDir(w.demo))).sort();
+
+test("a conversation a thread still names writes nothing and says T3 Code still has it", async () => {
+  const w = world();
+  ownThread(w.f, "t3-own", [NATIVE]);
+  const before = transcripts(w);
+  for (const args of [[NATIVE, "--yes"], [NATIVE, "--dry-run"]]) {
+    const c = io(w.state);
+    assert.equal(await recoverCommand(args, c.io, w.deps), 2, c.out());
+    assert.match(c.err(), /T3 Code still has demo \(claude 4a1b2c3d\): its thread, or a copy t3sm brought back, is there\. Nothing changed\./);
+  }
+  assert.equal(existsSync(join(w.state, "journal.jsonl")), false, "no journal entry");
+  assert.deepEqual(transcripts(w), before, "no new transcript");
+  assert.deepEqual(w.f.calls.filter((x) => x !== "close"), [], "no T3 write");
+});
+
+test("brings back a proven-deleted conversation", async () => {
+  const w = world();
+  // Remembered naming NATIVE, read before this run's listing, and gone from it.
+  await saveSessionMemory(w.state, { environmentId: "env-test", threads: { "t-gone": { changedAt: "2026-01-01T00:00:00.000Z", readAt: Date.now() - 60_000, sessions: [NATIVE] } } });
+  const named = async (): Promise<string | undefined> => {
+    const st = io(w.state);
+    await statusCommand(["--json"], st.io, { home: w.home, readRuntime: async () => null, pidAlive: () => false });
+    return (JSON.parse(st.out()) as { items: { key: string; text: string }[] }).items.find((x) => x.key === "deleted-in-t3")?.text;
+  };
+  const pl = io(w.state);
+  assert.equal(await planCommand(["--json"], pl.io, { home: w.home, connect: async () => w.f.api }), 0, pl.err());
+  assert.deepEqual((JSON.parse(pl.out()) as Plan).items.find((i) => i.session.nativeId === NATIVE)!.action, { kind: "skip", reason: "deleted-in-t3" });
+  assert.match((await named()) ?? "", /demo \(claude 4a1b2c3d\)/);
+  const c = io(w.state);
+  assert.equal(await recoverCommand([NATIVE, "--yes"], c.io, w.deps), 0, c.err() + c.out());
+  assert.ok(existsSync(w.copy), "the copy is written");
+  assert.ok(w.f.threads.has(`import:claudeAgent:${w.copyId}`), "imported into T3 Code");
+  assert.doesNotMatch(c.out(), /could not read/, "every thread was read");
+  assert.equal(await named(), undefined, "the plan from before the recovery no longer counts");
+});
+
+const UNREAD = /t3sm could not read 1 T3 Code conversation, so it cannot be sure none holds this one\./;
+
+test("warns when some threads are unread, and with --yes goes on", async () => {
+  const w = world();
+  ownThread(w.f, "t3-own", []);
+  w.f.details.set("t3-own", "http");
+  const dry = io(w.state);
+  assert.equal(await recoverCommand([NATIVE, "--dry-run"], dry.io, w.deps), 0, dry.err());
+  assert.match(dry.out(), UNREAD);
+  assert.ok(dry.out().indexOf("this makes a duplicate") < dry.out().indexOf("t3sm could not read"), "under the duplicate warning");
+  const no = io(w.state, { isTTY: true, answer: "no" });
+  let beforeQuestion = "";
+  no.io.prompt = async () => { beforeQuestion = no.out(); return "no"; };
+  assert.equal(await recoverCommand([NATIVE], no.io, w.deps), 0, no.err());
+  assert.match(beforeQuestion, UNREAD, "said before the question");
+  assert.equal(existsSync(w.copy), false);
+  const pt = io(w.state, { lang: "pt" });
+  assert.equal(await recoverCommand([NATIVE, "--dry-run"], pt.io, w.deps), 0, pt.err());
+  assert.match(pt.out(), /O t3sm não conseguiu ler 1 conversa do T3 Code, por isso não pode garantir que nenhuma tem esta\./);
+  const yes = io(w.state);
+  assert.equal(await recoverCommand([NATIVE, "--yes"], yes.io, w.deps), 0, yes.err() + yes.out());
+  assert.match(yes.out(), UNREAD);
+  assert.ok(existsSync(w.copy), "with --yes it goes on");
+});
+
+// ---------- t3sm recover --deleted (spec 2026-12-06, part 5): the conversations proven deleted, read-only ----------
+
+const ODD = "8e5f6071-1111-4222-8333-444444444444";
+
+/** Every file below `dir` with its bytes (base64), and every folder. */
+function snapshot(dir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (d: string): void => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      const k = relative(dir, p).replaceAll("\\", "/");
+      if (e.isDirectory()) { out[k + "/"] = ""; walk(p); } else out[k] = readFileSync(p).toString("base64");
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+/** world(), with T3 Code's memory naming `ids` (NATIVE by default) under `t-gone`, a thread its listing no longer has. */
+async function deletedWorld(ids: string[] = [NATIVE]): Promise<World> {
+  const w = world();
+  await saveSessionMemory(w.state, { environmentId: "env-test", threads: { "t-gone": { changedAt: "2026-01-01T00:00:00.000Z", readAt: Date.now() - 60_000, sessions: ids } } });
+  return w;
+}
+
+/** A conversation started in T3 Code in `<home>/work/<folder>`, 2 days old (newer than world()'s), its first message `text`. */
+function nativeIn(w: World, id: string, folder: string, text: string): string {
+  const cwd = normalizeCwd(join(w.home, "work", folder));
+  mkdirSync(cwd, { recursive: true });
+  const dir = join(w.home, ".claude", "projects", encodeClaudeProjectDir(cwd));
+  mkdirSync(dir, { recursive: true });
+  const at = Date.now() - 2 * DAY;
+  const p = join(dir, `${id}.jsonl`);
+  writeFileSync(p, JSON.stringify({ parentUuid: null, isSidechain: false, cwd, sessionId: id, type: "user", entrypoint: "t3-code", message: { role: "user", content: text }, uuid: `u-${id.slice(0, 4)}`, timestamp: new Date(at).toISOString() }) + "\n");
+  utimesSync(p, at / 1000, at / 1000);
+  return cwd;
+}
+
+async function plannedAction(w: World, id: string): Promise<unknown> {
+  const pl = io(w.state);
+  assert.equal(await planCommand(["--json"], pl.io, { home: w.home, connect: async () => w.f.api }), 0, pl.err());
+  return (JSON.parse(pl.out()) as Plan).items.find((i) => i.session.nativeId === id)?.action;
+}
+
+interface DeletedJson { version: number; incomplete: boolean; unread: number; unreadable: number; sessions: { id: string; account: string | null; project: string | null; lastActivity: string; title: string | null }[] }
+
+const NONE = /No conversation started in T3 Code is known to be deleted/;
+const INCOMPLETE = /t3sm could not read 1 T3 Code conversation yet, so it cannot tell which ones were deleted\. t3sm status shows the count; t3sm help t3-native says more\./;
+
+test("recover --deleted lists the conversation deleted in T3 Code and writes nothing", async () => {
+  const w = await deletedWorld();
+  const before = snapshot(w.state);
+  const memory = readFileSync(join(w.state, "t3-sessions.json"));
+  const c = io(w.state);
+  assert.equal(await recoverCommand(["--deleted"], c.io, w.deps), 0, c.err());
+  assert.match(c.out(), /1 conversation started in T3 Code and deleted there, newest first:/);
+  assert.match(c.out(), /synthetic question/);
+  assert.match(c.out(), /demo - Claude - 3 days ago/);
+  assert.match(c.out(), new RegExp(`t3sm recover ${NATIVE}`));
+  assert.doesNotMatch(c.out(), new RegExp(`${LIVE}|${OTHER}`));
+  assert.doesNotMatch(c.out(), NONE);
+  assert.deepEqual(snapshot(w.state), before, "the state folder is unchanged");
+  for (const n of ["lock", "journal.jsonl", "cache"]) assert.equal(existsSync(join(w.state, n)), false, n);
+  assert.ok(readFileSync(join(w.state, "t3-sessions.json")).equals(memory), "t3-sessions.json is byte-identical");
+  assert.deepEqual(w.f.calls.filter((x) => x !== "close"), [], "no T3 write");
+});
+
+test("recover --deleted --json: the rows with the project as a ~ path", async () => {
+  const w = await deletedWorld();
+  const c = io(w.state);
+  assert.equal(await recoverCommand(["--deleted", "--json"], c.io, w.deps), 0, c.err());
+  const j = JSON.parse(c.out()) as DeletedJson;
+  assert.equal(j.version, 1);
+  assert.equal(j.incomplete, false);
+  assert.equal(j.sessions.length, 1);
+  const s = j.sessions[0]!;
+  assert.equal(s.id, NATIVE);
+  assert.equal(s.account, "claudeAgent");
+  assert.match(s.project ?? "", /^~[\\/]work[\\/]demo$/);
+  assert.equal(new Date(s.lastActivity).toISOString(), s.lastActivity, "an ISO time");
+  assert.equal(s.title, "synthetic question");
+});
+
+test("recover --deleted after the conversation was brought back: none, and an empty complete list", async () => {
+  const w = await deletedWorld();
+  const r = io(w.state);
+  assert.equal(await recoverCommand([NATIVE, "--yes"], r.io, w.deps), 0, r.err() + r.out());
+  const c = io(w.state);
+  assert.equal(await recoverCommand(["--deleted"], c.io, w.deps), 0, c.err());
+  assert.match(c.out(), NONE);
+  assert.doesNotMatch(c.out(), new RegExp(NATIVE));
+  const j = io(w.state);
+  assert.equal(await recoverCommand(["--deleted", "--json"], j.io, w.deps), 0, j.err());
+  const parsed = JSON.parse(j.out()) as DeletedJson;
+  assert.deepEqual([parsed.sessions, parsed.incomplete], [[], false]);
+});
+
+test("recover --deleted while a T3 Code conversation is unread: cannot tell yet, never 'none'", async () => {
+  const w = await deletedWorld();
+  ownThread(w.f, "t3-own", []);
+  w.f.details.set("t3-own", "http");
+  const c = io(w.state);
+  assert.equal(await recoverCommand(["--deleted"], c.io, w.deps), 0, c.err());
+  assert.match(c.out(), INCOMPLETE);
+  assert.doesNotMatch(c.out(), NONE);
+  assert.doesNotMatch(c.out(), new RegExp(NATIVE));
+  const j = io(w.state);
+  assert.equal(await recoverCommand(["--deleted", "--json"], j.io, w.deps), 0, j.err());
+  const parsed = JSON.parse(j.out()) as DeletedJson;
+  assert.deepEqual([parsed.incomplete, parsed.unread, parsed.sessions], [true, 1, []]);
+  const pt = io(w.state, { lang: "pt" });
+  assert.equal(await recoverCommand(["--deleted"], pt.io, w.deps), 0, pt.err());
+  assert.match(pt.out(), /O t3sm ainda não conseguiu ler 1 conversa do T3 Code, por isso não consegue saber quais foram apagadas\. O t3sm status mostra a contagem; o t3sm help t3-native explica mais\./);
+});
+
+test("recover --deleted with T3 Code closed: T3NotRunning reaches main (exit 3), nothing printed or written", async () => {
+  const w = await deletedWorld();
+  const before = snapshot(w.state);
+  const c = io(w.state);
+  await assert.rejects(recoverCommand(["--deleted"], c.io, { ...w.deps, connect: async () => { throw new T3NotRunning(); } }), T3NotRunning);
+  assert.equal(c.out(), "");
+  assert.deepEqual(snapshot(w.state), before);
+  assert.equal(describeError(new T3NotRunning()).code, 3);
+});
+
+test("recover --deleted usage errors exit 2 before T3 Code is contacted", async () => {
+  const w = await deletedWorld();
+  let connected = 0;
+  const deps: RecoverDeps = { ...w.deps, connect: async () => { connected++; return w.f.api; } };
+  for (const [args, re] of [
+    [["--deleted", NATIVE], /--deleted lists the deleted conversations and takes no session id, --yes or --dry-run/],
+    [["--deleted", "--yes"], /--deleted lists the deleted conversations/],
+    [["--deleted", "--dry-run"], /--deleted lists the deleted conversations/],
+    [["--json"], /--json goes with --deleted: t3sm recover --deleted --json/],
+    [["--json", NATIVE, "--dry-run"], /--json goes with --deleted/],
+  ] as const) {
+    const c = io(w.state);
+    assert.equal(await recoverCommand([...args], c.io, deps), 2, args.join(" "));
+    assert.match(c.err(), re, args.join(" "));
+  }
+  assert.equal(connected, 0);
+});
+
+test("recover --deleted shows no control or bidi character from a title or folder, and the folder's ~ path in --json", async () => {
+  const w = await deletedWorld([NATIVE, ODD]);
+  const odd = nativeIn(w, ODD, "odd ✨ \u00e9\u202ex", "hello\u0007 world\u202e");
+  assert.deepEqual(await plannedAction(w, ODD), { kind: "skip", reason: "deleted-in-t3" });
+  const c = io(w.state);
+  assert.equal(await recoverCommand(["--deleted"], c.io, w.deps), 0, c.err());
+  const out = c.out();
+  assert.match(out, /2 conversations started in T3 Code and deleted there, newest first:/);
+  assert.match(out, new RegExp(`t3sm recover ${ODD}`));
+  assert.match(out, /hello world/);
+  assert.match(out, /odd ✨ \u00e9x - Claude/);
+  assert.ok(out.indexOf(ODD) < out.indexOf(NATIVE), "newest first");
+  assert.doesNotMatch(out, /[\p{Cc}\p{Cf}]/u, "no control or format character");
+  const j = io(w.state);
+  assert.equal(await recoverCommand(["--deleted", "--json"], j.io, w.deps), 0, j.err());
+  assert.doesNotMatch(j.out(), /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\p{Cf}]/u, "no control or format character in --json");
+  const row = (JSON.parse(j.out()) as DeletedJson).sessions.find((s) => s.id === ODD)!;
+  // The folder's exact ~ path, less the bidi character (no other change: spaces and accents stay).
+  assert.equal(row.project, tildePath(odd, w.home).replace("\u202E", ""));
+  assert.ok(row.project!.startsWith("~"), row.project!);
+  assert.match(row.project!, /odd ✨ éx$/);
+});
+
+test("recover --deleted masks an email in the account name and in the folder name", async () => {
+  const w = await deletedWorld([ODD]);
+  writeFileSync(join(w.state, "config.json"), JSON.stringify({ version: 1, accounts: [{ id: "claudeAgent", home: "~/.claude", displayName: "ana.person@example.com", accentColor: null }], defaultAccount: "claudeAgent", routes: [] }));
+  nativeIn(w, ODD, "mail bob@example.com", "synthetic question");
+  const c = io(w.state);
+  assert.equal(await recoverCommand(["--deleted"], c.io, w.deps), 0, c.err());
+  assert.match(c.out(), new RegExp(`t3sm recover ${ODD}`));
+  assert.match(c.out(), /mail b\*\*\*@example\.com - a\*\*\*@example\.com/);
+  assert.doesNotMatch(c.out(), /bob@|ana\.person@/);
+});
+
+test("recover --deleted in Portuguese: the lead line", async () => {
+  const w = await deletedWorld();
+  const pt = io(w.state, { lang: "pt" });
+  assert.equal(await recoverCommand(["--deleted"], pt.io, w.deps), 0, pt.err());
+  assert.match(pt.out(), /1 conversa começada no T3 Code e lá apagada, da mais recente para a mais antiga:/);
+  assert.match(pt.out(), /há 3 dias/);
+  const none = await deletedWorld([]);
+  const n = io(none.state, { lang: "pt" });
+  assert.equal(await recoverCommand(["--deleted"], n.io, none.deps), 0, n.err());
+  assert.match(n.out(), /Não há nenhuma conversa começada no T3 Code que se saiba ter sido apagada\./);
+});
+
+test("recover --deleted on a narrow window: every line fits and the id is never cut", () => {
+  const list = { sessions: [{ id: NATIVE, account: "claudeAgent", cwd: "C:/work/demo", lastActivity: "2026-12-01T10:00:00.000Z", title: "Fix the login form" }], unread: 0, unreadable: 0, incomplete: false };
+  for (const unicode of [true, false]) {
+    const lines = renderDeleted(makeCliUi({ color: 0, unicode, isTTY: true, columns: 40 }, "en"), list, { claudeAgent: "Claude" });
+    for (const l of lines) assert.ok(displayWidth(l) <= 40, l);
+    assert.ok(lines.some((l) => l.trim() === NATIVE), lines.join("\n"));
+  }
+});
+
+test("recover --help shows --deleted in both languages", async () => {
+  for (const lang of ["en", "pt"] as const) {
+    const w = world();
+    const h = io(w.state, { lang });
+    assert.equal(await main(["recover", "--help"], h.io), 0);
+    assert.match(h.out(), /t3sm recover --deleted \[--json\] \[--allow-untested\]/, lang);
+  }
+});
+
+test("the plan recover runs keeps the counts of threads not read", () => {
+  const item = { session: { nativeId: NATIVE }, action: { kind: "convert-import", projectRoot: "C:/work/demo" }, notes: [] };
+  const plan = { items: [item], projectsToCreate: [], projectDefaults: [], t3Sessions: { unread: 2, unreadable: 1 } };
+  assert.deepEqual(recoverPlan(plan as unknown as Plan, item as unknown as Parameters<typeof recoverPlan>[1], "win32").t3Sessions, { unread: 2, unreadable: 1 });
 });

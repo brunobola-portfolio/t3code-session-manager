@@ -22,7 +22,7 @@ export function errorParts(e: unknown, platform: NodeJS.Platform = process.platf
   if (e instanceof T3Incompatible || e instanceof ShapeError) return { title: "error.incompatible.title", detail: e.message, todo: "error.incompatible.todo", help };
   if (e instanceof JournalWriteError) return { title: "error.journal.title", detail: e.message, todo: "error.journal.todo", help };
   if (e instanceof NoPlanError) return { title: "error.noPlan.title", detail: null, todo: "error.noPlan.todo", help: "t3sm plan" };
-  if (e instanceof ConfigError || e instanceof InstanceHomeDrift || e instanceof ApplyRefusal) return { title: "error.config.title", detail: e.message, todo: "error.config.todo", help };
+  if (e instanceof ConfigError || e instanceof InstanceHomeDrift || e instanceof ApplyRefusal) return { title: "error.config.title", detail: redactUnexpected(e.message), todo: "error.config.todo", help };
   if (e instanceof T3AuthError) return { title: "error.auth.title", detail: `${e.message}${e.hint ? ` ${e.hint}` : ""}`, todo: "error.auth.todo", help };
   if (lostContact(e)) return { title: "error.t3Lost.title", detail: e.message, todo: "error.t3Lost.todo", help: "t3sm doctor" };
   if (e instanceof T3HttpError || e instanceof RpcError) return { title: "error.rejected.title", detail: e.message, todo: "error.rejected.todo", help };

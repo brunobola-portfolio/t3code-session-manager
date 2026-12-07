@@ -53,7 +53,12 @@ export interface RunSummary {
   };
 }
 
-/** One summary per run id, in journal order (mtime-bump/restore bookkeeping alone does not make a run). */
+const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
+
+/**
+ * One summary per run id, in journal order (mtime-bump/restore bookkeeping alone does not make a run). A field of the
+ * wrong type (a hand-edited or damaged line) is left out, as if absent: it never reaches a screen.
+ */
 export function listRuns(entries: JournalEntry[]): RunSummary[] {
   const byId = new Map<string, RunSummary>();
   const get = (id: string): RunSummary => {
@@ -68,8 +73,8 @@ export function listRuns(entries: JournalEntry[]): RunSummary[] {
     if (e.t === "mtime-bump" || e.t === "mtime-restore" || e.t === "update") continue; // update: t3sm update, not a run to roll back
     const s = get(e.runId);
     switch (e.t) {
-      case "run-start": s.at = e.at; s.command = e.command; if (s.status === "-") s.status = "incomplete"; break;
-      case "run-end": s.status = e.status; if (typeof e.held === "number" && e.held > 0) s.held = e.held; break;
+      case "run-start": s.at = str(e.at); s.command = str(e.command); if (s.status === "-") s.status = "incomplete"; break;
+      case "run-end": if (typeof e.status === "string") s.status = e.status; if (typeof e.held === "number" && e.held > 0) s.held = e.held; break;
       case "imported": s.counts.imported++; break;
       case "import-failed": s.counts.importFailed++; break;
       case "file-written": break; // counted below from the writes that really happened (effectiveWrites)
@@ -82,7 +87,7 @@ export function listRuns(entries: JournalEntry[]): RunSummary[] {
       case "thread-archived": s.counts.archived++; break;
       case "organize-change": s.counts.organized++; break;
       case "organize-undone": s.counts.organizeReverted++; break;
-      case "rolled-back": get(e.targetRunId).rolledBackBy = e.runId; break;
+      case "rolled-back": if (typeof e.targetRunId === "string") get(e.targetRunId).rolledBackBy = e.runId; break;
       default: break;
     }
   }

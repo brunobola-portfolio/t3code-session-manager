@@ -7,7 +7,7 @@ import {
 } from "../../src/ops/sync.ts";
 import { defaultConfig, saveConfig } from "../../src/core/config.ts";
 import { createClaudeAdapter } from "../../src/sources/claude.ts";
-import { RpcClosed } from "../../src/t3/errors.ts";
+import { RpcClosed, T3AuthError } from "../../src/t3/errors.ts";
 import { acquireLock } from "../../src/core/lock.ts";
 import { Journal } from "../../src/core/journal.ts";
 import { readSyncStatus } from "../../src/ops/syncStatus.ts";
@@ -16,6 +16,8 @@ import type { T3Api, T3Project } from "../../src/t3/api.ts";
 import type { SourceAdapter } from "../../src/sources/types.ts";
 import { T3Incompatible } from "../../src/t3/errors.ts";
 import { statusCommand } from "../../src/cli/commands/status.ts";
+import { syncCommand } from "../../src/cli/commands/sync.ts";
+import { saveSessionMemory } from "../../src/core/t3Sessions.ts";
 import { DAY, fakeT3, inst, tempHome, transcript, type FakeT3 } from "../apply/fake-t3.ts";
 import { sess } from "../plan/helpers.ts";
 
@@ -500,6 +502,74 @@ test("logLine: counts and run ids only, never paths or messages", () => {
   assert.equal(logLine(err, at), "2026-11-11T12:00:00.000Z error exit=2 ApplyRefusal");
 });
 
+test("runSyncCycle: a T3AuthError that is not a lost contact stays an error and the log names its step and reason", async () => {
+  const f = fakeT3();
+  const e = cycleEnv(f);
+  const at = Date.UTC(2026, 10, 11, 12, 0, 0);
+  const o = await runSyncCycle(e.deps([], { connect: async () => { throw new T3AuthError("ticket refused", { step: "ticket", reason: "refused" }); } }));
+  assert.equal(o.kind, "error");
+  assert.equal(logLine(o, at), "2026-11-11T12:00:00.000Z error exit=1 T3AuthError step=ticket reason=refused");
+  assert.deepEqual(resultSummary(o), { outcome: "error", exitCode: 1, step: "ticket", reason: "refused" });
+});
+
+test("runSyncCycle: a T3AuthError that says T3 Code did not answer is t3-down with the step and reason, and no run id before a run", async () => {
+  const at = Date.UTC(2026, 10, 11, 12, 0, 0);
+  for (const [step, reason] of [["ticket", "unreachable"], ["token", "timeout"], ["token", "cli-timeout"]] as const) {
+    const f = fakeT3();
+    const e = cycleEnv(f);
+    const o = await runSyncCycle(e.deps([], { connect: async () => { throw new T3AuthError("no answer", { step, reason }); } }));
+    assert.deepEqual(o, { kind: "t3-down", lost: { step, reason } }, `${step}/${reason}`);
+    assert.equal(logLine(o, at), `2026-11-11T12:00:00.000Z t3-down step=${step} reason=${reason}`);
+    assert.ok(!existsSync(join(e.state, "sync-status.json")), "a lost contact is not observed: nothing recorded");
+  }
+});
+
+test("runSyncCycle: a T3AuthError lost after a run started keeps the run id next to the step and reason", async () => {
+  const g = fakeT3({ importError: () => new T3AuthError("gone", { step: "ticket", reason: "timeout" }) });
+  const e = cycleEnv(g);
+  const o = await runSyncCycle(e.deps([transcript(g, e.dir, ROOT, Date.now() - 3 * DAY)]));
+  assert.equal(o.kind, "t3-down");
+  if (o.kind !== "t3-down") return;
+  assert.match(o.runId ?? "", /^\d{8}-\d{6}-/);
+  assert.deepEqual(o.lost, { step: "ticket", reason: "timeout" });
+  assert.match(logLine(o, Date.now()), / t3-down run=\d{8}-\d{6}-\S+ step=ticket reason=timeout$/);
+});
+
+test("runSyncCycle: T3 Code not running is t3-down without a lost cause", async () => {
+  const f = fakeT3();
+  const e = cycleEnv(f);
+  const o = await runSyncCycle(e.deps([], { isT3Running: async () => false }));
+  assert.deepEqual(o, { kind: "t3-down" });
+  assert.ok(!("lost" in o));
+  assert.equal(logLine(o, Date.UTC(2026, 10, 11, 12, 0, 0)), "2026-11-11T12:00:00.000Z t3-down");
+});
+
+test("runSyncCycle: a system error code is logged as errno=<CODE> after the class name; free text and odd codes are not", async () => {
+  const at = Date.UTC(2026, 10, 11, 12, 0, 0);
+  const f = fakeT3();
+  const e = cycleEnv(f);
+  const enospc = Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+  const o = await runSyncCycle(e.deps([], { connect: async () => { throw enospc; } }));
+  assert.equal(o.kind, "error");
+  assert.equal(logLine(o, at), "2026-11-11T12:00:00.000Z error exit=1 Error errno=ENOSPC");
+  const odd = Object.assign(new Error("x"), { code: "C:/Users/demo/secret" });
+  assert.equal(logLine({ kind: "error", exitCode: 1, error: odd }, at), "2026-11-11T12:00:00.000Z error exit=1 Error");
+  const lower = Object.assign(new Error("x"), { code: "enospc" });
+  assert.equal(logLine({ kind: "error", exitCode: 1, error: lower }, at), "2026-11-11T12:00:00.000Z error exit=1 Error");
+});
+
+test("logLine: an error's message, path or title never reaches the log, even beside a step and reason", () => {
+  const at = Date.UTC(2026, 10, 11, 12, 0, 0);
+  const auth = new T3AuthError("could not run C:/Users/demo/bin/t3.cmd for \"My secret thread\"", { step: "token", reason: "cli-failed" });
+  const line = logLine({ kind: "error", exitCode: 1, error: auth }, at);
+  assert.equal(line, "2026-11-11T12:00:00.000Z error exit=1 T3AuthError step=token reason=cli-failed");
+  assert.ok(!/demo|secret|t3\.cmd/.test(line));
+  const sys = Object.assign(new Error("EACCES: permission denied, open 'C:/Users/demo/.claude/x.jsonl'"), { code: "EACCES" });
+  const line2 = logLine({ kind: "error", exitCode: 1, error: sys }, at);
+  assert.ok(!/demo|x\.jsonl|permission/.test(line2));
+  assert.match(line2, / Error errno=EACCES$/);
+});
+
 test("summaryLines: held sessions are reported, not aborted; over-limit explains the one-time apply", () => {
   const counts = { ...zeroCounts(), imported: 4, deferred: 3, heldForDedupe: 2, heldForAccounts: 1, heldInUse: 3, heldFailed: 2 };
   const lines = summaryLines({ kind: "ok", runId: "r1", counts });
@@ -801,7 +871,7 @@ test("the watcher's heartbeat keeps what the cycles recorded in sync-status.json
   const { recordSyncStatus, writeHeartbeatMerged } = await import("../../src/ops/syncStatus.ts");
   const t = tempHome();
   mkdirSync(t.state, { recursive: true });
-  await recordSyncStatus(t.state, { cycle: "ok", attention: { reason: "undecided", detail: "d", command: "t3sm start" }, undecided: { home: 2 }, heldRehome: 1, look: { pending: 3, heldFailed: [], removed: [], orphaned: [], nativeUnknown: [], failing: [] } }, new Date("2026-11-14T10:00:00Z"));
+  await recordSyncStatus(t.state, { cycle: "ok", attention: { reason: "undecided", detail: "d", command: "t3sm start" }, undecided: { home: 2 }, heldRehome: 1, look: { pending: 3, heldFailed: [], removed: [], deleted: [], orphaned: [], nativeUnknown: [], failing: [] } }, new Date("2026-11-14T10:00:00Z"));
   await writeHeartbeatMerged(t.state, { pid: 1, startedAt: "x", lastCycleAt: null, lastResult: null, nextCycleAt: null });
   const s = JSON.parse(readFileSync(join(t.state, "sync-status.json"), "utf8"));
   assert.equal(s.pid, 1);
@@ -902,13 +972,16 @@ test("readSyncStatus drops a look it cannot read", async () => {
   const put = (look: unknown): void => writeFileSync(join(t.state, "sync-status.json"), JSON.stringify({ look }));
   const lists = { heldFailed: [], removed: [], orphaned: [], nativeUnknown: [], failing: [] };
   const count = (pending: number) => ({ at: "2026-11-14T10:00:00.000Z", pending, ...lists });
-  for (const bad of [5, {}, { at: "x", pending: "3" }, count(-1), count(2.5)]) {
+  for (const bad of [5, {}, { at: "x", pending: "3" }, count(-1), count(2.5), { ...count(1), deleted: 5 }]) {
     put(bad);
     assert.equal((await readSyncStatus(t.state)).look, undefined, JSON.stringify(bad));
   }
   const kept = { harness: "claude", nativeId: "a", folder: null };
-  put({ at: "2026-11-14T10:00:00.000Z", pending: 1, heldFailed: [{ harness: 1 }, kept], removed: [], orphaned: [], nativeUnknown: [], failing: [] });
-  assert.deepEqual((await readSyncStatus(t.state)).look, { at: "2026-11-14T10:00:00.000Z", pending: 1, heldFailed: [kept], removed: [], orphaned: [], nativeUnknown: [], failing: [] });
+  put({ at: "2026-11-14T10:00:00.000Z", pending: 1, heldFailed: [{ harness: 1 }, kept], removed: [], deleted: [{ harness: 1 }, kept], orphaned: [], nativeUnknown: [], failing: [], unread: 3, unreadable: 1 });
+  assert.deepEqual((await readSyncStatus(t.state)).look, { at: "2026-11-14T10:00:00.000Z", pending: 1, heldFailed: [kept], removed: [], deleted: [kept], orphaned: [], nativeUnknown: [], failing: [], unread: 3, unreadable: 1 });
+  // A count that is not one is left out.
+  put({ ...count(1), unread: -1, unreadable: "2" });
+  assert.deepEqual((await readSyncStatus(t.state)).look, { ...count(1), deleted: [] });
 });
 
 test("rollbackRun of a sync run undoes the organize archive and the import together, journaling one rolled-back", async () => {
@@ -1241,4 +1314,250 @@ test("log lines unchanged: sync.log and the heartbeat never carry the screen's f
   assert.ok(summaryLines(base, at).includes("waiting: Demo App — 'Synthetic work' written 3 min ago; retried after 10 min idle"));
   assert.equal(summaryLines(base, at, { lang: "pt" })[0], "Importadas 4, falharam 1. Execução r1.");
   assert.ok(summaryLines(base, at, { dash: "-" }).includes("waiting: Demo App - 'Synthetic work' written 3 min ago; retried after 10 min idle"));
+});
+
+// ---------- the sessions behind T3 Code's own threads (spec 2026-12-04) ----------
+
+/** `n` threads T3 Code started itself, on claudeAgent, whose details are not read yet. */
+function ownThreads(f: FakeT3, n: number): void {
+  for (let i = 0; i < n; i++) {
+    f.threads.set(`own-${i}`, { id: `own-${i}`, projectId: "p0", instanceId: "claudeAgent", archived: false, title: "t", changedAt: "2026-01-01T00:00:00.000Z", updatedAt: 0 });
+  }
+}
+
+test("an unattended cycle reads at most 100 details and finishes the fill over cycles", async () => {
+  const f = fakeT3();
+  const e = cycleEnv(f);
+  await writeConfig(e.home, e.state);
+  ownThreads(f, 150);
+  const reads = async (): Promise<number> => {
+    f.detailCalls.length = 0;
+    const o = await runSyncCycle(e.deps([]));
+    assert.equal(o.kind, "noop", JSON.stringify(o));
+    return f.detailCalls.length;
+  };
+  assert.equal(await reads(), 100);
+  assert.equal(await reads(), 50, "the next cycle reads the rest, not the same ones again");
+  assert.equal(await reads(), 0);
+});
+
+test("t3sm sync reads every detail only for a person on a terminal; off a terminal and with --quiet, at most 100", async () => {
+  const run = async (args: string[], isTTY: boolean): Promise<{ reads: number; err: string; out: string }> => {
+    const f = fakeT3();
+    const e = cycleEnv(f);
+    await writeConfig(e.home, e.state);
+    ownThreads(f, 150);
+    const out: string[] = [];
+    const err: string[] = [];
+    const io = { stdout: (s: string) => void out.push(s), stderr: (s: string) => void err.push(s), isTTY, prompt: async () => "", env: { T3SM_HOME: e.state, LANG: "en_US.UTF-8" } };
+    const d = e.deps([]);
+    const code = await syncCommand(args, io, { home: d.home, connect: d.connect, adapters: d.adapters, existsDir: d.existsDir, isT3Running: d.isT3Running, signals: d.signals });
+    assert.equal(code, 0, err.join(""));
+    return { reads: f.detailCalls.length, err: err.join(""), out: out.join("") };
+  };
+  const scheduled = await run([], false);
+  assert.equal(scheduled.reads, 100);
+  assert.equal(scheduled.err.split("Reading 100 T3 Code conversations.").length - 1, 1, scheduled.err);
+  assert.doesNotMatch(scheduled.out, /Reading/);
+  // The scheduler's own run: Windows gives it a hidden console, so --quiet alone must be enough.
+  const quiet = await run(["--quiet"], true);
+  assert.equal(quiet.reads, 100);
+  assert.doesNotMatch(quiet.err + quiet.out, /Reading/);
+  const watched = await run([], true);
+  assert.equal(watched.reads, 150);
+  assert.match(watched.err, /Reading T3 Code conversations: 150 of 150/);
+  const preview = await run(["--dry-run"], false);
+  assert.equal(preview.reads, 100);
+});
+
+/** A memory of 25 threads, none of which T3 Code lists any more: the next listing takes that for a reset. */
+async function rememberGone(state: string): Promise<void> {
+  const readAt = Date.now() - 60_000;
+  await saveSessionMemory(state, { environmentId: "env-test", threads: Object.fromEntries(Array.from({ length: 25 }, (_, i) =>
+    [`t-gone-${i}`, { changedAt: "2026-01-01T00:00:00.000Z", readAt, sessions: [`s-gone-${i}`] }])) });
+}
+
+const syncLog = (state: string): string[] => {
+  const file = join(state, "logs", "sync.log");
+  return existsSync(file) ? readFileSync(file, "utf8").trimEnd().split("\n") : [];
+};
+
+const RESET_LINE = /^\S+Z t3-reset T3 Code lists far fewer conversations than t3sm remembers: dropped 25, none of them counts as deleted$/;
+
+test("a background cycle logs a reset of T3 Code once, even with --quiet; a dry run writes nothing", async () => {
+  const quietSync = async (args: string[], e: ReturnType<typeof cycleEnv>): Promise<string> => {
+    const said: string[] = [];
+    const io = { stdout: (s: string) => void said.push(s), stderr: (s: string) => void said.push(s), isTTY: false, prompt: async () => "", env: { T3SM_HOME: e.state, LANG: "pt_PT.UTF-8" } };
+    const d = e.deps([]);
+    assert.equal(await syncCommand(args, io, { home: d.home, connect: d.connect, adapters: d.adapters, existsDir: d.existsDir, isT3Running: d.isT3Running, signals: d.signals }), 0, said.join(""));
+    return said.join("");
+  };
+  const resets = (state: string): string[] => syncLog(state).filter((l) => l.includes(" t3-reset "));
+
+  const e = cycleEnv(fakeT3());
+  await writeConfig(e.home, e.state);
+  await rememberGone(e.state);
+  assert.equal(await quietSync(["--quiet"], e), "");
+  assert.equal(resets(e.state).length, 1, syncLog(e.state).join("\n"));
+  assert.match(resets(e.state)[0]!, RESET_LINE);
+  // `status` and `schedule status` read the last line: it stays the cycle's own.
+  assert.match(syncLog(e.state).at(-1)!, /^\S+Z noop$/);
+  await quietSync(["--quiet"], e);
+  assert.equal(resets(e.state).length, 1, "the entries are gone: the next cycle has nothing to say");
+
+  const dry = cycleEnv(fakeT3());
+  await writeConfig(dry.home, dry.state);
+  await rememberGone(dry.state);
+  await quietSync(["--dry-run", "--quiet"], dry);
+  assert.deepEqual(syncLog(dry.state), []);
+});
+
+test("a reset is logged even when the cycle fails after the memory dropped it", async () => {
+  const f = fakeT3();
+  const e = cycleEnv(f);
+  await writeConfig(e.home, e.state);
+  await rememberGone(e.state);
+  const items = [transcript(f, e.dir, ROOT, Date.now() - 3 * DAY)];
+  const o = await runSyncCycle(e.deps(items, { existsDir: async () => { throw new Error("planning fails"); } }));
+  assert.equal(o.kind, "error", JSON.stringify(o));
+  assert.equal(syncLog(e.state).length, 1, syncLog(e.state).join("\n"));
+  assert.match(syncLog(e.state)[0]!, RESET_LINE);
+});
+
+for (const [answer, organize] of [
+  ["unanswered", undefined],
+  ["copy", { decided: ["orphaned"], sessions: { orphaned: "copy" } }],
+] as const) {
+  test(`a proven-deleted session is not copied with orphaned ${answer}, raises no needs-attention and no notification`, async () => {
+    const f = fakeT3();
+    const e = cycleEnv(f);
+    await writeConfig(e.home, e.state, organize === undefined ? {} : { organize: organize as unknown as Config["organize"] });
+    const base = Date.now();
+    const item = transcript(null, e.dir, ROOT, base - 3 * DAY);
+    item.session.startedIn = "t3"; // no thread id in the transcript
+    const native = item.session.nativeId;
+    // A thread remembered naming it, read before this listing and gone from it.
+    await saveSessionMemory(e.state, { environmentId: "env-test", threads: { "t-gone": { changedAt: "2026-01-01T00:00:00.000Z", readAt: base - 1000, sessions: [native] } } });
+    const plans: Plan[] = [];
+    const spy = notifierSpy();
+    const o = await runSyncCycle(e.deps([item], { now: () => base, notifier: spy.notifier, afterApply: async (ctx) => void plans.push(ctx.plan) }));
+    assert.equal(o.kind, "noop", JSON.stringify(o));
+    assert.deepEqual(plans[0]!.items.map((i) => i.action), [{ kind: "skip", reason: "deleted-in-t3" }]);
+    assert.ok(!(plans[0]!.decisionsPending ?? []).some((d) => d.key === "orphaned"), JSON.stringify(plans[0]!.decisionsPending));
+    assert.equal(statusOf(e.state).needsAttention, null);
+    assert.deepEqual(spy.sent, []);
+    assert.deepEqual(readdirSync(e.dir), [`${native}.jsonl`], "no copy written");
+    assert.ok(!f.calls.some((c) => c.startsWith("create:") || c.startsWith("import:") || c === "scan"), f.calls.join(", "));
+  });
+}
+
+test("an unattended cycle's plan and re-check read at most 100 details together", async () => {
+  const f = fakeT3();
+  const e = cycleEnv(f);
+  await writeConfig(e.home, e.state, { organize: { decided: ["orphaned"], sessions: { orphaned: "copy" } } as unknown as Config["organize"] });
+  f.projects.push({ id: "p-demo", title: "demo", workspaceRoot: ROOT, defaultModelSelection: null, archived: false, deleted: false, pinned: false, createdAt: null });
+  // A conversation T3 Code started whose thread is gone: its copy is written only after the re-check.
+  const orphan = transcript(null, e.dir, ROOT, Date.now() - 3 * DAY);
+  orphan.session.startedIn = "t3";
+  orphan.session.t3ThreadId = "91111111-2222-4333-8444-555555555555";
+  ownThreads(f, 60);
+  // T3 Code lists 60 more own threads once the plan was built: the re-check may read only what the plan left of 100.
+  const list = f.api.listThreads;
+  let lists = 0;
+  f.api.listThreads = async () => {
+    if (++lists === 2) {
+      for (let i = 60; i < 120; i++) f.threads.set(`own-${i}`, { id: `own-${i}`, projectId: "p0", instanceId: "claudeAgent", archived: false, title: "t", changedAt: "2026-01-01T00:00:00.000Z", updatedAt: 0 });
+    }
+    return list();
+  };
+  const plans: Plan[] = [];
+  const o = await runSyncCycle(e.deps([orphan], { afterApply: async (ctx) => void plans.push(ctx.plan) }));
+  assert.ok(o.kind === "ok" || o.kind === "partial" || o.kind === "noop", JSON.stringify(o));
+  assert.equal(plans[0]?.items[0]?.action.kind, "convert-import", JSON.stringify(plans[0]?.items.map((i) => i.action)));
+  assert.ok(lists >= 3, "listed again before the copy");
+  assert.equal(f.detailCalls.length, 100, "60 for the plan, 40 for the re-check");
+  assert.equal(new Set(f.detailCalls).size, 100, "none read twice");
+});
+
+test("4 at a time, an unattended cycle stopped by unreachable reads still makes at most 100 detail requests in all", async () => {
+  const f = fakeT3();
+  const e = cycleEnv(f);
+  await writeConfig(e.home, e.state, { organize: { decided: ["orphaned"], sessions: { orphaned: "copy" } } as unknown as Config["organize"] });
+  f.projects.push({ id: "p-demo", title: "demo", workspaceRoot: ROOT, defaultModelSelection: null, archived: false, deleted: false, pinned: false, createdAt: null });
+  const orphan = transcript(null, e.dir, ROOT, Date.now() - 3 * DAY);
+  orphan.session.startedIn = "t3";
+  orphan.session.t3ThreadId = "91111111-2222-4333-8444-555555555555";
+  // 130 own threads, the first 8 unreachable: the plan stops after the 5th, with 3 more requests already sent. If those
+  // 3 were not counted, the re-check would be allowed 95 and the cycle would make 103 requests.
+  ownThreads(f, 130);
+  for (let i = 0; i < 8; i++) f.details.set(`own-${i}`, "unreachable");
+  let open = 0;
+  let maxOpen = 0;
+  const detail = f.api.threadSessions;
+  f.api.threadSessions = async (id) => {
+    maxOpen = Math.max(maxOpen, ++open);
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      return await detail(id);
+    } finally { open--; }
+  };
+  const plans: Plan[] = [];
+  const o = await runSyncCycle(e.deps([orphan], { afterApply: async (ctx) => void plans.push(ctx.plan) }));
+  assert.ok(o.kind === "ok" || o.kind === "partial" || o.kind === "noop", JSON.stringify(o));
+  assert.equal(plans[0]?.items[0]?.action.kind, "convert-import", "the re-check ran before the copy");
+  assert.equal(maxOpen, 4);
+  assert.equal(f.detailCalls.length, 100, "8 for the plan, 92 for the re-check: counted for every request made");
+  assert.equal(new Set(f.detailCalls).size, 100, "none read twice");
+  assert.deepEqual(f.detailCalls.slice(0, 9), [...Array.from({ length: 8 }, (_, i) => `own-${i}`), "own-8"]);
+});
+
+test("the cycle's look records the copies T3 Code did not take, with no path in sync-status.json", async () => {
+  const f = fakeT3();
+  const e = cycleEnv(f);
+  await writeConfig(e.home, e.state);
+  const base = Date.now();
+  const { newRunId } = await import("../../src/core/journal.ts");
+  const runId = newRunId(new Date(base - 2 * DAY - 3_600_000));
+  const copyId = "11111111-2222-4333-8444-555555555555";
+  const copy = join(e.dir, `${copyId}.jsonl`);
+  writeFileSync(copy, `{"type":"user","sessionId":"${copyId}","message":{"role":"user","content":"hi"}}\n`);
+  const j = new Journal(join(e.state, "journal.jsonl"));
+  await j.append({ t: "run-start", runId, at: new Date(base - 2 * DAY - 3_600_000).toISOString(), command: `apply ${runId}` });
+  await j.append({ t: "file-written", runId, path: copy, sha256: "0".repeat(64), mtimeMs: base - 3 * DAY, source: { harness: "opencode", nativeId: "ses_demo1", updatedAt: new Date(base - 3 * DAY).toISOString(), messageCount: 4 } });
+  await j.append({ t: "run-end", runId, at: new Date(base - 2 * DAY).toISOString(), status: "ok" });
+  const o = await runSyncCycle(e.deps([], { now: () => base }));
+  assert.equal(o.kind, "noop", JSON.stringify(o));
+  const look = (await readSyncStatus(e.state)).look!;
+  assert.deepEqual(look.refused, { copies: [{ harness: "opencode", nativeId: "ses_demo1", folder: null, copyId, runId }], unread: 0 });
+  const text = readFileSync(join(e.state, "sync-status.json"), "utf8");
+  assert.ok(!text.includes(e.home) && !text.includes(JSON.stringify(e.home).slice(1, -1)) && !text.includes(e.home.replaceAll("\\", "/")), text);
+  assert.doesNotMatch(text, /\.jsonl|C:[\\/]+work/, "no path");
+});
+
+test("the cycle's look records the deleted sessions and the counts", async () => {
+  // Every own thread read: the session only a gone thread named is proven deleted.
+  const f = fakeT3();
+  const e = cycleEnv(f);
+  await writeConfig(e.home, e.state);
+  const base = Date.now();
+  const item = transcript(null, e.dir, ROOT, base - 3 * DAY);
+  item.session.startedIn = "t3"; // no thread id in the transcript
+  const native = item.session.nativeId;
+  await saveSessionMemory(e.state, { environmentId: "env-test", threads: { "t-gone": { changedAt: "2026-01-01T00:00:00.000Z", readAt: base - 1000, sessions: [native] } } });
+  const o = await runSyncCycle(e.deps([item], { now: () => base }));
+  assert.equal(o.kind, "noop", JSON.stringify(o));
+  const look = (await readSyncStatus(e.state)).look!;
+  assert.deepEqual(look.deleted, [{ harness: "claude", nativeId: native, folder: "demo" }]);
+  assert.deepEqual(look.nativeUnknown, []);
+  assert.deepEqual([look.unread, look.unreadable], [0, 0]);
+
+  // More threads than one cycle reads, one of which fails: nothing is proven, and both counts are kept.
+  const g = fakeT3();
+  const e2 = cycleEnv(g);
+  await writeConfig(e2.home, e2.state);
+  ownThreads(g, 150);
+  g.details.set("own-0", "http");
+  await runSyncCycle(e2.deps([]));
+  const partial = (await readSyncStatus(e2.state)).look!;
+  assert.deepEqual([partial.deleted, partial.unread, partial.unreadable], [[], 51, 1]);
 });

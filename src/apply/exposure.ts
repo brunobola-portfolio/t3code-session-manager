@@ -161,15 +161,20 @@ export function futureLeftovers(files: { path: string; mtimeMs: number }[], entr
 /**
  * T3's thread ids, plus the expected thread id of every item whose session T3 already holds in its OTHER form (any
  * instance): a Codex session imported natively and since compressed, or converted and since seen as a plain rollout.
- * One session never gets a second thread, whatever the plan (an older plan.json) says.
+ * Also every item whose session (any form) a listed thread is remembered naming (`sessionIds`, heldThreads). One session
+ * never gets a second thread, whatever the plan (an older plan.json) says. Given the plain list (no `sessionIds`), it
+ * says what the list alone shows: what an import wave hides from T3 Code's importer.
  */
-export function inT3ThreadIds(items: PlanItem[], threads: { id: string; nativeSessionId?: string | null }[]): Set<string> {
+export function inT3ThreadIds(items: PlanItem[], threads: { id: string; nativeSessionId?: string | null; sessionIds?: readonly string[] }[]): Set<string> {
   const out = new Set(threads.map((t) => t.id));
-  const sessionIds = sessionIdsInT3(threads);
+  const sessionIds = sessionIdsInT3(threads.map((t) => ({ id: t.id, nativeSessionId: t.nativeSessionId })));
+  const remembered = new Set(threads.flatMap((t) => t.sessionIds ?? []));
   for (const i of items) {
     if (i.action.kind === "skip") continue;
     const own = i.action.kind === "convert-import" ? i.action.uuid : i.session.nativeId;
-    if (!sessionIds.has(own) && otherForms(i.session, own).some((f) => sessionIds.has(f))) out.add(i.action.expectedThreadId);
+    const others = otherForms(i.session, own);
+    if (!sessionIds.has(own) && others.some((f) => sessionIds.has(f))) out.add(i.action.expectedThreadId);
+    else if ([i.session.nativeId, own, ...others].some((f) => remembered.has(f))) out.add(i.action.expectedThreadId);
   }
   return out;
 }

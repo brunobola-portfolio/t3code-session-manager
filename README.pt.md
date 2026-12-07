@@ -37,7 +37,7 @@ npm install -g t3code-session-manager
 
 Cada versão no npm é construída pelo GitHub Actions a partir da sua etiqueta e assinada com
 [proveniência](https://docs.npmjs.com/generating-provenance-statements) (o `npm audit signatures` confirma-a). A partir
-do GitHub: `npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.7.3` (precisa do git).
+do GitHub: `npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.8.0` (precisa do git).
 
 **2. Corre:**
 
@@ -102,7 +102,7 @@ Code também podes pedir em linguagem natural, com a skill incluída
 - **Indica sempre a execução que desfazes:** `t3sm rollback --run <id>` (o `t3sm runs` lista-as). Com `--yes`, o
   `--run` é obrigatório, para que um `sync` agendado nunca seja desfeito por engano.
 - Se uma execução for interrompida (falha, corte de energia), o próximo comando do t3sm repõe primeiro todas as datas
-  mudadas. O `t3sm doctor --repair` faz só isso.
+  mudadas. O `t3sm doctor --repair` faz isso, e apaga os ficheiros temporários antigos que as escritas do próprio t3sm deixaram.
 
 <p align="center">
 <picture>
@@ -255,6 +255,12 @@ param primeiro. O t3sm para um vigilante pedindo-lho pelo seu próprio canal aut
 do processo, depois de confirmar que esse processo é um vigilante do t3sm arrancado à hora que o seu heartbeat indica.
 Nunca pelo nome.
 
+**Quando um ciclo falha.** Se o T3 Code esteve inacessível por pouco tempo ou a autenticação dele não respondeu (estava a
+reiniciar), o vigilante e o `sync --quiet` agendado voltam a correr o ciclo ao fim de 5 segundos; um T3 Code fechado,
+um comando `t3` em falta e um `t3sm sync` manual não são repetidos. O `logs/sync.log` termina uma linha de falha com
+`step=`, `reason=` ou `errno=`, nunca com uma mensagem ou um caminho. Se a segunda tentativa funcionar, o `t3sm status`
+diz-o durante 24 horas; três falhas seguidas precisam de ti. Vê `t3sm help watcher`.
+
 **Trabalho continuado no terminal.** Se retomares uma sessão importada com `claude --resume`, o T3 Code não vê os
 turnos novos: continua a partir da última mensagem que conhece. O `sync` e o `doctor` avisam dessas sessões, e o
 `t3sm merge` lista-as. O `t3sm merge --all` escreve um ficheiro de sessão novo ao lado do original com o ramo
@@ -382,10 +388,16 @@ nunca é substituída: o `t3sm status` nomeia as duas, e és tu que escolhes. As
 sessões automáticas, são ignoradas por omissão. As regras podem mudar por pasta (`organize.overrides`), mas um override
 nunca importa uma sessão automática (Agent SDK): essas são decididas por `organize.sessions.automated`.
 
-**Conversas começadas no T3 Code** são reconhecidas e nunca voltam a ser importadas. Se apagaste a thread de uma delas
-no T3 Code, o T3 Code recusa-se a importá-la outra vez: depois de uma pergunta (por omissão sim) o t3sm trá-la de volta
-como cópia fiel com um id de sessão novo (`organize.sessions.orphaned`). Uma cuja thread o t3sm não consegue
-identificar fica de fora e nunca é copiada, para uma conversa viva nunca ser duplicada.
+**Conversas começadas no T3 Code** são reconhecidas e nunca voltam a ser importadas. Para saber que sessão cada uma
+tem, o t3sm lê os detalhes das conversas do Claude no T3 Code que já correram, uma vez e depois quando mudam, e guarda
+apenas ids e horas, mais marcas para uma leitura falhada e para uma conversa que o T3 Code deixou de listar (sem
+títulos, caminhos nem conteúdo). Se apagaste a thread
+de uma conversa e o ficheiro da sessão indica essa thread, o T3 Code recusa-se a importá-la outra vez: depois de uma
+pergunta (por omissão sim) o t3sm trá-la de volta como cópia fiel com um id de sessão novo
+(`organize.sessions.orphaned`). Quando o ficheiro não indica nenhuma thread, uma que o t3sm viu apagada é indicada
+pelo `t3sm status`, listada pelo `t3sm recover --deleted` e só volta com `t3sm recover <id da sessão>`; uma que não
+consegue associar a nenhuma thread fica
+de fora, nunca é copiada por iniciativa própria e continua no Claude Code. O `t3sm help t3-native` explica.
 
 ### Saber o que precisa de ti
 
@@ -460,9 +472,11 @@ tem cada lado.
 | `t3sm stats` | O que tens: sessões por agente, por conta do Claude Code e por mês, o que foi importado e convertido, e o que o último plano ignora. Contado na tua máquina e não enviado para lado nenhum (o t3sm não tem telemetria); só lê, não precisa do T3 Code; `--json` |
 | `t3sm runs` | Lista as execuções do journal (exemplo acima) |
 | `t3sm rollback --run <id>` | Desfaz uma execução; `--dry-run` lista o que desfaria. O `--yes` exige `--run` |
-| `t3sm recover <id da sessão>` | Traz de volta uma conversa começada no T3 Code cuja thread apagaste, quando o t3sm não o consegue saber sozinho (o `t3sm status` lista-as): uma cópia fiel com um id novo, importada para o seu projeto. Se a thread ainda existir no T3 Code, isto cria um duplicado. Pergunta primeiro; `--dry-run`; desfaz-se com `rollback` |
-| `t3sm doctor --repair` | Repõe as datas dos ficheiros que uma execução interrompida deixou mudadas; é a única escrita do `doctor` |
+| `t3sm recover <id da sessão>` | Traz de volta uma conversa começada no T3 Code cuja thread apagaste (o `t3sm status` indica as que o t3sm viu apagadas): uma cópia fiel com um id novo, importada para o seu projeto. Recusa enquanto o t3sm vir uma thread do T3 Code que a tenha; se ainda existir uma que ele não vê, isto cria um duplicado. Pergunta primeiro; `--dry-run`; desfaz-se com `rollback` |
+| `t3sm recover --deleted` | Lista as conversas começadas no T3 Code que o t3sm viu apagadas lá, das mais recentes para as mais antigas, cada uma com o `t3sm recover <id da sessão>` que a traz de volta. Só lê: sem bloqueio, não escreve nada, não escreve no T3 Code; não aceita id, `--yes` nem `--dry-run`; `--json`. Enquanto houver conversas do T3 Code por ler, não consegue dizer quais foram apagadas, e di-lo |
+| `t3sm doctor --repair` | Repõe as datas dos ficheiros que uma execução interrompida deixou mudadas, e apaga os ficheiros temporários antigos que as escritas do t3sm deixaram na sua pasta de estado; são as únicas escritas do `doctor` |
 | `t3sm journal compact` | Torna o `journal.jsonl` mais pequeno: retira os registos de datas de ficheiros das execuções que terminaram há mais de 90 dias (`--older-than <dias>`) sem nada pendente, e guarda o journal antigo numa cópia de segurança ao lado. O `runs`, o `rollback`, o `organize --undo` e a recuperação veem a mesma história. Pergunta primeiro; `--dry-run` |
+| `t3sm tidy` | Mantém pequenos os ficheiros do próprio t3sm: remove as pastas de execução com mais de 30 dias para além das 20 mais recentes (só guardam planos antigos; este passo não se desfaz e não aparece no `runs`) e faz um `journal compact` quando isso poupa pelo menos 1 MB. Mostra primeiro, depois pergunta; `--dry-run`, `--runs`, `--journal`, `--json`. O `status` e o `doctor` mostram o que os ficheiros ocupam; `t3sm help tidy` |
 | `t3sm accounts` | Contas encontradas e as respetivas instâncias no T3 Code |
 | `t3sm projects` | Cada pasta de projeto com a sua conta e porquê; `projects set "<pasta>" <conta>` muda-a (uma rota, e a conta por omissão do projeto no T3 Code, reversível); `projects unset` remove a rota; `projects rename --suggest` propõe nomes limpos para os projetos que o t3sm criou (antes -> depois, pergunta primeiro, desfeito pelo `organize --undo`) |
 | `t3sm organize` | Arruma o histórico importado no T3 Code ([acima](#organizar-o-histórico)); `--dry-run`, `--undo`, `--only`, `--plain`, `--ai-titles` |
@@ -485,8 +499,8 @@ Em resumo: o t3sm mostra-te o que vai fazer antes de o fazer, nunca mexe na base
 das tuas transcrições, regista cada mudança antes de a fazer e consegue desfazer uma execução. Cada garantia está
 fixada por testes que podes ler e correr (`npm test`):
 
-- **Rever antes de escrever.** O `plan` só escreve o seu relatório (e, na primeira vez, o `config.json` e uma cache de
-  descoberta) na pasta do t3sm. O `apply`, o `dedupe`, o `quarantine`, o `merge`, o `organize`, o `rollback` e o `journal compact` perguntam primeiro, e
+- **Rever antes de escrever.** O `plan` só escreve o seu relatório, uma cache de descoberta e os ids de sessão que leu
+  do T3 Code (e, na primeira vez, o `config.json`) na pasta do t3sm. O `apply`, o `dedupe`, o `quarantine`, o `merge`, o `organize`, o `rollback`, o `journal compact` e o `tidy` perguntam primeiro, e
   recusam com o código 2 fora de um terminal sem `--yes`. O `apply --dry-run` faz todas as verificações e lista o que
   faria, sem escrever nada.
   [test/apply/apply.test.ts](test/apply/apply.test.ts),
@@ -546,8 +560,8 @@ O que o t3sm lê e escreve, e onde: [SECURITY.md](SECURITY.md) (em inglês).
 | Gemini CLI, Cursor, Copilot CLI, Cline, Crush, goose, Amp, Grok Build, Qwen Code, Kilo, Antigravity | ⏳ planeado | conversão | [Ajuda a acrescentar um](docs/adding-a-harness.md) |
 
 Testado: T3 Code `0.1.8-nightly.20261105.4218` (a partir da leitura do código-fonte) e, ao vivo no Windows 11,
-`0.1.9-nightly.20261110.4465`, `0.1.10-nightly.20261113.4630`, `0.1.12-nightly.20261122.5111` e
-`0.1.14-nightly.20261203.5651`; as versões estáveis ainda não foram testadas. Qualquer outra build
+`0.1.9-nightly.20261110.4465`, `0.1.10-nightly.20261113.4630`, `0.1.12-nightly.20261122.5111`,
+`0.1.14-nightly.20261203.5651` e `0.1.14-nightly.20261205.5766`; as versões estáveis ainda não foram testadas. Qualquer outra build
 corre com um aviso (`--allow-untested` esconde-o); uma resposta com formato alterado para com o código 4. O macOS e o Linux estão cobertos apenas pelos
 testes unitários da CI. Versões, formatos de armazenamento e ressalvas por agente:
 [docs/harnesses.md](docs/harnesses.md) (em inglês).

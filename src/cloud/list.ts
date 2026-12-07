@@ -32,11 +32,12 @@ export async function cloudSessionsOf(c: CloudConn, all: boolean): Promise<Cloud
   return rows.filter((s) => isCloudOnly(s) && (all || !isArchived(s))).sort((x, y) => (y.lastEventAt ?? "").localeCompare(x.lastEventAt ?? ""));
 }
 
-interface ThreadLike { id: string; nativeSessionId?: string | null; archived: boolean }
+/** A listed T3 Code thread; `sessionIds`: the sessions t3sm remembers its detail naming (heldThreads). */
+interface ThreadLike { id: string; nativeSessionId?: string | null; archived: boolean; sessionIds?: readonly string[] }
 
-/** The threads of a local session id are all archived (none active). */
+/** The threads of a local session id (by their list, or by the sessions their detail is remembered naming) are all archived (none active). */
 export function archivedIn(threads: readonly ThreadLike[] | null, localId: string): boolean {
-  const mine = (threads ?? []).filter((t) => /^import:[^:]+:(.+)$/s.exec(t.id)?.[1] === localId || t.nativeSessionId === localId);
+  const mine = (threads ?? []).filter((t) => /^import:[^:]+:(.+)$/s.exec(t.id)?.[1] === localId || t.nativeSessionId === localId || (t.sessionIds?.includes(localId) ?? false));
   return mine.length > 0 && mine.every((t) => t.archived);
 }
 

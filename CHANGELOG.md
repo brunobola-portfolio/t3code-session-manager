@@ -6,6 +6,55 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-07
+
+t3sm now tells which conversations started in T3 Code are still there, deleted or unmatched (the first run reads
+them once), and `t3sm tidy` keeps its own files small. It also starts, scans and runs `doctor` faster, and a failed
+background cycle retries once and logs where it failed.
+
+### Added
+
+- **Conversations started in T3 Code are matched to their threads.** t3sm reads each Claude conversation in T3 Code
+  that has run, once and then when it changes, and keeps only ids, times and marks: no titles, paths or content.
+  `t3sm status` names the ones you deleted and how many are unread; see `t3sm help t3-native`.
+- **`t3sm recover --deleted` lists the conversations you started in T3 Code and deleted.** Each comes with the
+  command that brings it back. `doctor` and `status` also name copies t3sm wrote that T3 Code did not take; see
+  `t3sm help not-imported`.
+- **`t3sm tidy` keeps t3sm's own files small.** After a preview and your yes, it removes old run folders and folds
+  old file-time entries out of the journal. Removed run folders cannot be brought back; the old journal is kept as
+  a backup. Nothing tidies by itself; see `t3sm help tidy`.
+- **`t3sm status` and `t3sm doctor` show what t3sm's files take.** They say when `t3sm tidy` would free space and
+  when `t3-sessions.json` passes 5 MB; `status --json` adds `disk` and `transient`. The discovery cache now stops
+  at 50 MB by dropping its oldest entries, which are read again; `status` says so.
+- **`t3sm doctor` checks two more things and no longer calls a reachable T3 Code unreachable.** It reports
+  old temporary files (`doctor --repair` deletes them) and unreadable journal lines. When T3 Code's instance list
+  fails or takes over 3 s, the Codex and Pi checks now warn and say so.
+
+### Changed
+
+- **The background sync retries a brief T3 Code outage once and logs why a cycle failed.** It reruns after 5
+  seconds, not for a closed T3 Code or a manual `sync`. A failed log line ends with `step=`, `reason=` or `errno=`;
+  three failed cycles in a row notify with the cause. `status` notes a worked retry for 24 hours.
+- **`t3sm recover` is more careful.** It refuses a conversation t3sm now knows T3 Code holds, and warns when some
+  T3 Code conversations are unread. An unmatched conversation is no longer offered to it: the help says t3sm found
+  no thread that names it.
+- **t3sm starts, scans and runs `doctor` faster.** On the benchmark's synthetic corpus (1,900 transcripts),
+  installed `--version` takes 65 ms, was 254 (a checkout is slower), and a cold `scan` 1.0 s, was 1.5 s; `doctor`
+  with a simulated T3 Code 0.7 s, was 3.2 s. `T3SM_SCAN_CONCURRENCY` sets how many are read at once.
+
+### Fixed
+
+- **A T3 Code placeholder is no longer read as a session, and an idle cycle keeps what T3 Code applied.** A cycle
+  with nothing to import now records an import T3 Code applied unconfirmed, so a session resumed later is seen as
+  continued.
+- **A full disk is named, a damaged journal line is skipped and a locked source waits.** `apply` and a conversion
+  say so and stop before any file time moves. `runs` and `rollback` skip an unreadable line. A source another
+  program holds waits for the next run; a folder t3sm may not open counts as a read error.
+- **A sync that follows a copy or a merge stops when it cannot journal it.** On a full disk the cycle now ends with
+  the journal's error, instead of counting one failed copy and going on.
+- **A configuration error and an unexpected error show your home folder as `~`.** This holds when the path sits
+  inside a `file:///` link.
+
 ## [0.7.3] - 2026-12-04
 
 `t3sm status` now reports what the last sync really saw: no stale pending count, and the conversations held back

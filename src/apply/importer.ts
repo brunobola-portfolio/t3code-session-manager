@@ -28,9 +28,10 @@
 // restore.ts (putting file times back) and busy.ts (files another program holds open).
 
 import { stat, utimes } from "node:fs/promises";
-import type { Config, PlanItem, SourceFile } from "../core/types.ts";
+import type { Config, JournalEntry, PlanItem, SourceFile } from "../core/types.ts";
 import type { Journal } from "../core/journal.ts";
 import { near } from "../core/journal.ts";
+import { JournalWriteError } from "../ops/quarantine.ts";
 import { statSafe } from "../core/fsutil.ts";
 import { CWD_SCAN_MAX_BYTES } from "../sources/types.ts";
 import { isActive } from "../core/activity.ts";
@@ -42,6 +43,25 @@ import { exposureIndex, type ActiveFile, type ExposedTranscript, type Identity, 
 import { rootsWithinBudget } from "./budget.ts";
 import { restoreAll, type BumpFile } from "./restore.ts";
 import { isBusy, retryBusy } from "./busy.ts";
+
+/**
+ * Journals an entry written before t3sm moves any file time (a run's start, a conversion that failed, a wave's bump and
+ * import attempt). A system
+ * error (a full disk, a read-only or denied state folder) becomes a JournalWriteError naming only its code, and keeping
+ * it (sync.log's `errno=`) and the error itself as its `cause`: the run stops before this step moves a file time, and
+ * the user reads "t3sm could not write its journal", not "unexpected error". Any other error is thrown as it is.
+ */
+export async function appendBeforeTimes(j: Journal, e: JournalEntry): Promise<void> {
+  try {
+    await j.append(e);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (typeof code !== "string" || !/^E[A-Z0-9]+$/.test(code)) throw err;
+    // Only this step is known to have moved nothing: an earlier wave moved file times and put them back, or failed to (its
+    // restoreErrors); whatever is still moved was journaled first and is put back by the next run's recovery.
+    throw Object.assign(new JournalWriteError(`Could not write the journal (${code}); stopped before this step moved any file time. Any file time still moved is in the journal, and the next t3sm run puts it back.`, { cause: err }), { code });
+  }
+}
 
 export {
   exposureIndex, type ActiveFile, type ExposedTranscript, type ExposureIndex, type Parked,
@@ -410,11 +430,11 @@ export async function runWaves(ctx: WaveCtx, waves: Wave[]): Promise<WavesResult
       ctx.onPendingFiles?.(files.filter((f) => !skipped.has(f.path)));
     };
 
-    await ctx.journal.append({ t: "mtime-bump", runId: ctx.runId, files }); // before any utimes
+    await appendBeforeTimes(ctx.journal, { t: "mtime-bump", runId: ctx.runId, files }); // before any utimes
     // Before the import calls: every thread this wave may create (nothing else of its projects is importable now: the
     // rest is parked or the root is held), so a rollback finds them even if verification never happens.
     // `parked`: the copies parked for this wave (never meant to be imported; a rollback lists them for review only).
-    await ctx.journal.append({
+    await appendBeforeTimes(ctx.journal, {
       t: "import-attempt", runId: ctx.runId,
       items: ready.map(({ item: it, st }) => ({
         harness: it.session.harness, nativeId: it.session.nativeId, threadId: threadIdOf(it)!, source: { path: st.path, size: st.size, mtimeMs: st.mtimeMs },

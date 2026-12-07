@@ -270,6 +270,70 @@ test("plan --json masks an email-shaped display name of an instance to create (p
   assert.equal((plan as { instancesToCreate: { displayName: string }[] }).instancesToCreate[0]!.displayName, "demouser@example.com", "a copy: the plan itself is unchanged");
 });
 
+test("plan records the copies T3 Code did not take, without a path; a thread holding the copy takes it off", async () => {
+  const { newRunId } = await import("../../src/core/journal.ts");
+  const DAY = 86_400_000;
+  const run = async (threads: unknown[]): Promise<{ s: ReturnType<typeof setup>; json: { refusedCopies: unknown }; file: { refusedCopies: unknown }; copyId: string; runId: string }> => {
+    const s = setup();
+    const now = Date.now();
+    const runId = newRunId(new Date(now - 2 * DAY - 3_600_000));
+    const copyId = "11111111-2222-4333-8444-555555555555";
+    const copy = join(s.home, ".claude", "projects", "C--work-demo", `${copyId}.jsonl`);
+    mkdirSync(join(s.home, ".claude", "projects", "C--work-demo"), { recursive: true });
+    writeFileSync(copy, `{"type":"user","sessionId":"${copyId}","message":{"role":"user","content":"hi"}}\n`);
+    mkdirSync(s.state, { recursive: true });
+    const journal = [
+      { t: "run-start", runId, at: new Date(now - 2 * DAY - 3_600_000).toISOString(), command: `apply ${runId}` },
+      { t: "file-written", runId, path: copy, sha256: "0".repeat(64), mtimeMs: now - 3 * DAY, source: { harness: "opencode", nativeId: "ses_demo1", updatedAt: new Date(now - 3 * DAY).toISOString(), messageCount: 4 } },
+      { t: "run-end", runId, at: new Date(now - 2 * DAY).toISOString(), status: "ok" },
+    ];
+    writeFileSync(join(s.state, "journal.jsonl"), journal.map((e) => JSON.stringify(e)).join("\n") + "\n");
+    const work = join(s.home, "work", "demo").replaceAll("\\", "/");
+    const source = { ...sess({ harness: "opencode", nativeId: "ses_demo1", accountId: null, cwd: work }), mode: "convert" as const, cwdOffsetBytes: 0 };
+    const api = { ...fakeApi({ n: 0 }), listThreads: async () => threads } as unknown as T3Api;
+    assert.equal(await planCommand(["--json"], s.io, { home: s.home, adapters: [adapter([source])], connect: async () => api, now: () => now }), 0, s.err());
+    const json = JSON.parse(s.out().slice(s.out().indexOf("{")));
+    const dir = join(s.state, "runs", readdirSync(join(s.state, "runs"))[0]!);
+    const file = JSON.parse(readFileSync(join(dir, "plan.json"), "utf8"));
+    return { s, json, file, copyId, runId };
+  };
+  const r = await run([]);
+  const want = { copies: [{ harness: "opencode", nativeId: "ses_demo1", folder: "demo", copyId: r.copyId, runId: r.runId }], unread: 0 };
+  assert.deepEqual(r.json.refusedCopies, want);
+  assert.deepEqual(r.file.refusedCopies, want, "plan.json keeps it");
+  const text = JSON.stringify(r.file.refusedCopies);
+  assert.ok(!text.includes(r.s.home) && !text.includes(r.s.home.replaceAll("\\", "/")), text);
+  assert.doesNotMatch(text, /[\\/]/, "no path separator");
+
+  const held = await run([{ id: "import:claudeAgent:11111111-2222-4333-8444-555555555555", projectId: "p1", instanceId: "claudeAgent", archived: false, title: "t" }]);
+  assert.deepEqual(held.json.refusedCopies, { copies: [], unread: 0 });
+});
+
+test("a plan whose refused-copies check fails still succeeds: no refusedCopies, one warning", async () => {
+  const { newRunId } = await import("../../src/core/journal.ts");
+  const { freshPlan } = await import("../../src/cli/commands/plan.ts");
+  const DAY = 86_400_000;
+  const s = setup();
+  const now = Date.now();
+  const runId = newRunId(new Date(now - 2 * DAY - 3_600_000));
+  const copy = join(s.home, ".claude", "projects", "C--work-demo", "11111111-2222-4333-8444-555555555555.jsonl");
+  mkdirSync(s.state, { recursive: true });
+  const journal = [
+    { t: "run-start", runId, at: new Date(now - 2 * DAY - 3_600_000).toISOString(), command: `apply ${runId}` },
+    { t: "file-written", runId, path: copy, sha256: "0".repeat(64), mtimeMs: now - 3 * DAY, source: { harness: "opencode", nativeId: "ses_demo1", updatedAt: new Date(now - 3 * DAY).toISOString(), messageCount: 4 } },
+    { t: "run-end", runId, at: new Date(now - 2 * DAY).toISOString(), status: "ok" },
+  ];
+  writeFileSync(join(s.state, "journal.jsonl"), journal.map((e) => JSON.stringify(e)).join("\n") + "\n");
+  let asked = 0;
+  const fp = await freshPlan(fakeApi({ n: 0 }), {
+    home: s.home, env: s.io.env, now: () => now, adapters: [adapter([])], missingConfig: "memory", platform: "win32",
+    fileExists: async () => { asked++; throw new Error("synthetic stat failure"); }, sessions: { save: false },
+  });
+  assert.equal(asked, 1, "the copy was looked for");
+  assert.equal(Object.hasOwn(fp.plan, "refusedCopies"), false);
+  assert.deepEqual(fp.plan.warnings, ["t3sm could not check which copies it wrote T3 Code did not take; `t3sm doctor` checks them."]);
+});
+
 test("plan --html also writes plan.html next to plan.md and names it; without --html there is none", async () => {
   const s = setup();
   const deps: PlanDeps = { home: s.home, adapters: [adapter([sess({ cwd: join(s.home, "work", "demo").replaceAll("\\", "/") })])], connect: async () => fakeApi({ n: 0 }), now: () => Date.now() };

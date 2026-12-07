@@ -29,8 +29,8 @@ function fakeIo(env: NodeJS.ProcessEnv = {}): { io: Io; out: () => string; err: 
 test("every topic a screen can name (helpTopicFor, HELP_TOPICS) is shipped in English and Portuguese; no topic file is orphaned", () => {
   const files = new Set(readdirSync(HELP));
   const reasons = ["not-imported", "cwd-unreadable-in-t3", "instance-unavailable", "project-mismatch", "convert: no-reader", "read-failed: x",
-    "write-failed: x", "target-exists", "target-outside-accounts", "target-folder: x", "orphaned-in-t3", "t3-native-unknown", "undecided",
-    "project-in-use", "held", "watcher", "update-failed", "history: last 90 days", "anything else"];
+    "write-failed: x", "target-exists", "target-outside-accounts", "target-folder: x", "orphaned-in-t3", "t3-native-unknown", "deleted-in-t3", "refused-copies", "undecided",
+    "project-in-use", "held", "watcher", "update-failed", "history: last 90 days", "tidy", "state-size", "cache-evicted", "t3-sessions-size", "anything else"];
   const named = new Set<string>([...HELP_TOPICS, ...reasons.map(helpTopicFor)]);
   for (const t of named) {
     for (const f of [`${t}.md`, `${t}.pt.md`]) {
@@ -44,6 +44,18 @@ test("every topic a screen can name (helpTopicFor, HELP_TOPICS) is shipped in En
     const topic = f.replace(/(\.pt)?\.md$/, "");
     assert.ok((HELP_TOPICS as readonly string[]).includes(topic), `docs/help/${f} is not a topic in HELP_TOPICS`);
   }
+});
+
+test("the disk items and the tidy command are explained by the tidy topic", () => {
+  for (const r of ["tidy", "state-size", "cache-evicted", "t3-sessions-size"]) assert.equal(helpTopicFor(r), "tidy", r);
+});
+
+test("a conversation deleted in T3 Code is explained by the t3-native topic", () => {
+  assert.equal(helpTopicFor("deleted-in-t3"), "t3-native");
+});
+
+test("a copy T3 Code did not take is explained by the not-imported topic", () => {
+  assert.equal(helpTopicFor("refused-copies"), "not-imported");
 });
 
 test("every t3sm command a help topic shows exists, with options its parser accepts", () => {

@@ -224,7 +224,13 @@ test("a doctor check is read from its data only: no data, its own words; read er
   const codex: Check = { id: "harness:codex", status: "warn", message: "(doctor's own words)", fix: "Enable Codex. Some Codex files could not be read", data: { harness: "codex", sessions: 5, readErrors: 2, noInstance: true } };
   const h = harness({ answers: ["y", "q"], checks: [[codex]] });
   await h.run();
-  assert.match(h.flat(), /! Codex sessions 2 Codex files could not be read \(corrupt, cut short or unsupported\)\. t3sm scan counts them; t3sm help convert explains them\./);
+  assert.match(h.flat(), /! Codex sessions 2 Codex read errors: a file t3sm cannot read or understand, or a folder t3sm is not allowed to open\. Check the permissions of Codex's session folders; t3sm scan counts them; t3sm help convert explains the files\./);
+  const one = harness({ answers: ["y", "q"], checks: [[{ ...codex, data: { harness: "codex", sessions: 5, readErrors: 1, noInstance: false } }]] });
+  await one.run();
+  assert.match(one.flat(), /! Codex sessions 1 Codex read error: a file t3sm cannot read or understand, or a folder t3sm is not allowed to open\. Check the permissions of Codex's session folders; t3sm scan counts it; t3sm help convert explains the files\./);
+  const pt = harness({ answers: ["y", "q"], lang: "pt", checks: [[codex]] });
+  await pt.run();
+  assert.match(pt.flat(), /2 erros de leitura do Codex: um ficheiro que o t3sm não consegue ler ou perceber, ou uma pasta que o t3sm não tem permissão para abrir\. Verifica as permissões das pastas de sessões do Codex; o t3sm scan conta-os; o t3sm help convert explica os ficheiros\./);
   assert.doesNotMatch(h.flat(), /Enable Codex/, "the missing instance waits for the plan, which knows how many sessions it skips");
 });
 
@@ -307,4 +313,11 @@ test("a full import that held a project never says All done: it says how many wa
   assert.match(ok, /In use now +1/, "the plan before the import showed one");
   assert.match(ok, /All done/);
   assert.doesNotMatch(ok, /project waits until/);
+});
+
+test("an information check (an unreadable journal line) counts as passed at the check step, never as a note", async () => {
+  const info: Check = { id: "journal-damaged-lines", status: "info", message: "1 journal line cannot be read and is skipped. A run killed while writing leaves one and it is harmless; keep the file" };
+  const h = harness({ answers: ["y", "y", "n", "y", "q"], checks: [[{ id: "node-version", status: "ok", message: "Node 24" }, info]] });
+  await h.run();
+  assert.match(h.flat(), /All good · 2 of 2 checks passed/);
 });

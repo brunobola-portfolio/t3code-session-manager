@@ -10,7 +10,7 @@ import { acquireLock } from "../../src/core/lock.ts";
 import type { PlanItem } from "../../src/core/types.ts";
 import type { T3Api } from "../../src/t3/api.ts";
 import type { CommandRunner } from "../../src/ops/schedule.ts";
-import { T3Incompatible, T3NotRunning } from "../../src/t3/errors.ts";
+import { T3AuthError, T3Incompatible, T3NotRunning } from "../../src/t3/errors.ts";
 import { UnsafeSocketDirError, acquireWatcherSingleton } from "../../src/ops/watch.ts";
 import { defaultConfig, saveConfig } from "../../src/core/config.ts";
 import { DAY, fakeT3, inst, tempHome, transcript, type FakeT3 } from "../apply/fake-t3.ts";
@@ -521,4 +521,263 @@ test("sync --watch: a stop request reaches the running cycle like SIGTERM (its s
   assert.deepEqual(seen, [false, true], "the cycle saw the stop at once, not only the loop after the cycle");
   const hb = JSON.parse(readFileSync(join(s.state, "sync-status.json"), "utf8")) as Record<string, unknown>;
   assert.equal(typeof hb["stoppedAt"], "string");
+});
+
+// ---------- one retry of a transient T3 Code failure (background cycles only) ----------
+
+/** `connect` that throws `failures` once per entry, then connects for real; `calls` counts every attempt. */
+function flakyConnect(s: ReturnType<typeof setup>, failures: Error[]) {
+  const base = s.deps([]).connect!;
+  const state = { calls: 0 };
+  const connect: NonNullable<SyncCommandDeps["connect"]> = async (home, opts) => {
+    const e = failures[state.calls++];
+    if (e) throw e;
+    return base(home, opts);
+  };
+  return { connect, state };
+}
+const ticketRefused = (): T3AuthError => new T3AuthError("refused", { step: "ticket", reason: "refused" });
+const lostTicket = (): T3AuthError => new T3AuthError("gone", { step: "ticket", reason: "unreachable" });
+const STAMPS = [{ version: "0.3.0", stamp: "2026-11-15T10:00:00.000Z" }, { version: "0.3.1", stamp: "2026-11-16T10:00:00.000Z" }];
+
+test("sync --quiet (the scheduler): a refused ticket is retried once after 5 s; the log has the failure then the healed cycle", async () => {
+  const s = setup(fakeT3());
+  const { connect, state } = flakyConnect(s, [ticketRefused()]);
+  const slept: number[] = [];
+  const code = await syncCommand(["--quiet"], s.io, s.deps([], { connect, sleep: async (ms) => { slept.push(ms); } }));
+  assert.equal(code, 0);
+  assert.equal(state.calls, 2);
+  assert.deepEqual(slept, [5000]);
+  assert.equal(s.out() + s.err(), "");
+  const lines = log(s.state);
+  assert.equal(lines.length, 2);
+  assert.match(lines[0]!, / error exit=1 T3AuthError step=ticket reason=refused$/);
+  assert.match(lines[1]!, / noop/);
+  const status = JSON.parse(readFileSync(join(s.state, "sync-status.json"), "utf8")) as Record<string, unknown>;
+  assert.deepEqual((status["lastTransient"] as Record<string, unknown>)["reason"], "refused");
+  assert.equal(status["failures"], 0);
+});
+
+test("sync --quiet: T3 Code lost mid sign-in is retried once; still lost keeps both log lines and the second outcome's exit code", async () => {
+  const s = setup(fakeT3());
+  const { connect, state } = flakyConnect(s, [lostTicket(), lostTicket()]);
+  const slept: number[] = [];
+  const code = await syncCommand(["--quiet"], s.io, s.deps([], { connect, sleep: async (ms) => { slept.push(ms); } }));
+  assert.equal(code, 3);
+  assert.equal(state.calls, 2, "never a third attempt");
+  assert.deepEqual(slept, [5000]);
+  const lines = log(s.state);
+  assert.equal(lines.length, 2);
+  for (const l of lines) assert.match(l, / t3-down step=ticket reason=unreachable$/);
+  assert.equal(existsSync(join(s.state, "sync-status.json")), false, "nothing healed, nothing recorded");
+});
+
+test("sync --watch: the cycle retries once after 5 s and records what healed", async () => {
+  const s = setup(fakeT3());
+  const { connect, state } = flakyConnect(s, [lostTicket()]);
+  const slept: number[] = [];
+  let reads = 0;
+  const code = await syncCommand(["--watch", "--quiet"], s.io, s.deps([], {
+    connect, sleep: async (ms) => { slept.push(ms); }, platform: "win32", installReady: () => true, installStamp: () => STAMPS[Math.min(reads++, 1)]!, spawn: fakeSpawn().spawn,
+  }));
+  assert.equal(code, 0);
+  assert.equal(state.calls, 2);
+  assert.deepEqual(slept, [5000]);
+  const lines = log(s.state).filter((l) => / (t3-down|noop|error)/.test(l));
+  assert.match(lines[0]!, / t3-down step=ticket reason=unreachable$/);
+  assert.match(lines[1]!, / noop/);
+  const status = JSON.parse(readFileSync(join(s.state, "sync-status.json"), "utf8")) as Record<string, unknown>;
+  assert.deepEqual(status["lastTransient"] && (status["lastTransient"] as Record<string, unknown>)["step"], "ticket");
+});
+
+test("sync --watch: a stop request during the 5 s wait ends it and runs no second cycle", async () => {
+  const s = setup(fakeT3());
+  const { connect, state } = flakyConnect(s, [lostTicket()]);
+  let stop: (() => void) | undefined;
+  const code = await syncCommand(["--watch", "--quiet"], s.io, s.deps([], {
+    connect, installStamp: () => STAMPS[0]!, installReady: () => true,
+    singleton: async (dir, p, net, onStop) => { stop = onStop; return acquireWatcherSingleton(dir, p, net, onStop); },
+    sleep: async () => { stop?.(); },
+  }));
+  assert.equal(code, 0);
+  assert.equal(state.calls, 1, "no second attempt after the stop");
+});
+
+test("sync: a manual run shows its error at once: no retry, no wait", async () => {
+  const s = setup(fakeT3());
+  const { connect, state } = flakyConnect(s, [ticketRefused()]);
+  let slept = 0;
+  const code = await syncCommand([], s.io, s.deps([], { connect, sleep: async () => { slept++; } }));
+  assert.equal(code, 1);
+  assert.equal(state.calls, 1);
+  assert.equal(slept, 0);
+  assert.equal(log(s.state).length, 1);
+});
+
+test("sync --dry-run --quiet and a permanent reason run once, with no wait", async () => {
+  const dry = setup(fakeT3());
+  const d = flakyConnect(dry, [ticketRefused()]);
+  let slept = 0;
+  await syncCommand(["--dry-run", "--quiet"], dry.io, dry.deps([], { connect: d.connect, sleep: async () => { slept++; } }));
+  assert.equal(d.state.calls, 1);
+  const perm = setup(fakeT3());
+  const p = flakyConnect(perm, [new T3AuthError("no t3", { step: "token", reason: "cli-missing" })]);
+  assert.equal(await syncCommand(["--quiet"], perm.io, perm.deps([], { connect: p.connect, sleep: async () => { slept++; } })), 1);
+  assert.equal(p.state.calls, 1);
+  assert.equal(slept, 0);
+});
+
+test("sync --quiet with T3 Code simply not running: one attempt, no wait", async () => {
+  const s = setup(fakeT3());
+  let slept = 0;
+  assert.equal(await syncCommand(["--quiet"], s.io, s.deps([], { isT3Running: async () => false, sleep: async () => { slept++; } })), 3);
+  assert.equal(slept, 0);
+  assert.equal(log(s.state).length, 1);
+});
+
+test("sync --quiet (non-watch): the first cycle is not shielded from the default stop signals; the wait listens, then lets go", async () => {
+  const s = setup(fakeT3());
+  const active = new Map<string, Set<() => void>>();
+  const src = {
+    on: (sig: string, fn: () => void) => void (active.get(sig) ?? active.set(sig, new Set()).get(sig)!).add(fn),
+    off: (sig: string, fn: () => void) => void active.get(sig)?.delete(fn),
+  };
+  const count = (): number => [...active.values()].reduce((n, set) => n + set.size, 0);
+  const base = s.deps([]).connect!;
+  // The probe runs before applyPlan installs its own handler: the gap where a stop must still end the process.
+  const seenAtProbe: number[] = [];
+  let seenAtSleep = -1;
+  let calls = 0;
+  const connect: NonNullable<SyncCommandDeps["connect"]> = async (home, opts) => {
+    if (calls++ === 0) throw lostTicket();
+    return base(home, opts);
+  };
+  const isT3Running = async (): Promise<boolean> => { seenAtProbe.push(count()); return true; };
+  const code = await syncCommand(["--quiet"], s.io, s.deps([], { connect, isT3Running, signals: src, sleep: async () => { seenAtSleep = count(); } }));
+  assert.equal(code, 0);
+  assert.deepEqual(seenAtProbe, [0, 0], "no stop listener while a cycle reads: the default signal handling still ends the process");
+  assert.ok(seenAtSleep > 0, "the wait listens, so a stop wakes it");
+  assert.equal(count(), 0, "nothing left behind");
+});
+
+test("sync --watch: a lost T3 Code on both attempts logs one t3-down line, as the watcher's repeat rule does", async () => {
+  const s = setup(fakeT3());
+  const { connect, state } = flakyConnect(s, [lostTicket(), lostTicket()]);
+  let reads = 0;
+  const code = await syncCommand(["--watch"], s.io, s.deps([], {
+    connect, sleep: async () => {}, platform: "win32", installReady: () => true, installStamp: () => STAMPS[Math.min(reads++, 1)]!, spawn: fakeSpawn().spawn,
+  }));
+  assert.equal(code, 0);
+  assert.equal(state.calls, 2);
+  assert.equal(log(s.state).filter((l) => / t3-down /.test(l)).length, 1, "the first attempt's line goes through the repeat check");
+  assert.equal(s.out().split("\n").filter((l) => / t3-down /.test(l)).length, 1, "and the screen too");
+});
+
+test("sync --watch: with the real timer, a stop request wakes the 5 s wait at once", async () => {
+  const s = setup(fakeT3());
+  let stop: (() => void) | undefined;
+  const base = s.deps([]).connect!;
+  let calls = 0;
+  const started = Date.now();
+  const code = await syncCommand(["--watch", "--quiet"], s.io, s.deps([], {
+    installStamp: () => STAMPS[0]!, installReady: () => true,
+    singleton: async (dir, p, net, onStop) => { stop = onStop; return acquireWatcherSingleton(dir, p, net, onStop); },
+    connect: async (home, opts) => { if (calls++ === 0) { setTimeout(() => stop?.(), 20); throw lostTicket(); } return base(home, opts); },
+  }));
+  assert.equal(code, 0);
+  assert.equal(calls, 1, "no second attempt");
+  assert.ok(Date.now() - started < 3_000, "the wait ended with the stop request, not after 5 s");
+});
+
+// ---------- a retried cycle counts once (sync-status.json failures, the repeated-failures notification) ----------
+
+/** A notifier that keeps every body it was asked to show. */
+function fakeNotifier() {
+  const bodies: string[] = [];
+  return { bodies, notifier: { notify: async (_t: string, b: string) => { bodies.push(b); return true; } } };
+}
+const statusOf = (state: string): Record<string, unknown> => {
+  try { return JSON.parse(readFileSync(join(state, "sync-status.json"), "utf8")) as Record<string, unknown>; } catch { return {}; }
+};
+
+test("sync --quiet: two background cycles that fail on both attempts count two failures and notify nothing", async () => {
+  const s = setup(fakeT3());
+  const n = fakeNotifier();
+  const { connect, state } = flakyConnect(s, [ticketRefused(), ticketRefused(), ticketRefused(), ticketRefused()]);
+  for (let i = 0; i < 2; i++) assert.equal(await syncCommand(["--quiet"], s.io, s.deps([], { connect, notifier: n.notifier, sleep: async () => {} })), 1);
+  assert.equal(state.calls, 4, "each cycle ran twice");
+  assert.equal(statusOf(s.state)["failures"], 2);
+  assert.deepEqual(n.bodies, [], "two failed cycles are not the three a notification needs");
+  assert.equal(statusOf(s.state)["needsAttention"], null);
+});
+
+test("sync --quiet: fail, fail, then fail and healed: no notification, and the streak ends at 0", async () => {
+  const s = setup(fakeT3());
+  const n = fakeNotifier();
+  const { connect, state } = flakyConnect(s, [ticketRefused(), ticketRefused(), ticketRefused()]);
+  assert.equal(await syncCommand(["--quiet"], s.io, s.deps([], { connect, notifier: n.notifier, sleep: async () => {} })), 1);
+  assert.equal(statusOf(s.state)["failures"], 1);
+  assert.equal(await syncCommand(["--quiet"], s.io, s.deps([], { connect, notifier: n.notifier, sleep: async () => {} })), 0);
+  assert.equal(state.calls, 4);
+  assert.equal(statusOf(s.state)["failures"], 0);
+  assert.deepEqual(n.bodies, [], "a cycle that healed 5 s later never reports a failing streak");
+  assert.equal((statusOf(s.state)["lastTransient"] as Record<string, unknown>)["reason"], "refused");
+});
+
+test("sync --quiet: three background cycles that fail on both attempts count three and notify once, naming the step and the reason", async () => {
+  const s = setup(fakeT3());
+  const n = fakeNotifier();
+  const { connect, state } = flakyConnect(s, Array.from({ length: 6 }, ticketRefused));
+  for (let i = 0; i < 3; i++) assert.equal(await syncCommand(["--quiet"], s.io, s.deps([], { connect, notifier: n.notifier, sleep: async () => {} })), 1);
+  assert.equal(state.calls, 6);
+  const st = statusOf(s.state);
+  assert.equal(st["failures"], 3);
+  assert.equal((st["needsAttention"] as Record<string, unknown>)["reason"], "repeated-failures");
+  assert.equal(n.bodies.length, 1);
+  assert.match(n.bodies[0]!, /The last 3 sync cycles failed at the ticket request \(refused\)/);
+});
+
+test("sync --quiet: a stop between the attempts still records the first outcome, once", async () => {
+  const s = setup(fakeT3());
+  const n = fakeNotifier();
+  const active = new Set<() => void>();
+  const signals = { on: (_sig: string, fn: () => void) => void active.add(fn), off: (_sig: string, fn: () => void) => void active.delete(fn) };
+  const { connect, state } = flakyConnect(s, [ticketRefused(), ticketRefused()]);
+  assert.equal(await syncCommand(["--quiet"], s.io, s.deps([], { connect, signals, notifier: n.notifier, sleep: async () => { for (const fn of [...active]) fn(); } })), 1);
+  assert.equal(state.calls, 1, "no second attempt after the stop");
+  assert.equal(statusOf(s.state)["failures"], 1, "the first outcome is recorded as it always was");
+  assert.equal((statusOf(s.state)["lastCause"] as Record<string, unknown>)["reason"], "refused");
+});
+
+test("sync --quiet: a retry that finds T3 Code closed records the first failure, once", async () => {
+  const s = setup(fakeT3());
+  let probes = 0;
+  const { connect } = flakyConnect(s, [ticketRefused()]);
+  const code = await syncCommand(["--quiet"], s.io, s.deps([], { connect, isT3Running: async () => probes++ === 0, sleep: async () => {} }));
+  assert.equal(code, 3);
+  assert.equal(probes, 2);
+  assert.equal(statusOf(s.state)["failures"], 1, "the cycle counts once, as the failure it was");
+});
+
+test("sync: a manual run and --dry-run record as before (one attempt, recorded at once; a dry run records nothing)", async () => {
+  const s = setup(fakeT3());
+  const { connect } = flakyConnect(s, [ticketRefused()]);
+  assert.equal(await syncCommand([], s.io, s.deps([], { connect })), 1);
+  assert.equal(statusOf(s.state)["failures"], 1);
+  const d = setup(fakeT3());
+  const dc = flakyConnect(d, [ticketRefused()]);
+  await syncCommand(["--dry-run", "--quiet"], d.io, d.deps([], { connect: dc.connect }));
+  assert.equal(existsSync(join(d.state, "sync-status.json")), false);
+});
+
+test("sync --watch: a watcher cycle that fails on both attempts counts one failure", async () => {
+  const s = setup(fakeT3());
+  const { connect, state } = flakyConnect(s, [ticketRefused(), ticketRefused()]);
+  let reads = 0;
+  const code = await syncCommand(["--watch", "--quiet"], s.io, s.deps([], {
+    connect, sleep: async () => {}, platform: "win32", installReady: () => true, installStamp: () => STAMPS[Math.min(reads++, 1)]!, spawn: fakeSpawn().spawn,
+  }));
+  assert.equal(code, 0);
+  assert.equal(state.calls, 2);
+  assert.equal(statusOf(s.state)["failures"], 1);
 });

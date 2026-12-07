@@ -2,14 +2,14 @@
 // from repairMtimes (--repair). A child process never inherits CLAUDE_CONFIG_DIR (binVersion's childEnv).
 
 import { statSync } from "node:fs";
-import { access, constants, stat } from "node:fs/promises";
+import { access, constants, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import type { AccountConfig, Config, HarnessId, JournalEntry } from "../core/types.ts";
 import { DEFAULT_SCHEDULE_MINUTES, loadConfig } from "../core/config.ts";
 import { pathKey, stateDir as stateDirOf } from "../core/paths.ts";
 import { ACTIVE_WINDOW_MS } from "../core/activity.ts";
-import { Journal, recoverPendingMtimes, type RecoverResult } from "../core/journal.ts";
+import { Journal, parseJournal, recoverPendingMtimes, type RecoverResult } from "../core/journal.ts";
 import { acquireLock, lockInfo, type LockInfo } from "../core/lock.ts";
 import { probeServer, readServerRuntime, resolveT3Cli, type ServerRuntime } from "../t3/runtime.ts";
 import { connectT3, type T3Api } from "../t3/api.ts";
@@ -21,12 +21,14 @@ import { pidAlive, readHeartbeat, type Heartbeat } from "./watch.ts";
 import { readMergePending } from "./mergeCache.ts";
 import { packageVersion, readPluginState, type PluginState } from "./plugin.ts";
 import { installChangedAt, installRoot, installStamp, type InstallStamp } from "../core/version.ts";
+import { realTmpFs, type TmpFs } from "./tmpLeftovers.ts";
+import { inspectDisk, readJournalText, type DiskReport } from "./tidyPlan.ts";
 import { allAdapters } from "../sources/registry.ts";
 import { countCodexSessions } from "../sources/codex.ts";
 import type { Availability, FileTime } from "../sources/types.ts";
 
 export interface SignalSource {
-  once(ev: "SIGINT" | "SIGTERM" | "SIGHUP", fn: () => void): unknown;
+  on(ev: "SIGINT" | "SIGTERM" | "SIGHUP", fn: () => void): unknown;
   off(ev: "SIGINT" | "SIGTERM" | "SIGHUP", fn: () => void): unknown;
 }
 
@@ -49,7 +51,7 @@ export interface DoctorDeps {
   stateDir: string;
   nodeVersion: string;
   now(): number;
-  /** --repair: restore pending transcript file times (the only write doctor makes). */
+  /** --repair: restore pending transcript file times and delete the old temp files (the only writes doctor makes). */
   repair: boolean;
   /** Per-check budget (default 10 s). */
   timeoutMs?: number;
@@ -74,6 +76,15 @@ export interface DoctorDeps {
   /** Seconds since this machine booted (default os.uptime): a lock taken at a higher uptime predates the last restart. */
   uptime?: () => number;
   readJournal(): Promise<JournalEntry[]>;
+  /** How many lines of journal.jsonl cannot be read: damaged ones, and a last line cut short. Read-only. */
+  journalDamage?(): Promise<number>;
+  /**
+   * What t3sm's files take and whether `t3sm tidy` is worth running: the state-size and t3-sessions-size checks. Read-only.
+   * Without it both checks say they did not look.
+   */
+  disk?(): Promise<DiskReport>;
+  /** The state folder's own temp files (tmp-leftovers): list, age, and (--repair only) delete. Never an agent's folder. */
+  tmpFs?: TmpFs;
   /**
    * Native transcripts (Claude, Codex, Pi) with their file times, for the future-mtimes check: streamed, so the check
    * can stop at its budget and report how far it got. Read-only, stat only (no transcript is opened).
@@ -107,6 +118,11 @@ export interface DoctorDeps {
   pluginState?(accountHome: string): Promise<PluginState>;
   /** Sessions continued in a terminal and waiting for `t3sm merge`, as last counted by sync / merge (cache only). */
   mergePending?(): Promise<{ count: number; orphaned: number; at: string } | null>;
+  /**
+   * Whether a copy t3sm wrote is still on disk (refused-copies: one stat per copy left). Without it the check says it
+   * did not look. A path that cannot be stat'ed, for any reason, counts as not there.
+   */
+  fileExists?(path: string): Promise<boolean>;
 }
 
 export function findOnPath(name: string, platform: NodeJS.Platform, pathEnv: string, pathExt: string | undefined): string | null {
@@ -140,13 +156,29 @@ async function nearestWritable(dir: string): Promise<string | null> {
   }
 }
 
-export interface DoctorOptions { home?: string; env: NodeJS.ProcessEnv; repair: boolean; platform?: NodeJS.Platform }
+export interface DoctorOptions {
+  home?: string; env: NodeJS.ProcessEnv; repair: boolean; platform?: NodeJS.Platform;
+  /** How journal.jsonl is read (tests count the reads); the default is `readFile` as UTF-8. */
+  readJournalFile?: (path: string) => Promise<string | Buffer>;
+}
 
 export function defaultDoctorDeps(o: DoctorOptions): DoctorDeps {
   const home = o.home ?? homedir();
   const platform = o.platform ?? process.platform;
   const dir = stateDirOf(o.env, home);
   const journal = new Journal(join(dir, "journal.jsonl"));
+  // The journal's text, read once for the whole run: the interrupted-runs check, the damaged-lines check and the sizes.
+  let failure: unknown = null;
+  let text: Promise<string | null> | null = null;
+  const journalText = (): Promise<string | null> => (text ??= readJournalText(journal.file, async (p) => {
+    try { return await (o.readJournalFile ?? ((q: string) => readFile(q, "utf8")))(p); } catch (e) { failure = e; throw e; }
+  }));
+  // Parsed once too: doctor's groups run together, and the promise (not its result) is what they share.
+  let parsed: Promise<ReturnType<typeof parseJournal>> | null = null;
+  const journalParsed = (): Promise<ReturnType<typeof parseJournal>> => (parsed ??= journalText().then((t) => {
+    if (t === null) throw failure;
+    return parseJournal(t);
+  }));
   const childEnv: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k.toUpperCase() !== "CLAUDE_CONFIG_DIR") childEnv[k] = v;
   return {
@@ -156,7 +188,13 @@ export function defaultDoctorDeps(o: DoctorOptions): DoctorDeps {
     stateWritable: () => nearestWritable(dir),
     lockInfo: () => lockInfo(dir),
     pidAlive,
-    readJournal: () => journal.readAll(),
+    readJournal: async () => (await journalParsed()).entries,
+    async journalDamage() {
+      const p = await journalParsed();
+      return p.corrupt + (p.tornTail ? 1 : 0);
+    },
+    disk: async () => inspectDisk(dir, { now: Date.now(), platform, journalText: await journalText(), plans: "if-over" }),
+    tmpFs: realTmpFs,
     async repairMtimes() {
       const lock = await acquireLock(dir);
       if (!lock) return null;
@@ -212,6 +250,10 @@ export function defaultDoctorDeps(o: DoctorOptions): DoctorDeps {
     packageVersion: packageVersion(),
     pluginState: (h) => readPluginState(h, packageVersion()),
     mergePending: () => readMergePending(dir),
+    fileExists: async (p) => {
+      // As freshPlan's check (plan.ts fileExists): stat'ed at all, so doctor and the plan's record agree.
+      try { await stat(p); return true; } catch { return false; }
+    },
     async *futureMtimes(config) {
       // The harnesses t3sm parks files of (native transcripts). Stat only: no transcript is opened, nothing written.
       // Warm discovery caches first: a file they last saw in the future is re-checked before the walk, so a known

@@ -29,6 +29,8 @@ Keep in sync
   t3sm merge             Bring sessions continued in a terminal into T3 Code
   t3sm recover <id>      Bring back a conversation started in T3 Code whose
                          thread is gone
+  t3sm recover --deleted  List the conversations you started in T3 Code and
+                         deleted (read-only)
   t3sm cloud             Bring Claude Code sessions from the cloud to this PC
                          (pull <id>, --all)
 
@@ -44,6 +46,8 @@ Clean up and undo
   t3sm rollback          Undo a run (--run <id>)
   t3sm journal compact   Fold old file-time entries out of the journal (keeps a
                          backup)
+  t3sm tidy              Remove old run folders and fold the journal, after a
+                         preview
 
 Help and maintenance
   t3sm help              What a message means and what to do (t3sm help <topic>)

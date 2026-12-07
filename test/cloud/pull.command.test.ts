@@ -3,7 +3,7 @@
 // grew in the cloud (a revision; the old thread archived), and rolled back (the transcripts go, the folder stays).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { cloudCommand, type CloudDeps } from "../../src/cli/commands/cloud.ts";
 import { rollbackCommand } from "../../src/cli/commands/rollback.ts";
@@ -246,4 +246,30 @@ test("cloud pull: a session whose thread the user archived is left out of --all;
   const id2 = basename((await journal()).filter((e): e is Extract<JournalEntry, { t: "file-written" }> => e.t === "file-written").at(-1)!.path, ".jsonl");
   assert.equal(f.threads.get(`import:claudeAgent:${id2}`)?.archived, true);
   assert.equal(f.threads.get(`import:claudeAgent:${id1}`)?.archived, true);
+});
+
+test("cloud pull: a session only a thread's detail holds keeps that thread's archived state; the preview reads it without saving", async () => {
+  const { t, f, base, deps, journal, grow } = world({ answered: true });
+  const first = io(t.state);
+  assert.equal(await cloudCommand(["pull", "01PqRsTu", "--base", base, "--yes"], first, deps), 0, first.text());
+  const id1 = basename(((await journal()).find((e) => e.t === "file-written") as Extract<JournalEntry, { t: "file-written" }>).path, ".jsonl");
+  // T3 Code now shows that conversation in a thread it started, archived; only the thread's detail names the session.
+  f.threads.delete(`import:claudeAgent:${id1}`);
+  f.threads.set("own-1", { id: "own-1", projectId: "p-own", instanceId: "claudeAgent", archived: true, title: "Own", updatedAt: 0 });
+  f.details.set("own-1", [id1]);
+  rmSync(join(t.state, "t3-sessions.json"), { force: true });
+  grow(6, 2);
+
+  const dry = io(t.state);
+  f.detailCalls.length = 0;
+  assert.equal(await cloudCommand(["pull", "--all", "--base", base, "--dry-run"], dry, deps), 0, dry.text());
+  assert.match(dry.text(), /1 session archived in T3 Code was left out/);
+  assert.ok(f.detailCalls.includes("own-1"), "the preview reads what is missing");
+  assert.ok(!existsSync(join(t.state, "t3-sessions.json")), "a dry run remembers nothing");
+
+  const all = io(t.state);
+  assert.equal(await cloudCommand(["pull", "--all", "--base", base, "--yes"], all, deps), 0, all.text());
+  assert.match(all.text(), /1 session archived in T3 Code was left out/);
+  assert.equal((await journal()).filter((e) => e.t === "file-written").length, 1);
+  assert.ok(existsSync(join(t.state, "t3-sessions.json")), "a pull remembers what it read");
 });

@@ -1,0 +1,51 @@
+{
+  "snapshotSequence": 512,
+  "projection": {
+    "thread": {
+      "id": "00000000-0000-4000-8000-000000000020",
+      "title": "Demo thread with two sessions"
+    },
+    "providerThreads": [
+      {
+        "id": "provider-thread:provider:claudeAgent:provider-instance:claudeAgent:native-thread:00000000-0000-4000-8000-000000000021",
+        "driver": "claudeAgent",
+        "appThreadId": "00000000-0000-4000-8000-000000000020",
+        "status": "idle",
+        "nativeThreadRef": {
+          "driver": "claudeAgent",
+          "nativeId": "00000000-0000-4000-8000-000000000021",
+          "strength": "strong"
+        }
+      },
+      {
+        "id": "provider-thread:provider:claudeAgent:provider-instance:claudeAgent:native-thread:00000000-0000-4000-8000-000000000022",
+        "driver": "claudeAgent",
+        "appThreadId": "00000000-0000-4000-8000-000000000020",
+        "status": "idle",
+        "nativeThreadRef": {
+          "driver": "claudeAgent",
+          "nativeId": "00000000-0000-4000-8000-000000000022",
+          "strength": "strong"
+        }
+      },
+      {
+        "id": "provider-thread:provider:codex:provider-instance:codex:native-thread:00000000-0000-4000-8000-000000000023",
+        "driver": "codex",
+        "appThreadId": "00000000-0000-4000-8000-000000000020",
+        "status": "idle",
+        "nativeThreadRef": {
+          "driver": "codex",
+          "nativeId": "00000000-0000-4000-8000-000000000023",
+          "strength": "strong"
+        }
+      },
+      {
+        "id": "provider-thread:provider:claudeAgent:provider-instance:claudeAgent:native-thread:pending:run:thread:00000000-0000-4000-8000-000000000020:1",
+        "driver": "claudeAgent",
+        "appThreadId": "00000000-0000-4000-8000-000000000020",
+        "status": "idle",
+        "nativeThreadRef": null
+      }
+    ]
+  }
+}

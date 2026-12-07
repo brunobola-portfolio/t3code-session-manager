@@ -31,7 +31,7 @@ export function piSessionsDir(env: Env): string {
  */
 async function* files(env: Env, onError: (path: string, error: string) => void): AsyncGenerator<string> {
   const root = piSessionsDir(env);
-  for (const e of await listDir(root)) {
+  for (const e of await listDir(root, onError)) {
     const p = join(root, e.name);
     const kind = await entryKind(root, e, onError);
     if (e.name.endsWith(".jsonl")) {
@@ -39,7 +39,7 @@ async function* files(env: Env, onError: (path: string, error: string) => void):
       continue;
     }
     if (kind !== "dir") continue;
-    for (const f of await listDir(p)) {
+    for (const f of await listDir(p, onError)) {
       if (f.name.endsWith(".jsonl") && (await entryKind(p, f, onError)) === "file") yield join(p, f.name);
     }
   }

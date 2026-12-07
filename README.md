@@ -37,7 +37,7 @@ npm install -g t3code-session-manager
 
 Every npm release is built by GitHub Actions from its tag and signed with
 [provenance](https://docs.npmjs.com/generating-provenance-statements) (`npm audit signatures`
-checks it). From GitHub instead: `npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.7.3` (needs git).
+checks it). From GitHub instead: `npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.8.0` (needs git).
 
 **2. Run it:**
 
@@ -105,7 +105,7 @@ plain words with the bundled skill ([docs/install.md](docs/install.md#claude-cod
 - **Always name the run you undo:** `t3sm rollback --run <id>` (`t3sm runs` lists them).
   With `--yes`, `--run` is required, so a scheduled `sync` is never undone by mistake.
 - If a run is interrupted (crash, power cut), the next t3sm command puts every moved
-  file time back first. `t3sm doctor --repair` does only that.
+  file time back first. `t3sm doctor --repair` does that, and deletes old temporary files t3sm's own writes left.
 
 <p align="center">
 <picture>
@@ -268,6 +268,12 @@ again; `install` and `remove` stop it first too. t3sm stops a watcher by asking 
 own authenticated endpoint and, only if that fails, by its process id after checking that
 this process is a t3sm watcher started when its heartbeat says. Never by name.
 
+**When a cycle fails.** If T3 Code was briefly unreachable or its sign-in did not answer (it was restarting), the
+watcher and the scheduled `sync --quiet` run the cycle once more after 5 seconds; a closed T3 Code, a missing `t3`
+command and a manual `t3sm sync` are not retried. `logs/sync.log` ends a failed line with `step=`, `reason=` or
+`errno=`, never a message or a path. If the second run works, `t3sm status` says so for 24 hours; three failures in a row
+need you. See `t3sm help watcher`.
+
 **Work continued in a terminal.** If you resume an imported session with
 `claude --resume`, T3 Code does not see the new turns: it continues from the last message
 it knows. `sync` and `doctor` report those sessions, and `t3sm merge` lists them.
@@ -408,11 +414,16 @@ sessions, are skipped by default. Folder
 rules can be changed per folder (`organize.overrides`), but an override never imports an
 automated (Agent SDK) session: `organize.sessions.automated` decides those.
 
-**Conversations started in T3 Code** are recognised and never imported again. If you deleted
-such a conversation's thread in T3 Code, T3 Code refuses to import it again: after one
-question (default yes) t3sm brings it back as a faithful copy with a new session id
-(`organize.sessions.orphaned`). One whose thread t3sm cannot identify is left out, never
-copied, so a live conversation is never duplicated.
+**Conversations started in T3 Code** are recognised and never imported again. To know which session each one holds,
+t3sm reads the details of the Claude conversations in T3 Code that have run, once and then when they change, and keeps
+only ids and times, plus marks for a failed read and for a conversation T3 Code no longer lists (no titles, paths or
+content). If you deleted a conversation's
+thread and its session file names that thread, T3 Code refuses to import it again: after one question (default yes)
+t3sm brings it back as a faithful copy with a new session id (`organize.sessions.orphaned`). When the file names no
+thread, one t3sm saw deleted is named by `t3sm status`, listed by `t3sm recover --deleted` and comes back only with
+`t3sm recover <session id>`; one it
+cannot match to any thread is left out, never copied by itself, and is still in Claude Code. `t3sm help t3-native`
+explains it.
 
 ### Know what needs you
 
@@ -492,9 +503,11 @@ cloud's commits. Anywhere else, your own checkouts included, the pull only says 
 | `t3sm stats` | What you have: sessions per agent, per Claude Code account and per month, what was imported and converted, and what the latest plan skips. Counted on your machine and sent nowhere (t3sm has no telemetry); read-only, no T3 Code needed; `--json` |
 | `t3sm runs` | Lists the runs in the journal (sample above) |
 | `t3sm rollback --run <id>` | Undoes a run; `--dry-run` lists what it would undo. `--yes` requires `--run` |
-| `t3sm recover <session id>` | Brings back a conversation started in T3 Code whose thread you deleted, when t3sm cannot tell by itself (`t3sm status` lists them): a faithful copy with a new id, imported into its project. If the thread still exists in T3 Code, this makes a duplicate. Asks first; `--dry-run`; undone by `rollback` |
-| `t3sm doctor --repair` | Puts back file times an interrupted run left moved; the only write `doctor` makes |
+| `t3sm recover <session id>` | Brings back a conversation started in T3 Code whose thread you deleted (`t3sm status` names the ones t3sm saw deleted): a faithful copy with a new id, imported into its project. Refused while t3sm sees a T3 Code thread that holds it; if a thread it cannot see still exists, this makes a duplicate. Asks first; `--dry-run`; undone by `rollback` |
+| `t3sm recover --deleted` | Lists the conversations started in T3 Code that t3sm saw deleted there, newest first, each with the `t3sm recover <session id>` that brings it back. Read-only: no lock, nothing written, no T3 Code write; it takes no id, `--yes` or `--dry-run`; `--json`. While some T3 Code conversations are unread it cannot tell which were deleted, and says so |
+| `t3sm doctor --repair` | Puts back file times an interrupted run left moved, and deletes old temporary files t3sm's own writes left in its state folder; the only writes `doctor` makes |
 | `t3sm journal compact` | Makes `journal.jsonl` smaller: drops the file-time entries of runs that ended more than 90 days ago (`--older-than <days>`) and had nothing pending, keeps the old journal as a backup next to it. `runs`, `rollback`, `organize --undo` and recovery see the same history. Asks first; `--dry-run` |
+| `t3sm tidy` | Keeps t3sm's own files small: removes run folders older than 30 days beyond the newest 20 (they hold only old plans; this step cannot be undone and is not in `runs`) and does a `journal compact` when it saves at least 1 MB. Previews, then asks; `--dry-run`, `--runs`, `--journal`, `--json`. `status` and `doctor` show what the files take; `t3sm help tidy` |
 | `t3sm accounts` | Accounts found and their T3 Code instances |
 | `t3sm projects` | Every project folder with its account and why; `projects set "<folder>" <account>` changes it (a route, and the T3 Code project's default, reversible); `projects unset` removes the route; `projects rename --suggest` proposes clean names for the projects t3sm created (before -> after, asks first, undone by `organize --undo`) |
 | `t3sm organize` | Tidies imported history in T3 Code ([above](#organize-your-history)); `--dry-run`, `--undo`, `--only`, `--plain`, `--ai-titles` |
@@ -518,9 +531,9 @@ In short: t3sm shows you what it will do before it does it, never touches T3 Cod
 database or the content of your transcripts, records every change before making it, and
 can undo a run. Each guarantee is pinned by tests you can read and run (`npm test`):
 
-- **Review before write.** `plan` writes only its report (plus, on first run,
-  `config.json` and a discovery cache) in t3sm's folder. `apply`, `dedupe`, `quarantine`,
-  `merge`, `organize`, `rollback` and `journal compact` ask first, and refuse with exit code 2 on a non-terminal without
+- **Review before write.** `plan` writes only its report, a discovery cache, the session ids
+  it read from T3 Code (and, on first run, `config.json`) in t3sm's folder. `apply`, `dedupe`, `quarantine`,
+  `merge`, `organize`, `rollback`, `journal compact` and `tidy` ask first, and refuse with exit code 2 on a non-terminal without
   `--yes`. `apply --dry-run` runs every check and lists what it would do, writing nothing.
   [test/apply/apply.test.ts](test/apply/apply.test.ts),
   [test/apply/dry-run.test.ts](test/apply/dry-run.test.ts),
@@ -582,8 +595,8 @@ What t3sm reads and writes, and where: [SECURITY.md](SECURITY.md).
 | Gemini CLI, Cursor, Copilot CLI, Cline, Crush, goose, Amp, Grok Build, Qwen Code, Kilo, Antigravity | ⏳ planned | conversion | [Help add one](docs/adding-a-harness.md) |
 
 Tested: T3 Code `0.1.8-nightly.20261105.4218` (from reading its source), and live on Windows 11
-`0.1.9-nightly.20261110.4465`, `0.1.10-nightly.20261113.4630`, `0.1.12-nightly.20261122.5111` and
-`0.1.14-nightly.20261203.5651`; stable releases are not tested yet. Any other build runs
+`0.1.9-nightly.20261110.4465`, `0.1.10-nightly.20261113.4630`, `0.1.12-nightly.20261122.5111`,
+`0.1.14-nightly.20261203.5651` and `0.1.14-nightly.20261205.5766`; stable releases are not tested yet. Any other build runs
 with a one-line warning (`--allow-untested` hides it); a changed response shape stops with exit 4. macOS
 and Linux are covered by unit tests in CI only. Versions, storage formats and caveats per
 agent: [docs/harnesses.md](docs/harnesses.md).

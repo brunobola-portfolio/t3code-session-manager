@@ -4,8 +4,10 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build, rewriteImports } from "../../scripts/build.js";
+import { benchEnv } from "../../scripts/benchCorpus.js";
+import { COMMAND_EXPORTS } from "../cli/commandTable.ts";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { version: string };
@@ -52,17 +54,22 @@ test("build: every src/*.ts becomes a .js with no TypeScript and no .ts import l
   }
 });
 
-test("build output runs as an installed package (under node_modules, where Node will not strip types)", (t) => {
+test("build output runs as an installed package (under node_modules, where Node will not strip types), from a path with a space and accents", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "t3sm-build-pkg-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const pkgDir = join(root, "node_modules", "t3code-session-manager");
+  // An npm prefix under a folder with a space and non-ASCII characters: every lazy import() resolves against its URL.
+  const pkgDir = join(root, "João pkg", "node_modules", "t3code-session-manager");
   mkdirSync(pkgDir, { recursive: true });
   cpSync(join(REPO, "bin"), join(pkgDir, "bin"), { recursive: true });
   cpSync(join(REPO, "package.json"), join(pkgDir, "package.json"));
   cpSync(join(REPO, "CHANGELOG.md"), join(pkgDir, "CHANGELOG.md"));
   build(join(REPO, "src"), join(pkgDir, "dist"));
+  // A scratch home and state folder (benchEnv: no CLAUDE_CONFIG_DIR, HOME, USERPROFILE and T3SM_HOME under root).
+  const home = join(root, "home");
+  mkdirSync(home);
+  const env = benchEnv(process.env, { home, state: join(root, "state"), platform: process.platform });
   const run = (args: string[]) => spawnSync(process.execPath, [join(pkgDir, "bin", "t3sm.mjs"), ...args], {
-    encoding: "utf8", timeout: 30_000, env: { ...process.env, T3SM_HOME: join(root, "state") },
+    encoding: "utf8", timeout: 30_000, env, windowsHide: true,
   });
   const v = run(["--version"]);
   assert.equal(v.status, 0, v.stderr);
@@ -70,6 +77,9 @@ test("build output runs as an installed package (under node_modules, where Node 
   const h = run(["--help", "--lang", "en"]);
   assert.equal(h.status, 0, h.stderr);
   assert.match(h.stdout, /t3sm update/);
+  const sh = run(["scan", "--help", "--lang", "pt"]);
+  assert.equal(sh.status, 0, sh.stderr);
+  assert.match(sh.stdout, /Uso: t3sm scan/);
   // Commands that need no network (`update --dry-run` looks up the releases): the package reads its own files.
   const c = run(["changelog", "--since", "0.2.0", "--lang", "en"]);
   assert.equal(c.status, 0, c.stderr);
@@ -84,6 +94,30 @@ test("build output runs as an installed package (under node_modules, where Node 
   const pt = run(["help", "held", "--lang", "pt"]);
   assert.equal(pt.status, 0, pt.stderr);
   assert.match(pt.stdout, /projeto/);
+  const unknown = run(["nosuch"]);
+  assert.equal(unknown.status, 2);
+  assert.equal(unknown.stderr, "Unknown command: nosuch. Run t3sm --help.\n");
+  // status reads the scratch state folder (nothing there yet) and answers in JSON.
+  const st = run(["status", "--json"]);
+  assert.equal(st.status, 0, st.stderr);
+  assert.equal((JSON.parse(st.stdout) as { ran: boolean }).ran, false);
+  // sync loads its whole module graph before it finds no T3 Code in the scratch home: never a missing module.
+  const sy = run(["sync", "--dry-run", "--lang", "en"]);
+  assert.doesNotMatch(sy.stderr, /ERR_MODULE_NOT_FOUND|Cannot find module/);
+  assert.equal(sy.status, 3, sy.stderr);
+  // Every command module of dist/ imports, through the dispatch's own (rewritten) import() and by file.
+  const dist = join(pkgDir, "dist");
+  const mainJs = (await import(pathToFileURL(join(dist, "cli", "main.js")).href)) as { commandModules: Record<string, () => Promise<Record<string, unknown>>> };
+  assert.deepEqual(Object.keys(mainJs.commandModules).sort(), Object.keys(COMMAND_EXPORTS).sort());
+  for (const [name, { file, exportName }] of Object.entries(COMMAND_EXPORTS)) {
+    const mod = await mainJs.commandModules[name]!();
+    assert.equal(typeof mod[exportName], "function", `dist: ${name} -> ${file}.js exports ${exportName}`);
+    assert.equal(mod, await import(pathToFileURL(join(dist, "cli", "commands", `${file}.js`)).href), `dist: ${name} loads commands/${file}.js`);
+  }
+  for (const f of files(join(dist, "cli", "commands"), ".js")) {
+    const mod = (await import(pathToFileURL(f).href)) as Record<string, unknown>;
+    assert.ok(Object.values(mod).some((x) => typeof x === "function"), `${relative(dist, f)} imports and exports a function`);
+  }
 });
 
 test("build copies docs/help into dist/help (every topic, English and Portuguese)", (t) => {

@@ -20,8 +20,9 @@
 // so a converted file must never start inside that zone. The chosen time is journaled. It then goes through the
 // importer's waves (bump -> scan -> import -> restore) like any other transcript.
 //
-// Deferrals (next run, not failures): the source was busy (SourceBusyError) or the session is in use
-// (SessionActiveError) when read.
+// Deferrals (next run, not failures): the source was busy (SourceBusyError; or its read failed EBUSY, EPERM or EACCES:
+// another program holds it, a OneDrive placeholder cannot be read now) or the session is in use (SessionActiveError)
+// when read.
 //
 // Faithful copies (`copy: "faithful"`, spec §4.3): a Claude transcript from a folder T3 Code refuses, copied record by
 // record by copyTranscript.faithfulCopy (no adapter: the transcript itself is read, never changed) and written,
@@ -44,6 +45,7 @@ import { SessionActiveError, SourceBusyError, type SourceAdapter } from "../sour
 import { scanJsonl } from "../sources/jsonl.ts";
 import { isActive } from "../core/activity.ts";
 import { toClaudeJsonl } from "./claudeWriter.ts";
+import { isBusy } from "./busy.ts";
 import { PROVENANCE_TYPE, readFaithfulCopy, WRITTEN_BY } from "./copyTranscript.ts";
 
 type RehomeOf = NonNullable<Extract<JournalEntry, { t: "file-written" }>["rehomeOf"]>;
@@ -60,7 +62,7 @@ type Activity = { updatedAt: string; messageCount: number };
 export type ConvertFailReason = "no-reader" | "target-outside-accounts" | "target-exists" | `read-failed: ${string}` | `write-failed: ${string}`
   // apply: the destination folder of a rehome copy cannot be used or created (src/apply/apply.ts, prepareRehomeFolders).
   | `target-folder: ${string}`;
-/** Not attempted this run, retried next run: the source kept changing, or the session is in use. */
+/** Not attempted this run, retried next run: the source kept changing or could not be read now, or the session is in use. */
 export type ConvertDeferReason = "source-busy" | "active";
 
 /** A file t3sm writes (converted transcript, merge revision) is never given a time older than this before now. */
@@ -180,7 +182,9 @@ export async function materializeConversions(
         text = toClaudeJsonl(t, { uuid: a.uuid, cwd }).text;
       }
     } catch (e) {
-      if (e instanceof SourceBusyError) res.deferred.push({ item, reason: "source-busy" });
+      // A source another program holds or that cannot be read right now (EBUSY, EPERM, EACCES: an antivirus, a OneDrive
+      // placeholder) waits like one that kept changing: a failure would be held by sync until the session changes.
+      if (e instanceof SourceBusyError || isBusy(e)) res.deferred.push({ item, reason: "source-busy" });
       else if (e instanceof SessionActiveError) res.deferred.push({ item, reason: "active" });
       else fail(`read-failed: ${errText(e)}`);
       continue;

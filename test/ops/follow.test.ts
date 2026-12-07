@@ -492,6 +492,21 @@ test("the copy only in use during the import: the revision's thread goes back to
   assert.equal(new Set(revWrites.map((x) => x.sha256)).size, 1);
 });
 
+test("a journal that cannot take the revision's file-time entry (full disk) stops the follow with JournalWriteError: never scanned, the old thread untouched", async () => {
+  const e = await env();
+  e.grow("continued in VS Code");
+  const j = new Journal(join(e.state, "journal.jsonl"));
+  const append = j.append.bind(j);
+  j.append = async (x: JournalEntry) => {
+    if (x.t === "mtime-bump") throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+    return append(x);
+  };
+  const n = e.f.calls.length;
+  await assert.rejects(followRehomed(ctx(e, { journal: j })), (err: Error) => err instanceof JournalWriteError && (err as NodeJS.ErrnoException).code === "ENOSPC");
+  assert.ok(!e.f.calls.slice(n).includes("scan"), "stopped before any file time moved: T3 Code never asked to scan");
+  assert.equal(e.f.threads.get(e.copyThread)!.archived, false, "the old thread is untouched");
+});
+
 test("a journal failure during the swap aborts with JournalWriteError (never an ordinary failure the cycle goes on after)", async () => {
   const e = await env();
   e.grow("continued in VS Code");
@@ -817,4 +832,36 @@ test("sync: a history pass dated in the future (the clock went back) is due", as
   assert.ok(e.f.calls.includes(`settle:${e.copyThread}`), e.f.calls.join(" "));
   const at = await readLastHistoryAt(e.state);
   assert.ok(at !== null && at <= Date.now(), "marked again, at the cycle's time");
+});
+
+test("a revision only the memory holds is neither removed nor swapped", async () => {
+  const { saveSessionMemory } = await import("../../src/core/t3Sessions.ts");
+  const e = await env();
+  e.grow("continued in VS Code");
+  const r1 = revisionUuid(e.copyId, statSync(e.src).size);
+  const r1File = join(e.dir, `${r1}.jsonl`);
+  // T3 Code drops right after the revision is written: kept, unfinished.
+  let lists = 0;
+  const flaky = { ...e.f.api, listThreads: async () => { if (++lists > 1) throw new RpcClosed(); return e.f.api.listThreads(); } } as T3Api;
+  assert.deepEqual(await followRehomed(ctx(e, { api: flaky, runId: RUN_A })), { ...none, deferred: 1 });
+  assert.ok(existsSync(r1File));
+  // Its thread is gone from T3 Code's list; a thread T3 Code started holds that session, which only its detail says.
+  e.f.threads.delete(`import:claudeAgent:${r1}`);
+  e.f.threads.set("own-1", { id: "own-1", projectId: "p1", instanceId: "claudeAgent", archived: false, title: "Own", updatedAt: 0 });
+  await saveSessionMemory(e.state, { environmentId: "env-test", threads: { "own-1": { changedAt: null, readAt: Date.now() - 1000, sessions: [r1] } } });
+  e.grow("more in VS Code before the next cycle");
+  const r2 = revisionUuid(e.copyId, statSync(e.src).size);
+  const n = (await e.journal.readAll()).length;
+  const b = await followRehomed(ctx(e, { runId: RUN_B, stateDir: e.state }));
+  assert.deepEqual(b, { ...none, followed: 1 }, "the follow goes on to the new size");
+  assert.ok(existsSync(r1File), "never removed while T3 Code holds it");
+  const added = (await e.journal.readAll()).slice(n);
+  // The new revision's wave parks it (the exposure stays list-only) and puts its time back; nothing else names it.
+  const naming = added.filter((x) => JSON.stringify(x.t === "import-attempt" ? x.items : x.t === "mtime-bump" || x.t === "mtime-restore" ? [] : x).includes(r1));
+  assert.deepEqual(naming, [], JSON.stringify(added));
+  const attempt = added.find((x) => x.t === "import-attempt");
+  assert.ok(attempt?.t === "import-attempt" && attempt.parked?.some((p) => p.nativeId === r1), "parked in the wave, never imported");
+  assert.ok(!e.f.threads.has(`import:claudeAgent:${r1}`), "never imported or swapped in");
+  assert.deepEqual(activeIds(e), ["own-1", `import:claudeAgent:${r2}`].sort());
+  assert.deepEqual(e.f.detailCalls, [], "the memory only: nothing read");
 });

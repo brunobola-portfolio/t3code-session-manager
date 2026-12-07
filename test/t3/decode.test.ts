@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
   decodeEnvironment, decodeProjects, decodeProject, decodeShell, decodeConfig, decodeServerSettings,
-  decodeScan, decodeImport, decodeDispatch, decodeArchivedShell,
+  decodeScan, decodeImport, decodeDispatch, decodeArchivedShell, decodeThreadSessions,
 } from "../../src/t3/decode.ts";
 import { ShapeError } from "../../src/t3/errors.ts";
 
@@ -35,7 +35,7 @@ function expectShape(fn: () => unknown, endpoint: string, path: string) {
 
 test("environment: accepts the fixture, rejects removed or retyped fields", async () => {
   const env = await fx("http-environment.json");
-  assert.deepEqual(decodeEnvironment(env), { serverVersion: "0.1.9-nightly.20261110.4465", orchestrationProtocolVersion: 2 });
+  assert.deepEqual(decodeEnvironment(env), { serverVersion: "0.1.9-nightly.20261110.4465", orchestrationProtocolVersion: 2, environmentId: "00000000-0000-4000-8000-000000000001" });
   const ep = "GET /.well-known/t3/environment";
   expectShape(() => decodeEnvironment(mutate(env, ["serverVersion"], { remove: true })), ep, "$.serverVersion");
   expectShape(() => decodeEnvironment(mutate(env, ["orchestrationProtocolVersion"], { set: "2" })), ep, "$.orchestrationProtocolVersion");
@@ -79,7 +79,7 @@ test("shell: accepts both fixtures; archived threads come from archivedThreads o
     instanceId: "claudeAgent", archived: false, title: "Demo thread title", nativeSessionId: null, latestUserMessageAt: "2026-04-21T09:06:52.292Z",
     settledOverride: "settled", settledAt: "2026-04-21T09:06:52.292Z", unsettledAt: null, pinnedAt: null,
     latestRunRequestedAt: null, latestRunStartedAt: null, latestRunCompletedAt: null, createdAt: "2026-04-21T09:00:38.042Z",
-    titleRegeneration: null,
+    titleRegeneration: null, changedAt: "2026-04-21T09:13:41.380Z", hasProviderThread: false, instanceHistory: [],
   }]);
   const imported = decodeShell(await fx("http-orchestration-shell-imported.json"));
   assert.equal(imported.length, 3);
@@ -346,4 +346,95 @@ test("thread lists in pages are refused: t3sm reads them as complete (an orphan 
     assert.equal(decodeShell({ ...shell, hasMore: value, nextCursor: null }).length, 1);
     assert.equal(decodeArchivedShell({ ...snap, truncated: value }).length, 1);
   }
+});
+
+const A = "00000000-0000-4000-8000-0000000000a1";
+const B = "00000000-0000-4000-8000-0000000000b2";
+const C = "00000000-0000-4000-8000-0000000000c3";
+const DETAIL = "GET /api/orchestration/threads/:threadId";
+/** A `claudeAgent` provider thread with a strong ref to `nativeId`; `over` replaces fields. */
+const pt = (nativeId: string, over: Record<string, unknown> = {}) => ({
+  driver: "claudeAgent", appThreadId: "t-1", status: "idle", nativeThreadRef: { driver: "claudeAgent", nativeId, strength: "strong" }, ...over,
+});
+const detail = (...providerThreads: unknown[]) => ({ snapshotSequence: 1, projection: { providerThreads } });
+
+test("thread detail: strong claude refs with a UUID, once each", () => {
+  const body = { snapshotSequence: 1, projection: { providerThreads: [pt(A), pt(B), pt(A),
+    { driver: "codex", nativeThreadRef: { nativeId: C, strength: "strong" } },
+    { driver: "claudeAgent", nativeThreadRef: null }, { driver: "claudeAgent" },
+    { driver: "claudeAgent", nativeThreadRef: { nativeId: C, strength: "weak" } },
+    { driver: "claudeAgent", nativeThreadRef: { nativeId: "pending:run:x", strength: "strong" } }] } };
+  assert.deepEqual(decodeThreadSessions(body), [A, B]);
+});
+
+test("thread detail: the recorded fixture; a thread that never ran names nothing", async () => {
+  assert.deepEqual(decodeThreadSessions(await fx("http-orchestration-thread-detail.json")), [
+    "00000000-0000-4000-8000-000000000021", "00000000-0000-4000-8000-000000000022",
+  ]);
+  assert.deepEqual(decodeThreadSessions(detail()), []);
+});
+
+test("thread detail: a changed shape throws", () => {
+  for (const x of [
+    null, [], {}, { projection: null }, { projection: {} }, { projection: { providerThreads: {} } },
+    detail(1), detail(null), detail({ nativeThreadRef: null }), detail(pt(A, { driver: 7 })),
+    detail(pt(A, { nativeThreadRef: "x" })), detail(pt(A, { nativeThreadRef: [] })),
+    detail({ driver: "claudeAgent", nativeThreadRef: { nativeId: 1, strength: "strong" } }),
+    detail({ driver: "claudeAgent", nativeThreadRef: { strength: "strong" } }),
+    detail(pt(A), { driver: "codex", nativeThreadRef: "x" }),
+  ]) assert.throws(() => decodeThreadSessions(x), ShapeError, JSON.stringify(x));
+  expectShape(() => decodeThreadSessions({}), DETAIL, "$.projection");
+  expectShape(() => decodeThreadSessions(detail(pt(A), pt(B, { nativeThreadRef: { nativeId: 1 } }))), DETAIL, "$.projection.providerThreads[1].nativeThreadRef.nativeId");
+  // T3 Code's contract allows a null native id: ignored, the detail still decodes.
+  assert.deepEqual(decodeThreadSessions(detail(pt(A, { nativeThreadRef: { driver: "claudeAgent", nativeId: null, strength: "strong" } }), pt(B))), [B]);
+});
+
+test("shell: a pending placeholder names no session", async () => {
+  const shell = await fx("http-orchestration-shell-imported.json");
+  const pending = mutate(shell, ["threads", 0, "activeProviderThreadId"], { set: "provider-thread:claudeAgent:native-thread:pending:run:thread:t1:1" });
+  assert.equal(decodeShell(pending)[0]!.nativeSessionId, null);
+  assert.equal(decodeShell(shell)[0]!.nativeSessionId, "00000000-0000-4000-8000-000000000012");
+});
+
+test("shell: updatedAt decodes as changedAt; environment: environmentId or null", async () => {
+  const shell = await fx("http-orchestration-shell-imported.json");
+  assert.equal(decodeShell(shell)[0]!.changedAt, "2026-11-10T15:59:55.122Z");
+  assert.equal(decodeShell(mutate(shell, ["threads", 0, "updatedAt"], { set: null }))[0]!.changedAt, null);
+  assert.equal("changedAt" in decodeShell(mutate(shell, ["threads", 0, "updatedAt"], { remove: true }))[0]!, false);
+  expectShape(() => decodeShell(mutate(shell, ["threads", 0, "updatedAt"], { set: 5 })), "GET /api/orchestration/shell", "$.threads[0].updatedAt");
+  assert.equal("sessionIds" in decodeShell(shell)[0]!, false, "no decoder sets sessionIds");
+
+  const env = await fx("http-environment.json");
+  assert.equal(decodeEnvironment(env).environmentId, "00000000-0000-4000-8000-000000000001");
+  assert.equal(decodeEnvironment(mutate(env, ["environmentId"], { remove: true })).environmentId, null);
+  assert.equal(decodeEnvironment(mutate(env, ["environmentId"], { set: null })).environmentId, null);
+  expectShape(() => decodeEnvironment(mutate(env, ["environmentId"], { set: 5 })), "GET /.well-known/t3/environment", "$.environmentId");
+});
+
+test("shell: whether a thread ever had a provider thread", async () => {
+  const shell = await fx("http-orchestration-shell.json");
+  const one = (ref: unknown, history?: unknown) => {
+    let m = mutate(shell, ["threads", 0, "activeProviderThreadId"], ref === undefined ? { remove: true } : { set: ref });
+    m = mutate(m, ["threads", 0, "providerInstanceHistory"], history === undefined ? { remove: true } : { set: history });
+    return decodeShell(m)[0]!;
+  };
+  assert.equal(one("provider-thread:claudeAgent:native-thread:x", []).hasProviderThread, true);
+  assert.equal(one("provider-thread:claudeAgent:native-thread:pending:run:thread:t1:1").hasProviderThread, true);
+  assert.equal(one(null, []).hasProviderThread, false);
+  for (const history of [undefined, ["claudeAgent"], "x", [1], null, {}]) assert.equal(one(null, history).hasProviderThread, undefined, JSON.stringify(history));
+  assert.equal(one(undefined, []).hasProviderThread, undefined);
+  assert.equal("hasProviderThread" in one(undefined, []), false);
+});
+
+test("shell: providerInstanceHistory is kept when it is a list of strings, else ignored", async () => {
+  const shell = await fx("http-orchestration-shell.json");
+  const withHistory = (history: unknown) => decodeShell(mutate(shell, ["threads", 0, "providerInstanceHistory"], { set: history }))[0]!;
+  assert.deepEqual(withHistory(["claudeAgent", "codex"]).instanceHistory, ["claudeAgent", "codex"]);
+  assert.deepEqual(withHistory([]).instanceHistory, []);
+  for (const bad of ["x", [1], ["claudeAgent", null], null, {}]) {
+    const t = withHistory(bad);
+    assert.equal(t.id, "00000000-0000-4000-8000-000000000003", "the entry still decodes");
+    assert.equal(t.instanceHistory, undefined, JSON.stringify(bad));
+  }
+  assert.equal(decodeShell(mutate(shell, ["threads", 0, "providerInstanceHistory"], { remove: true }))[0]!.instanceHistory, undefined);
 });
