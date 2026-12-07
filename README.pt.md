@@ -37,7 +37,7 @@ npm install -g t3code-session-manager
 
 Cada versão no npm é construída pelo GitHub Actions a partir da sua etiqueta e assinada com
 [proveniência](https://docs.npmjs.com/generating-provenance-statements) (o `npm audit signatures` confirma-a). A partir
-do GitHub: `npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.8.0` (precisa do git).
+do GitHub: `npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.8.1` (precisa do git).
 
 **2. Corre:**
 
@@ -561,7 +561,7 @@ O que o t3sm lê e escreve, e onde: [SECURITY.md](SECURITY.md) (em inglês).
 
 Testado: T3 Code `0.1.8-nightly.20261105.4218` (a partir da leitura do código-fonte) e, ao vivo no Windows 11,
 `0.1.9-nightly.20261110.4465`, `0.1.10-nightly.20261113.4630`, `0.1.12-nightly.20261122.5111`,
-`0.1.14-nightly.20261203.5651` e `0.1.14-nightly.20261205.5766`; as versões estáveis ainda não foram testadas. Qualquer outra build
+`0.1.14-nightly.20261203.5651`, `0.1.14-nightly.20261205.5766` e `0.1.15-nightly.20261207.5851`; as versões estáveis ainda não foram testadas. Qualquer outra build
 corre com um aviso (`--allow-untested` esconde-o); uma resposta com formato alterado para com o código 4. O macOS e o Linux estão cobertos apenas pelos
 testes unitários da CI. Versões, formatos de armazenamento e ressalvas por agente:
 [docs/harnesses.md](docs/harnesses.md) (em inglês).

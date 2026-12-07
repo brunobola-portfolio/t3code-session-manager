@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-07
+
+T3 Code 0.1.15 is now a tested version. Nothing else changes.
+
+### Changed
+
+- **T3 Code 0.1.15 is tested.** Imports, conversions, merges, organizing, settling dates and cloud sessions were checked
+  live on `0.1.15-nightly.20261207.5851`, so it no longer shows the untested-version warning.
+
 ## [0.8.0] - 2026-12-07
 
 t3sm now tells which conversations started in T3 Code are still there, deleted or unmatched (the first run reads

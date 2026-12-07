@@ -90,3 +90,11 @@ Run on 2026-12-07 against T3 Code 0.1.14-nightly.20261205.5766 on Windows. Every
 So `FOLLOW_MODE` stays `"revision"` and `SETTLE_BACKDATE` stays `true`. The S7b run left its empty project folder
 behind once: T3 Code still held it as the working folder of the turn it had just run, so the test's cleanup got EPERM;
 it could be deleted a moment later.
+
+### All four again on 0.1.15 build 5851
+
+Run on 2026-12-07 against T3 Code 0.1.15-nightly.20261207.5851 on Windows. Every outcome matches builds 5651 and
+5766: S7a `grew-same-thread` (the second import returned `importedCount: 0, skippedCount: 0`), S7b `nothing-happened`
+(`importedCount: 0, skippedCount: 1`, the thread kept its 4 messages), S8 `honoured`, S8b `ignored`. `FOLLOW_MODE`
+stays `"revision"` and `SETTLE_BACKDATE` stays `true`. The S7b run and one `apply` run hit the same EPERM on their
+test folder during cleanup; both folders were deleted a moment later, and a second `apply` run passed clean.
