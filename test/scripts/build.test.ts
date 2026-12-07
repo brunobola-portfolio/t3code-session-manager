@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -55,16 +55,17 @@ test("build: every src/*.ts becomes a .js with no TypeScript and no .ts import l
 });
 
 test("build output runs as an installed package (under node_modules, where Node will not strip types), from a path with a space and accents", async (t) => {
-  // The long form of the temp folder: a Windows runner's is an 8.3 short name (C:/Users/RUNNER~1/...), and Node 22 on
-  // that runner could not find a main script under it once the path also held accented characters.
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "t3sm-build-pkg-")));
+  const root = mkdtempSync(join(tmpdir(), "t3sm-build-pkg-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   // An npm prefix under a folder with a space and non-ASCII characters: every lazy import() resolves against its URL.
   const pkgDir = join(root, "João pkg", "node_modules", "t3code-session-manager");
   mkdirSync(pkgDir, { recursive: true });
-  cpSync(join(REPO, "bin"), join(pkgDir, "bin"), { recursive: true });
-  cpSync(join(REPO, "package.json"), join(pkgDir, "package.json"));
-  cpSync(join(REPO, "CHANGELOG.md"), join(pkgDir, "CHANGELOG.md"));
+  // File by file, never cpSync: on the Windows runner (a non-UTF-8 code page), Node 22's cpSync into this accented
+  // folder left bin/t3sm.mjs missing, while Node 24 and 26 copied it.
+  mkdirSync(join(pkgDir, "bin"));
+  for (const name of readdirSync(join(REPO, "bin"))) copyFileSync(join(REPO, "bin", name), join(pkgDir, "bin", name));
+  copyFileSync(join(REPO, "package.json"), join(pkgDir, "package.json"));
+  copyFileSync(join(REPO, "CHANGELOG.md"), join(pkgDir, "CHANGELOG.md"));
   build(join(REPO, "src"), join(pkgDir, "dist"));
   // A scratch home and state folder (benchEnv: no CLAUDE_CONFIG_DIR, HOME, USERPROFILE and T3SM_HOME under root).
   const home = join(root, "home");
