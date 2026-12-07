@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { applyPlan, ApplyRefusal, type ApplyDeps, type SignalSource } from "../../src/apply/apply.ts";
 import { applyCommand, defaultFolderEnv } from "../../src/cli/commands/apply.ts";
 import { organizeCommand } from "../../src/cli/commands/organize.ts";
@@ -974,11 +974,18 @@ test("t3sm apply: --only is resolved to an absolute path; matching nothing -> ex
   const { commands } = await import("../../src/cli/main.ts");
   const orig = commands["apply"]!;
   commands["apply"] = (a, io) => applyCommand(a, io, { home: e.home, connect: async () => f.api, signals: e.signals });
+  // The working folder sits under the home folder, as a CI checkout does: the error shows that part as ~.
+  const { resolve } = await import("node:path");
+  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = process.env.USERPROFILE = resolve("..");
   try {
     assert.equal(await main(["apply", "--yes", "--only", "nowhere-xyz"], c2.io), 2);
-  } finally { commands["apply"] = orig; }
-  const { resolve } = await import("node:path");
-  assert.ok(flat(c2.err()).replace(/ /g, "").includes(`No sessions or projects under ${resolve("nowhere-xyz")} in this plan.`.replace(/ /g, "")), c2.err());
+  } finally {
+    commands["apply"] = orig;
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+  const shown = join("~", basename(resolve(".")), "nowhere-xyz");
+  assert.ok(flat(c2.err()).replace(/ /g, "").includes(`No sessions or projects under ${shown} in this plan.`.replace(/ /g, "")), c2.err());
   assert.deepEqual(f.calls, []);
   assert.deepEqual(await e.journal(), []);
 });

@@ -150,7 +150,9 @@ export function fakeT3(opts: FakeOpts = {}): FakeT3 {
       for (const x of f.files) {
         if (!sameCwd(x.root, p.workspaceRoot, opts.platform)) continue;
         const m = f.scanned.get(x.path);
-        if (m === undefined || m < now - 30 * DAY || m > now) continue;
+        // A file written a moment ago can carry a time slightly ahead of Date.now() (sub-millisecond rounding on macOS
+        // and Windows): within 2 s it is "now". A parked file lies days ahead and is never taken.
+        if (m === undefined || m < now - 30 * DAY || m > now + 2_000) continue;
         let threadId = x.threadId;
         let instanceId = threadId?.split(":")[1] ?? "claudeAgent";
         if (threadId === undefined) {

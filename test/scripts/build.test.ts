@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -55,7 +55,9 @@ test("build: every src/*.ts becomes a .js with no TypeScript and no .ts import l
 });
 
 test("build output runs as an installed package (under node_modules, where Node will not strip types), from a path with a space and accents", async (t) => {
-  const root = mkdtempSync(join(tmpdir(), "t3sm-build-pkg-"));
+  // The long form of the temp folder: a Windows runner's is an 8.3 short name (C:/Users/RUNNER~1/...), and Node 22 on
+  // that runner could not find a main script under it once the path also held accented characters.
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "t3sm-build-pkg-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   // An npm prefix under a folder with a space and non-ASCII characters: every lazy import() resolves against its URL.
   const pkgDir = join(root, "João pkg", "node_modules", "t3code-session-manager");
