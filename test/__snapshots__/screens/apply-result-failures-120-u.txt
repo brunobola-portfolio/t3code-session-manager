@@ -1,7 +1,7 @@
 ╭─ ! Imported 6, 6 could not be imported ──────────────────────────────────────╮
 │ Imported          6                                                          │
 │ Could not import  6                                                          │
-│ Next run          1 (in use, changed or locked)                              │
+│ Next run          1 (in use, changed or could not be read now)               │
 │ Held              2                                                          │
 │ Run               20261115-093125-c3d4                                       │
 │ Undo              t3sm rollback --run 20261115-093125-c3d4 --archive-threads │

@@ -324,8 +324,9 @@ Um ciclo do vigilante ou do --quiet que falha porque o T3 Code esteve inacessív
 dele não respondeu corre mais uma vez ao fim de 5 segundos; um sync manual e um T3 Code fechado não se repetem
 (\`t3sm help watcher\`). Cada ciclo acrescenta uma linha (só contagens e ids de execução; uma de falha termina com
 step=, reason= ou errno=, nunca com uma mensagem) a <estado>/logs/sync.log (rodado a 1 MiB, ficam 3).
-Um ciclo que encontre muito menos conversas no T3 Code do que as que o t3sm recorda trata isso como uma reposição e
-acrescenta também uma linha t3-reset antes da sua.
+Um ciclo cujo plano encontre muito menos conversas no T3 Code do que as que o t3sm recorda trata isso como uma
+reposição e acrescenta também uma linha t3-reset antes da sua (não com --dry-run, nem pelo que a nova verificação
+antes das escritas encontre).
 
 Opções:
   --quiet            Nada no ecrã a não ser um erro numa linha (saída 2/4/1/5)

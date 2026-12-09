@@ -161,8 +161,10 @@ export async function mergeCommand(args: string[], io: Io, deps: MergeCommandDep
     try {
       const fp = await freshPlan(api, {
         home, env: io.env, now, adapters: deps.adapters, existsDir: deps.existsDir, lang: io.lang, missingConfig: "memory", onNotice: notice, readOnly: listOnly,
-        sessions: { save: !listOnly, onProgress: readingLine(io) },
+        sessions: { save: !listOnly, onProgress: readingLine(io), stopped: () => abort },
       });
+      // Ctrl+C while the thread details were read: what was read is kept, nothing is merged.
+      if (abort) { io.stderr(`${ui.t("merge.interruptedBefore")}\n`); return 130; }
       let runId: string | null = null;
       const mdeps: MergeDeps = {
         api, journal, now, stateDir: dir, readOnly: listOnly, retryFailed: true, exposureItems: fp.plan.items, batch: fp.config.batch,

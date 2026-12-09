@@ -48,16 +48,29 @@ test("only `deleted-in-t3` skips are rows; other skips and imports are left out"
   assert.deepEqual(out.sessions.map((s) => s.id), [uuid(4)]);
 });
 
-test("the same session id twice gives one row: the first item seen", async () => {
+test("the same session id twice (a fork kept in two accounts) gives one row: the newest, the copy `recover <id>` brings back", async () => {
   const items = [
-    skipped("deleted-in-t3", { id: uuid(1), accountId: "claudeAgent", updatedAt: "2026-12-01T10:00:00.000Z" }),
-    skipped("deleted-in-t3", { id: uuid(1), accountId: "claude-org", updatedAt: "2026-12-04T10:00:00.000Z" }),
+    skipped("deleted-in-t3", { id: uuid(1), accountId: "claudeAgent", cwd: "C:/work/old", updatedAt: "2026-12-01T10:00:00.000Z" }),
+    skipped("deleted-in-t3", { id: uuid(1), accountId: "claude-org", cwd: "C:/work/demo", updatedAt: "2026-12-04T10:00:00.000Z" }),
   ];
   const read: string[] = [];
   const out = await listDeleted({ items, t3Sessions: counts }, { title: async (f) => { read.push(f); return null; } });
   assert.equal(out.sessions.length, 1);
-  assert.equal(out.sessions[0]!.account, "claudeAgent");
-  assert.equal(read.length, 1, "one title read per row");
+  assert.deepEqual([out.sessions[0]!.account, out.sessions[0]!.cwd, out.sessions[0]!.lastActivity], ["claude-org", "C:/work/demo", "2026-12-04T10:00:00.000Z"]);
+  assert.deepEqual(read, [items[1]!.session.file.path], "one title read per row, from the newest copy");
+});
+
+test("the same session id twice with the same date, or an unparseable one: the first item seen", async () => {
+  const tie = [
+    skipped("deleted-in-t3", { id: uuid(1), accountId: "claudeAgent", updatedAt: "2026-12-04T10:00:00.000Z" }),
+    skipped("deleted-in-t3", { id: uuid(1), accountId: "claude-org", updatedAt: "2026-12-04T10:00:00.000Z" }),
+  ];
+  assert.equal((await listDeleted({ items: tie, t3Sessions: counts }, { title: noTitle })).sessions[0]!.account, "claudeAgent");
+  const bad = [
+    skipped("deleted-in-t3", { id: uuid(1), accountId: "claudeAgent", updatedAt: "2026-12-01T10:00:00.000Z" }),
+    skipped("deleted-in-t3", { id: uuid(1), accountId: "claude-org", updatedAt: "not a date" }),
+  ];
+  assert.equal((await listDeleted({ items: bad, t3Sessions: counts }, { title: noTitle })).sessions[0]!.account, "claudeAgent");
 });
 
 test("a title reader that throws for one file gives null there and keeps the other rows", async () => {

@@ -182,7 +182,7 @@ test("a transcript path over 260 characters and a project folder over 260: disco
   assertSameFiles(before, w.files());
 }));
 
-test("a converted session whose project folder is over 260: its transcript cannot be written (one folder name over 255); that session fails write-failed, the rest imports, nothing is left behind", () => withScratch(async (dir) => {
+test("a converted session whose project folder is over 260: its transcript goes in Claude Code's shortened folder (200 characters and a hash), and every session imports", () => withScratch(async (dir) => {
   const w = await world(dir);
   putRollout(w, 1, LONG, 40);
   putRollout(w, 2, "C:/work/demo", 40);
@@ -193,26 +193,21 @@ test("a converted session whose project folder is over 260: its transcript canno
   const longItem = itemOf(p, codexId(1));
   assert.equal(longItem.action.kind, "convert-import");
   assert.equal(rootOf(longItem), LONG);
+  const target = (longItem.action as { targetFile: string }).targetFile;
+  const folder = target.replace(/\\/g, "/").split("/").at(-2)!;
+  assert.equal(folder, encodeClaudeProjectDir(LONG, "win32"), "the folder Claude Code itself uses");
+  assert.ok(folder.length <= 255, "one folder name the file system accepts");
   for (const i of p.items) if (i.action.kind === "convert-import") w.f.files.push({ path: i.action.targetFile, root: i.action.projectRoot, threadId: i.action.expectedThreadId });
 
-  const before = w.files();
   const r = await applyPlan(p, w.deps({ adapters: [codex], accountHomes: () => ({ claudeAgent: w.claude }) }));
-  // The decision today: the target is `<home>/projects/<Claude Code's encoding of the root>/<uuid>.jsonl` exactly
-  // (materialize's safety rule), and that folder name cannot exist. The failure is that session's alone.
-  assert.equal(r.status, "partial");
-  assert.equal(r.failed, 1);
-  assert.equal(r.failures[0]!.nativeId, codexId(1));
-  assert.match(r.failures[0]!.reason, /^write-failed: /);
-  assert.equal(r.imported, 2, "the other conversion and the transcript import");
-  const target = (longItem.action as { targetFile: string }).targetFile;
-  assert.ok(!existsSync(target));
+  assert.equal(r.status, "ok");
+  assert.equal(r.failed, 0);
+  assert.equal(r.imported, 3, "both conversions and the transcript import");
+  assert.ok(existsSync(target));
   const es = await w.journal();
-  assert.ok(es.some((e) => e.t === "import-failed" && e.nativeId === codexId(1)));
-  assert.ok(!es.some((e) => e.t === "file-written" && e.path === target), "never journaled as written");
+  assert.ok(es.some((e) => e.t === "file-written" && e.path === target), "journaled as written");
   assert.deepEqual(pendingMtimePaths(es), []);
-  const written = (p.items.find((i) => i.session.nativeId === codexId(2))!.action as { targetFile: string }).targetFile;
-  assertSameFiles(before, w.files(), [written.slice(w.claude.length + 1).replace(/\\/g, "/")]);
-  assert.deepEqual(readdirSync(dirname(written)).filter((n) => WRITE_TEMP_RE.test(n)), [], "no temp left");
+  assert.deepEqual(readdirSync(dirname(target)).filter((n) => WRITE_TEMP_RE.test(n)), [], "no temp left");
 }));
 
 // ---------- (b) non-ASCII, emoji, a trailing dot and a trailing space ----------

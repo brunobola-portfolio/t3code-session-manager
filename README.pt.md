@@ -37,7 +37,7 @@ npm install -g t3code-session-manager
 
 Cada versão no npm é construída pelo GitHub Actions a partir da sua etiqueta e assinada com
 [proveniência](https://docs.npmjs.com/generating-provenance-statements) (o `npm audit signatures` confirma-a). A partir
-do GitHub: `npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.8.2` (precisa do git).
+do GitHub: `npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.8.3` (precisa do git).
 
 **2. Corre:**
 
@@ -499,8 +499,8 @@ Em resumo: o t3sm mostra-te o que vai fazer antes de o fazer, nunca mexe na base
 das tuas transcrições, regista cada mudança antes de a fazer e consegue desfazer uma execução. Cada garantia está
 fixada por testes que podes ler e correr (`npm test`):
 
-- **Rever antes de escrever.** O `plan` só escreve o seu relatório, uma cache de descoberta e os ids de sessão que leu
-  do T3 Code (e, na primeira vez, o `config.json`) na pasta do t3sm. O `apply`, o `dedupe`, o `quarantine`, o `merge`, o `organize`, o `rollback`, o `journal compact` e o `tidy` perguntam primeiro, e
+- **Rever antes de escrever.** O `plan` só escreve o seu relatório, uma cache de descoberta e uma memória do que leu
+  do T3 Code (ids, horas e marcas, sem títulos nem caminhos; e, na primeira vez, o `config.json`) na pasta do t3sm. O `apply`, o `dedupe`, o `quarantine`, o `merge`, o `organize`, o `rollback`, o `journal compact` e o `tidy` perguntam primeiro, e
   recusam com o código 2 fora de um terminal sem `--yes`. O `apply --dry-run` faz todas as verificações e lista o que
   faria, sem escrever nada.
   [test/apply/apply.test.ts](test/apply/apply.test.ts),

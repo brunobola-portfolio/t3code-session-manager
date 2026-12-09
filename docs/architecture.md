@@ -262,7 +262,7 @@ ordinary session. The transcript may name its T3 thread in T3 Code's handoff tex
 - **held**: the handoff's thread is listed (active or archived, any instance), or a listed thread holds the session,
   by its list entry or by what t3sm remembers of its detail (below): skipped as `already-in-t3` with the note
   `started-in-t3`, and never given a file-time bump (it used to take slots in T3 Code's 100-per-call window). So is
-  one whose `t3sm recover` copy has a thread;
+  one with no handoff thread whose `t3sm recover` copy has a thread (same skip, note `recovered`);
 - **names a thread, and it is gone** (T3 Code still ties the session to it and refuses to import it again): orphaned.
   Until the `orphaned` question is answered it waits as `undecided`; with `organize.sessions.orphaned: "copy"` (the
   default answer) it is brought back as a faithful copy with a new session id, through the same copy path as a rehome
@@ -298,13 +298,14 @@ one thread at a time, and keeps only the ids in `projection.providerThreads[]` o
   `updatedAt` it was read at, the read time, every session id it has named, a failure mark (for a detail that did
   not decode or was too large, also when it failed and the `updatedAt` it failed at) and a gone mark. It is saved
   every 10 reads, at the end, and when the reading throws. A save re-reads and merges under a lock of its own
-  (`t3-sessions.lock.d`: a thread's ids are united, the rest is the entry read later) and is skipped when that lock
-  is busy. A missing, unreadable or corrupt file, or another `environmentId`, is an empty memory; the next run that
+  (`t3-sessions.lock.d`: a thread's ids are united, the rest is the entry read later; a failed first read counts as
+  never read, so any good read wins over it) and is skipped when that lock is busy. A missing, unreadable or corrupt file, or another `environmentId`, is an empty memory; the next run that
   reads threads saves a fresh file over a corrupt one, with no message (the repair: it holds only ids and times that are
   read again), and a dry run leaves it alone. Without an `environmentId` nothing is read or concluded, and every thread
   to be read counts as one that could not be read.
-- **Gone threads and resets.** A run that saves marks a remembered thread gone when its listing lacks it, and clears
-  the mark when the thread is listed again; a thread read since the listing started is never marked. A listing that is
+- **Gone threads and resets.** A run that saves marks a remembered thread gone when its listing lacks it, with the
+  time that listing started, and clears the mark when the thread is listed again by a listing that started no earlier
+  (also when saves of two runs merge); a thread read since the listing started is never marked. A listing that is
   the first to miss more than 20 threads, and more than a quarter of those not marked, is taken for a reset: those
   entries are dropped and prove nothing. Threads marked earlier count on neither side, so deletions spread over many
   runs never add up to a reset, and they still prove deletions.
@@ -325,8 +326,9 @@ one thread at a time, and keeps only the ids in `projection.providerThreads[]` o
 - **Who reads.** `plan`, `sync`, `start`, `recover`, `merge`, `cloud pull` and the re-check of `apply` before it
   writes orphan copies read and save. `sync --dry-run`, `recover --dry-run`, `recover --deleted`,
   `cloud pull --dry-run`, a `merge` that only lists, `projects` and the cloud step of `t3sm start` read without
-  saving. `doctor`, `apply`'s first checks (all that `apply --dry-run` runs), `merge`'s removal of unused revisions
-  and `follow` use the memory only and request no detail.
+  saving. `apply`'s first checks (all that `apply --dry-run` runs), `merge`'s removal of unused revisions and
+  `follow` use the memory only and request no detail. `doctor` also uses the memory, except that its refused-copies
+  check may request up to 40 details (`DOCTOR_DETAIL_LIMIT`) for threads still unread; it saves nothing.
 - **Limits of a remembered id.** It only says that T3 Code holds the session: it never picks a thread to write to,
   archive or swap, and never counts a project. What an import wave hides from T3 Code's importer is decided from the
   list alone, so a replaced or deleted session t3sm remembers never reaches the import window.

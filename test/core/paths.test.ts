@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeCwd, sameCwd, encodeClaudeProjectDir, expandHome, stateDir } from "../../src/core/paths.ts";
+import { normalizeCwd, pathKey, sameCwd, encodeClaudeProjectDir, expandHome, stateDir } from "../../src/core/paths.ts";
 
 test("normalizeCwd: win32 drive, slashes, trailing slash", () => {
   assert.equal(normalizeCwd("d:\\Projects\\X\\", "win32"), "D:/Projects/X");
@@ -37,10 +37,37 @@ test("sameCwd: case rules per platform", () => {
   assert.equal(sameCwd("/a/B", "/a/b", "darwin"), true);
 });
 
+test("sameCwd and pathKey: NFC and NFD spellings stay two names on every platform (T3 Code's importer unverified on macOS)", () => {
+  const nfc = "/Users/demo/work/café";
+  const nfd = "/Users/demo/work/café";
+  assert.notEqual(nfc, nfd);
+  assert.equal(sameCwd(nfc, nfd, "darwin"), false);
+  assert.notEqual(pathKey(nfc, "darwin"), pathKey(nfd, "darwin"));
+  assert.equal(sameCwd(nfc.toUpperCase(), nfc, "darwin"), true, "the case is still folded");
+  assert.equal(sameCwd(nfc, nfd, "linux"), false);
+  assert.notEqual(pathKey(nfc, "linux"), pathKey(nfd, "linux"));
+  assert.equal(sameCwd(`C:${nfc}`, `C:${nfd}`, "win32"), false);
+  assert.notEqual(pathKey(`C:${nfc}`, "win32"), pathKey(`C:${nfd}`, "win32"));
+  assert.equal(normalizeCwd(nfd, "darwin"), nfd);
+});
+
 test("encodeClaudeProjectDir", () => {
   assert.equal(encodeClaudeProjectDir("D:\\Projects\\Acme-App"), "D--Projects-Acme-App");
   assert.equal(encodeClaudeProjectDir("C:\\Users\\demo"), "C--Users-demo");
   assert.equal(encodeClaudeProjectDir("/home/a b/ç"), "-home-a-b--");
+});
+
+test("encodeClaudeProjectDir: over 200 characters, cut and suffixed with Claude Code's hash of the path as Claude Code spells it", () => {
+  const win = ["C:", "work", ...Array<string>(13).fill("deep-folder-name"), "app"].join("\\");
+  const enc = encodeClaudeProjectDir(win, "win32");
+  assert.equal(enc.length, 200 + 1 + "kk9uc".length);
+  assert.ok(enc.endsWith("-deep--kk9uc"), enc);
+  // t3sm keeps Windows paths with forward slashes; the hash is of the backslash form Claude Code sees.
+  assert.equal(encodeClaudeProjectDir(win.replaceAll("\\", "/"), "win32"), enc);
+  const posix = ["", "home", "demo", ...Array<string>(13).fill("deep-folder-name"), "app"].join("/");
+  assert.ok(encodeClaudeProjectDir(posix, "linux").endsWith("name-de-ynedsq"));
+  const exactly = "a".repeat(200);
+  assert.equal(encodeClaudeProjectDir(exactly, "linux"), exactly);
 });
 
 test("expandHome and stateDir", () => {

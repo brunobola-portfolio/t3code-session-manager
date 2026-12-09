@@ -223,7 +223,7 @@ A check that takes too long (10 s each; 45 s for `future-mtimes`, 30 s for the a
 | `N sessions pending; run t3sm apply once to import them.` from `sync` | More than `sync.maxUnattendedImports` (200) sessions wait. Do the big import by hand: `t3sm plan`, read it, `t3sm apply` |
 | `waiting: <project> — '<conversation>' written N min ago; retried after 10 min idle` | That conversation of the project was written in the last 10 minutes, so its sessions wait (the project itself is already in T3 Code, empty). Close it or wait, then run again; `sync` retries on its own |
 | `Held (in use)` (a dry run) or `Held` (after a run), with a count of projects and conversations | A conversation of that project is in use, or one of its files stayed locked. `t3sm help held` explains it. Close it or wait, then run again |
-| `deferred N (in use, changed or locked; next run)` | Those sessions changed since the plan, are in use, or a file of their project stayed locked by another program (antivirus, OneDrive: `file-busy`). The next run retries them |
+| `deferred N (in use, changed or could not be read now; next cycle)` from `sync`, `Next run N (…)` from `apply` | Those sessions changed since the plan, are in use, or a file could not be read then: another program held it (antivirus, OneDrive: `file-busy`), or reading a session to convert it was refused (`EBUSY`, `EPERM`, `EACCES`). The next run retries them. If one stays deferred run after run, check that you can open its file |
 | `Interrupted: file times restored, no further waves started.` (exit 130) | Run `t3sm apply` again to continue |
 | `Could not verify imports with T3 Code; stopped.` (exit 5) | T3 Code stopped answering after a wave. Run `t3sm plan` and `t3sm apply` again |
 

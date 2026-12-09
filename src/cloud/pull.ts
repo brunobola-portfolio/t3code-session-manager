@@ -110,7 +110,7 @@ const errText = (e: unknown): string => (e instanceof Error ? e.message : String
 /** The file of a session in its account: `<home>/projects/<encoded cwd>/<id>.jsonl`. */
 export function cloudTarget(accountHome: string, cwd: string, localId: string, platform: NodeJS.Platform): string {
   const P = platform === "win32" ? path.win32 : path.posix;
-  return P.join(accountHome, "projects", encodeClaudeProjectDir(normalizeCwd(cwd, platform)), `${localId}.jsonl`);
+  return P.join(accountHome, "projects", encodeClaudeProjectDir(normalizeCwd(cwd, platform), platform), `${localId}.jsonl`);
 }
 
 /** The standing local copy, read once (one snapshot), or why it cannot be used now. */

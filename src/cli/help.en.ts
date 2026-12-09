@@ -315,8 +315,9 @@ incompatible T3 Code, 2 when T3 Code's default Claude instance reads another hom
 --quiet that fails because T3 Code was briefly unreachable or its sign-in did not answer runs once more after 5
 seconds; a manual sync and a closed T3 Code are not retried (\`t3sm help watcher\`). Each cycle appends one line (counts
 and run ids only; a failed one ends with step=, reason= or errno=, never a message) to <state>/logs/sync.log (rotated
-at 1 MiB, 3 kept). A cycle that finds far fewer T3 Code
-conversations than t3sm remembers takes it for a reset and also appends one t3-reset line before its own.
+at 1 MiB, 3 kept). A cycle whose plan finds far fewer T3 Code
+conversations than t3sm remembers takes it for a reset and also appends one t3-reset line before its own (not on
+--dry-run, and not for what the re-check before the writes finds).
 
 Options:
   --quiet            No output except a one-line error (exit 2/4/1/5)

@@ -14,7 +14,7 @@ and can undo a run. This skill runs it for the user. It never decides for them.
 Use `t3sm` if `t3sm --version` works. Otherwise use the pinned release:
 
 ```bash
-npx -y github:brunobola-portfolio/t3code-session-manager#v0.8.2 <command>
+npx -y github:brunobola-portfolio/t3code-session-manager#v0.8.3 <command>
 ```
 
 Below, `t3sm` means whichever of the two works. T3 Code must be open (exit code 3 means
@@ -105,8 +105,8 @@ language), every `--help`. `update --check` and `update --dry-run` look up
 the newest release online; they install nothing.
 
 `plan` (or `plan --html`, `plan --json`) changes nothing in T3 Code or in the agents' folders, so it needs no yes, but it
-writes t3sm's own state: the plan under `runs/`, the discovery cache, the session ids it read from T3 Code, and
-config.json on the first run.
+writes t3sm's own state: the plan under `runs/`, the discovery cache, a memory of what it read from T3 Code (ids,
+times and marks, no titles or paths), and config.json on the first run.
 
 Ask first, because they go online through the user's own `claude` (no tokens spent): `cloud` (or `cloud --json`: lists the
 user's claude.ai/code sessions) and `cloud pull ... --dry-run`.

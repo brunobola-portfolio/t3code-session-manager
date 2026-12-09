@@ -518,6 +518,27 @@ test("the gone mark: set by a saving run only, cleared when the thread is listed
   assert.deepEqual((await loadSessionMemory(o.dir, ENV)).threads["t1"]!.sessions, ["A"]);
 });
 
+test("an older listing never clears a gone mark a newer listing set meanwhile", async () => {
+  const o = opts();
+  const seed = fakeT3();
+  await run(seed, [thr("t1")], o);
+  // Run A lists t1 and t2, then reads t2. Meanwhile run B, whose listing started later and lacks t1, saves.
+  const newer = fakeT3();
+  const api = {
+    environmentId: ENV,
+    threadSessions: async (id: string): Promise<ThreadSessionsRead> => {
+      await heldThreads(newer.api, [thr("t2")], { ...o, listedAt: o.now() });
+      assert.equal((await loadSessionMemory(o.dir, ENV)).threads["t1"]?.gone, true, "B marked it");
+      return seed.api.threadSessions(id);
+    },
+  };
+  await heldThreads(api, [thr("t1"), thr("t2")], { ...o, listedAt: o.now() - 10 });
+  assert.equal((await loadSessionMemory(o.dir, ENV)).threads["t1"]?.gone, true, "A's older listing leaves B's mark");
+  // A listing newer than B's that has t1 clears it.
+  await run(seed, [thr("t1"), thr("t2")], o);
+  assert.equal((await loadSessionMemory(o.dir, ENV)).threads["t1"]?.gone, undefined);
+});
+
 test("an entry read since the listing started is never marked gone", async () => {
   const f = fakeT3();
   const o = opts();
@@ -612,6 +633,27 @@ test("a failure the back-off holds keeps the ids seen before and never outranks 
   const merged = (await loadSessionMemory(o.dir, ENV)).threads["t1"]!;
   assert.deepEqual([merged.changedAt, merged.failed, merged.failedAt, [...merged.sessions].sort()], [LATER, undefined, undefined, ["A", "B"]]);
 });
+
+for (const why of ["unreachable", "shape"] as const) {
+  test(`a first read that fails (${why}) never outranks a good read another process saved meanwhile`, async () => {
+    const o = opts();
+    const api = {
+      environmentId: ENV,
+      // Another process reads t1 well and saves it while this run's request for it is on its way, then this one fails.
+      threadSessions: async (): Promise<ThreadSessionsRead> => {
+        await saveSessionMemory(o.dir, { environmentId: ENV, threads: { t1: { changedAt: AT, readAt: o.now(), sessions: ["A"] } } });
+        return { ok: false, why };
+      },
+    };
+    const r = await heldThreads(api, [thr("t1")], { ...o, listedAt: o.now() });
+    assert.equal(r.unreadable, 1, "this run could not read it");
+    const entry = (await loadSessionMemory(o.dir, ENV)).threads["t1"]!;
+    assert.deepEqual([entry.changedAt, entry.failed, entry.failedAt, entry.sessions], [AT, undefined, undefined, ["A"]], "the good read stays");
+    // So the next run does not read it again, and nothing holds it back.
+    const f = fakeT3();
+    assert.deepEqual((await run(f, [thr("t1")], o)).calls, []);
+  });
+}
 
 test("a list without a change time holds no read back", async () => {
   const f = fakeT3();
@@ -908,6 +950,46 @@ for (const k of [1, 4, 11, 27]) {
       assert.equal(four.g.started.length, Math.min(30, k + 3), "the 3 behind it were sent, never committed");
       assert.deepEqual(four.g.open(), [], "every request settled before the call returned");
     }
+  });
+}
+
+test("asked to stop before the reading: nothing is requested, nothing is proven deleted", async () => {
+  const f = fakeT3();
+  const o = opts();
+  await remembered(o.dir);
+  const r = await run(f, many(12), { ...o, stopped: () => true });
+  assert.deepEqual(r.calls, []);
+  assert.deepEqual([r.read, r.unread], [0, 12]);
+  assert.deepEqual(r.deleted, new Set(), "a stopped reading proves nothing");
+  assert.deepEqual(idsOf(r.threads, "t1"), ["old-1"], "the remembered ids are still attached");
+});
+
+test("asked to stop at the 2nd commit, 4 at a time: nothing more starts, the requests open are committed and saved", async () => {
+  const threads = many(12);
+  const g = gatedT3();
+  const o = opts();
+  let stop = false;
+  const r = await drive(g, heldThreads(g.api, threads, { ...o, listedAt: o.now(), stopped: () => stop, onProgress: (done) => { if (done === 2) stop = true; } }));
+  assert.deepEqual(g.started, ["t0", "t1", "t2", "t3", "t4"], "the one the window refilled before the stop, then nothing");
+  assert.deepEqual(g.open(), []);
+  assert.deepEqual([r.read, r.unread], [5, 7], "read counts every request made");
+  assert.deepEqual(r.deleted, new Set());
+  assert.deepEqual(savedIds(o.dir), ["t0", "t1", "t2", "t3", "t4"]);
+});
+
+for (const how of ["a request that rejects", "a progress line that throws"] as const) {
+  test(`${how} 4 at a time: what was read is saved before the requests still open settle`, async () => {
+    const threads = many(9);
+    const boom = new Error("went wrong at the 3rd");
+    const g = gatedT3(how === "a request that rejects" ? new Map<string, Outcome>([["t2", boom]]) : new Map());
+    const o = opts();
+    const onProgress = how === "a progress line that throws" ? (done: number): void => { if (done === 3) throw boom; } : undefined;
+    // The requests behind the 3rd are answered only once the file exists: a save that waited for them would never come
+    // (drive then gives up as stuck).
+    const pick: Pick1 = (open) => open.find((id) => ["t0", "t1", "t2"].includes(id)) ?? (fileOf(o.dir) !== null ? open[0] : undefined);
+    await assert.rejects(drive(g, heldThreads(g.api, threads, { ...o, onProgress, listedAt: o.now() }), pick), (e) => e === boom);
+    assert.deepEqual(savedIds(o.dir), how === "a request that rejects" ? ["t0", "t1"] : ["t0", "t1", "t2"]);
+    assert.deepEqual(g.open(), [], "every request settled before the call returned");
   });
 }
 

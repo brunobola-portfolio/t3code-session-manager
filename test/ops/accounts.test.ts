@@ -223,6 +223,21 @@ test("accounts --init writes config from detected accounts, refuses to overwrite
   assert.match(readFileSync(join(s.state, "config.json"), "utf8"), /15/);
 });
 
+test("accounts --init names an existing config.json under the home folder as ~", async () => {
+  const s = setup();
+  s.io.env = { T3SM_HOME: join(s.home, ".t3sm") };
+  assert.equal(await accountsCommand(["--init", "--yes"], s.io, { home: s.home }), 0);
+  assert.equal(await accountsCommand(["--init", "--yes"], s.io, { home: s.home }), 2);
+  assert.match(s.err(), /~\/\.t3sm\/config\.json already exists\. Use --force/);
+  assert.ok(!s.err().replace(/\\/g, "/").toLowerCase().includes(s.home.replace(/\\/g, "/").toLowerCase()), s.err());
+  const pt = setup();
+  pt.io.env = { T3SM_HOME: join(pt.home, ".t3sm") };
+  pt.io.lang = "pt";
+  await accountsCommand(["--init", "--yes"], pt.io, { home: pt.home });
+  assert.equal(await accountsCommand(["--init", "--yes"], pt.io, { home: pt.home }), 2);
+  assert.match(pt.err(), /~\/\.t3sm\/config\.json já existe/);
+});
+
 test("accounts --apply without --yes on a non-TTY exits 2 before connecting", async () => {
   const s = setup();
   let connected = 0;

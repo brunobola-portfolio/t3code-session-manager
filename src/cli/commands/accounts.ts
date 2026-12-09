@@ -78,7 +78,7 @@ export async function accountsCommand(args: string[], io: Io, deps: AccountsDeps
   if (flags.has("--init")) {
     const existing = (await loadConfig(dir, home)) !== null;
     if (existing && !flags.has("--force")) {
-      io.stderr(`${join(dir, "config.json")} already exists. Use --force to overwrite it.\n`);
+      io.stderr(`${cliUi(io).t("accounts.initExists", { path: shownText(tildePath(join(dir, "config.json"), home), 400) })}\n`);
       return 2;
     }
     if (existing && !yes && !(await confirm(io, cliUi(io).t("accounts.confirmOverwrite")))) {

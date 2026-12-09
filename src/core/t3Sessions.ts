@@ -13,7 +13,7 @@ import { acquireLock } from "./lock.ts";
 export interface ThreadMemory {
   /** The list's change time the thread was read at; null when the list gave none, and with `failed`: never read. */
   changedAt: string | null;
-  /** When it was read (epoch ms): of two saves of one thread, the later read wins. */
+  /** When it was read (epoch ms; 0: a failed first read): of two saves of one thread, the later read wins. */
   readAt: number;
   /** Every session the thread has been seen to name. */
   sessions: string[];
@@ -26,6 +26,11 @@ export interface ThreadMemory {
   failedChangedAt?: string;
   /** A saving run's listing did not have the thread. Cleared when it is listed again. */
   gone?: true;
+  /**
+   * With `gone`: when the listing that marked it started (epoch ms). Only a listing that started then or later clears
+   * the mark; a mark without it (written before 0.8.3) any listing clears.
+   */
+  goneAt?: number;
 }
 
 export interface SessionMemory { environmentId: string; threads: Record<string, ThreadMemory> }
@@ -54,24 +59,28 @@ function entryOf(from: ThreadMemory, sessions: readonly string[]): ThreadMemory 
     ...(from.failed ? { failed: true as const } : {}),
     ...(backOff ? { failedAt: from.failedAt, failedChangedAt: from.failedChangedAt } : {}),
     ...(from.gone ? { gone: true as const } : {}),
+    ...(from.gone && from.goneAt !== undefined ? { goneAt: from.goneAt } : {}),
   };
 }
 
 function decodeEntry(v: unknown): ThreadMemory | null {
   const o = objectOf(v);
   if (o === null) return null;
-  const { changedAt, readAt, sessions, failed, failedAt, failedChangedAt, gone } = o;
+  const { changedAt, readAt, sessions, failed, failedAt, failedChangedAt, gone, goneAt } = o;
   if (changedAt !== null && typeof changedAt !== "string") return null;
   if (typeof readAt !== "number" || !Number.isFinite(readAt)) return null;
   if (!Array.isArray(sessions) || !sessions.every(isId)) return null;
   if (failed !== undefined && failed !== true) return null;
   if (gone !== undefined && gone !== true) return null;
+  // The listing time of a gone mark: only on a gone entry.
+  if (goneAt !== undefined && (gone !== true || typeof goneAt !== "number" || !Number.isFinite(goneAt))) return null;
+  const mark = gone ? { gone, ...(goneAt !== undefined ? { goneAt } : {}) } : {};
   // The failure's time and change time: both or neither, and only on a failed entry.
   if (failedAt === undefined && failedChangedAt === undefined) {
-    return entryOf({ changedAt, readAt, sessions, ...(failed ? { failed } : {}), ...(gone ? { gone } : {}) }, sessions);
+    return entryOf({ changedAt, readAt, sessions, ...(failed ? { failed } : {}), ...mark }, sessions);
   }
   if (failed !== true || typeof failedAt !== "number" || !Number.isFinite(failedAt) || typeof failedChangedAt !== "string") return null;
-  return entryOf({ changedAt, readAt, sessions, failed, failedAt, failedChangedAt, ...(gone ? { gone } : {}) }, sessions);
+  return entryOf({ changedAt, readAt, sessions, failed, failedAt, failedChangedAt, ...mark }, sessions);
 }
 
 type ReadText = (file: string) => Promise<string>;
@@ -104,13 +113,32 @@ export async function loadSessionMemory(dir: string, environmentId: string): Pro
   return decodeMemory(text, environmentId);
 }
 
+export interface SaveOptions {
+  /** When the saver's listing started: a gone mark the file holds from a later listing is kept. Absent: kept too. */
+  listedAt?: number;
+  read?: ReadText;
+}
+
+/** The entry to save for a thread both the file (`theirs`) and the saver (`mine`) hold. */
+function mergedEntry(theirs: ThreadMemory | undefined, mine: ThreadMemory, listedAt: number | undefined): ThreadMemory {
+  const later = theirs !== undefined && theirs.readAt > mine.readAt ? theirs : mine;
+  const merged = entryOf(later, [...(theirs?.sessions ?? []), ...mine.sessions]);
+  // A gone mark set by a listing newer than the saver's (or than a saver that names none) is not cleared by it; of two
+  // marks, the newer listing's time stays.
+  const stamp = theirs?.gone ? theirs.goneAt : undefined;
+  if (stamp === undefined || (listedAt !== undefined && listedAt >= stamp && !merged.gone)) return merged;
+  return { ...merged, gone: true, goneAt: Math.max(stamp, merged.goneAt ?? stamp) };
+}
+
 /**
  * Re-reads, merges (a thread's ids are united; the rest, the `failed` and `gone` marks included, is the entry with the
- * later readAt, `memory`'s on a tie),
- * removes the threads in `drop`, writes with atomicWrite. A file of another environment is not merged: it is replaced.
- * false: the lock was busy, or the file is there and could not be read (writing would lose its ids); nothing written.
+ * later readAt, `memory`'s on a tie; but a gone mark stays unless the saver's listing is at least as new as the one
+ * that set it), removes the threads in `drop`, writes with atomicWrite. A file of another environment is not merged: it
+ * is replaced. false: the lock was busy, or the file is there and could not be read (writing would lose its ids);
+ * nothing written.
  */
-export async function saveSessionMemory(dir: string, memory: SessionMemory, drop: ReadonlySet<string> = new Set(), read: ReadText = readText): Promise<boolean> {
+export async function saveSessionMemory(dir: string, memory: SessionMemory, drop: ReadonlySet<string> = new Set(), o: SaveOptions = {}): Promise<boolean> {
+  const read = o.read ?? readText;
   const lock = await acquireLock(join(dir, LOCK_DIR));
   if (lock === null) return false;
   try {
@@ -121,11 +149,7 @@ export async function saveSessionMemory(dir: string, memory: SessionMemory, drop
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") return false;
     }
     const threads = new Map(Object.entries(decodeMemory(text, memory.environmentId).threads));
-    for (const [id, mine] of Object.entries(memory.threads)) {
-      const theirs = threads.get(id);
-      const later = theirs !== undefined && theirs.readAt > mine.readAt ? theirs : mine;
-      threads.set(id, entryOf(later, [...(theirs?.sessions ?? []), ...mine.sessions]));
-    }
+    for (const [id, mine] of Object.entries(memory.threads)) threads.set(id, mergedEntry(threads.get(id), mine, o.listedAt));
     for (const id of drop) threads.delete(id);
     const file = { version: VERSION, environmentId: memory.environmentId, threads: Object.fromEntries(threads) };
     await atomicWrite(join(dir, SESSIONS_FILE), JSON.stringify(file) + "\n");

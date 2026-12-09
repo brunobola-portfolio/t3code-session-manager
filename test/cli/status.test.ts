@@ -539,6 +539,22 @@ test("info items never raise the level", async () => {
   assert.equal((await report(old)).j.items.some((i) => i.key === "update-installed"), false);
 });
 
+test("a project folder named after an email is shown masked in every item that names sessions", async () => {
+  const s = setup();
+  s.status(LIVE);
+  writePlan(s.state, "20261114-110000-aaaa", { createdAt: ago(10 * MIN), items: [
+    skipItem("s-1", "a.person@example.com", "orphaned-in-t3"), skipItem("s-2", "a.person@example.com", "t3-native-unknown"),
+    skipItem("s-3", "a.person@example.com", "removed-in-t3"), skipItem("s-4", "a.person@example.com", "deleted-in-t3"),
+  ] });
+  const r = await report(s);
+  for (const key of ["orphaned-in-t3", "t3-native-unknown", "removed-in-t3", "deleted-in-t3"]) {
+    const text = r.j.items.find((i) => i.key === key)!.text;
+    assert.match(text, /a\*\*\*@example\.com \(claude s-\d\)/, key);
+    assert.doesNotMatch(text, /a\.person@/, key);
+  }
+  assert.doesNotMatch(JSON.stringify(r.j), /a\.person@/, "--json names no address either");
+});
+
 test("an update that failed or was interrupted needs you; a rolled-back one (t3sm recovered) and a major available are only worth knowing", async () => {
   const f = setup();
   f.status({ ...LIVE, updateFailure: { from: "0.3.0", to: "0.3.1", outcome: "failed", at: ago(HOUR) } });
@@ -1178,6 +1194,27 @@ test("says how many threads are still to read and how many could not be read", a
   await pt.run();
   assert.match(flat(pt.out()), /Faltam ler 2 conversas do T3 Code; são lidas nas próximas execuções/);
   assert.match(flat(pt.out()), /Não foi possível ler 1 conversa do T3 Code; o t3sm trata as sessões dela como desconhecidas/);
+});
+
+test("R21: T3 Code gives no environmentId: its threads are said to be unreadable, never still to read, from a look or a plan", async () => {
+  const { heldThreads } = await import("../../src/ops/threadSessions.ts");
+  const { fakeT3 } = await import("../apply/fake-t3.ts");
+  const f = fakeT3({ environmentId: null });
+  const own = ["own-1", "own-2", "own-3"].map((id) => ({ id, projectId: "p", instanceId: "claudeAgent", archived: false, title: "t", changedAt: ago(HOUR) }));
+  const s0 = setup();
+  const held = await heldThreads(f.api, own, { dir: s0.state, now: () => NOW, listedAt: NOW, save: true, claudeInstances: new Set(["claudeAgent"]) });
+  assert.deepEqual(f.detailCalls, [], "nothing is read");
+  const counts = { unread: held.unread, unreadable: held.unreadable };
+  const items = async (s: ReturnType<typeof setup>) => (await report(s)).j.items.filter((i) => i.key === "t3-unread" || i.key === "t3-unreadable").map((i) => [i.key, i.text]);
+  const want = [["t3-unreadable", "3 T3 Code conversations could not be read; t3sm treats their sessions as unknown"]];
+  // What a watcher's cycle records, every cycle.
+  const looked = setup();
+  looked.status({ ...LIVE, look: look(counts) });
+  assert.deepEqual(await items(looked), want);
+  // What `t3sm plan` saves.
+  const planned = setup();
+  writePlan(planned.state, "20261114-115000-aaaa", { createdAt: ago(10 * MIN), t3Sessions: counts });
+  assert.deepEqual(await items(planned), want);
 });
 
 test("a look written by 0.7.3 still decodes", async () => {

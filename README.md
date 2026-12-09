@@ -37,7 +37,7 @@ npm install -g t3code-session-manager
 
 Every npm release is built by GitHub Actions from its tag and signed with
 [provenance](https://docs.npmjs.com/generating-provenance-statements) (`npm audit signatures`
-checks it). From GitHub instead: `npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.8.2` (needs git).
+checks it). From GitHub instead: `npm install -g --install-links github:brunobola-portfolio/t3code-session-manager#v0.8.3` (needs git).
 
 **2. Run it:**
 
@@ -531,8 +531,8 @@ In short: t3sm shows you what it will do before it does it, never touches T3 Cod
 database or the content of your transcripts, records every change before making it, and
 can undo a run. Each guarantee is pinned by tests you can read and run (`npm test`):
 
-- **Review before write.** `plan` writes only its report, a discovery cache, the session ids
-  it read from T3 Code (and, on first run, `config.json`) in t3sm's folder. `apply`, `dedupe`, `quarantine`,
+- **Review before write.** `plan` writes only its report, a discovery cache, a memory of
+  what it read from T3 Code (ids, times and marks, no titles or paths; and, on first run, `config.json`) in t3sm's folder. `apply`, `dedupe`, `quarantine`,
   `merge`, `organize`, `rollback`, `journal compact` and `tidy` ask first, and refuse with exit code 2 on a non-terminal without
   `--yes`. `apply --dry-run` runs every check and lists what it would do, writing nothing.
   [test/apply/apply.test.ts](test/apply/apply.test.ts),

@@ -5,7 +5,7 @@
 Only the latest release receives fixes. Update with `t3sm update` (an `npm install -g` of the newest release), or run
 `npx -y t3code-session-manager@<version> …` with the newer version. Every npm release is published from its GitHub tag
 by the Release workflow, with provenance; from GitHub, the pinned command is
-`npx -y github:brunobola-portfolio/t3code-session-manager#v0.8.2 …`.
+`npx -y github:brunobola-portfolio/t3code-session-manager#v0.8.3 …`.
 
 ## Reporting a vulnerability
 
@@ -51,7 +51,7 @@ in `t3sm start` runs `claude plugin` commands, after your yes. Nothing about you
 
 | Where | What |
 | :-- | :-- |
-| `~/.t3code-session-manager/` (or `T3SM_HOME`) | `config.json`, `journal.jsonl`, `journal.<run>.bak.jsonl` (the journal before a compaction), `lock`, `runs/<id>/plan.json`, `plan.md` and (with `--html`) `plan.html`, `cache/`, `logs/sync.log`, `sync-status.json`, `t3-sessions.json` (T3 Code's environment id, thread and session ids, for each thread T3 Code's change time of it and the time t3sm read it, a mark, with its time, for a detail that did not decode or was too large, and a mark for a thread T3 Code no longer lists; no titles, paths or content), `watcher.token`, `update.json`, `update.pending.json`, `schedule/` |
+| `~/.t3code-session-manager/` (or `T3SM_HOME`) | `config.json`, `journal.jsonl`, `journal.<run>.bak.jsonl` (the journal before a compaction), `lock`, `runs/<id>/plan.json`, `plan.md` and (with `--html`) `plan.html`, `cache/`, `logs/sync.log`, `sync-status.json`, `t3-sessions.json` (T3 Code's environment id, thread and session ids, for each thread T3 Code's change time of it and the time t3sm read it, a mark, with its time, for a detail that did not decode or was too large, and a mark, with when that listing started, for a thread T3 Code no longer lists; no titles, paths or content), `watcher.token`, `update.json`, `update.pending.json`, `schedule/` |
 | Old `<name>.<pid>.<hex>.tmp` files in that folder, its `runs/`, `cache/` and `logs/`, and each run's folder in `runs/` | Only t3sm's own leftovers of an interrupted write, deleted by `t3sm doctor --repair` when they are over 10 minutes old; nothing in an agent's folder or in T3 Code |
 | `<account home>/projects/<folder>/<uuid>.jsonl` | Only files t3sm writes itself: converted sessions (OpenCode, compressed Codex sessions), copies of conversations run from a folder T3 Code refuses (rehome copies) and the revisions that follow their original, `t3sm recover` copies, `t3sm merge` revisions and transcripts pulled by `t3sm cloud pull`. All new files, journaled with their hash, never over an existing file |
 | New project folders | The General folder and the destination folders of rehome copies that `t3sm apply` creates, journaled |

@@ -5,10 +5,10 @@
 // more than 30 days old (the id, never the folder's mtime: a future id is young); no file in it was written in the last
 // 10 minutes (ACTIVE_WINDOW_MS, a future time included: a plan written under a clock set back has an old id); it is not
 // among the 20 newest run folders by name; it is not the folder `latestPlan` reads nor the newest one holding a
-// plan.json; and the journal does not hold its run. The journal holds a run with a pending file-time bump, with a malformed bump or restore entry, or
-// named in a line that cannot be read (a line naming none holds the run of the nearest readable entry before it), and
-// the plan an `apply <id>` run of a held run started from. A cut line stays in the journal for good, so a damaged
-// journal is not refused as a whole; one that cannot be read at all skips the step.
+// plan.json; and the journal does not hold its run. The journal holds a run with a pending file-time bump, with a
+// malformed bump or restore entry, or named in a line that cannot be read (a line naming none holds the run of the
+// nearest readable entry before it), and the plan an `apply <id>` run of a held run started from. A cut line stays in
+// the journal for good, so a damaged journal is not refused as a whole; one that cannot be read at all skips the step.
 
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";

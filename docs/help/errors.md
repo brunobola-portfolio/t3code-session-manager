@@ -19,6 +19,10 @@ them back first, and `t3sm doctor` lists them as `pending-mtimes` until then.
   could not be written. t3sm stops before that step moves a file time, and the message says the error code (such as
   `ENOSPC`). Free space or fix the permissions, then run the command again. If a file time is still moved, the next
   command puts it back.
+- t3sm could not write to its state folder (exit 1): the disk was full or the folder could not be written when
+  `t3sm apply` started or `t3sm plan` saved the plan. `t3sm apply` stops before it reads the plan and changes nothing.
+  After `t3sm plan`, no new plan was saved (a `plan.md` may stay alone in its run folder): `t3sm apply` ignores it and
+  still uses the previous plan. Free space or fix the permissions, then run the command again.
 - Another t3sm run is in progress (exit 0): wait for it; `t3sm status` shows what runs.
 
 ## What to do

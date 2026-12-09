@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { recoverCommand, recoverPlan, type RecoverDeps } from "../../src/cli/commands/recover.ts";
+import { pickRecover, recoverCommand, recoverPlan, type RecoverDeps } from "../../src/cli/commands/recover.ts";
 import { T3NotRunning } from "../../src/t3/errors.ts";
 import { describeError } from "../../src/ops/errorCodes.ts";
 import { renderDeleted } from "../../src/cli/commands/recoverDeleted.ts";
@@ -487,4 +487,20 @@ test("the plan recover runs keeps the counts of threads not read", () => {
   const item = { session: { nativeId: NATIVE }, action: { kind: "convert-import", projectRoot: "C:/work/demo" }, notes: [] };
   const plan = { items: [item], projectsToCreate: [], projectDefaults: [], t3Sessions: { unread: 2, unreadable: 1 } };
   assert.deepEqual(recoverPlan(plan as unknown as Plan, item as unknown as Parameters<typeof recoverPlan>[1], "win32").t3Sessions, { unread: 2, unreadable: 1 });
+});
+
+test("a fork kept in two accounts: recover <id> brings back the newest copy and names it, as recover --deleted lists it", () => {
+  const copyOf = (accountId: string, cwd: string, updatedAt: string) => ({
+    session: { harness: "claude", nativeId: NATIVE, accountId, cwd, updatedAt, startedIn: "t3" },
+    action: { kind: "convert-import", projectRoot: cwd, instanceId: "claudeAgent", expectedThreadId: `import:claudeAgent:${uuidV5(`claude-orphan:${NATIVE}`)}`, uuid: uuidV5(`claude-orphan:${NATIVE}`), targetFile: "t.jsonl", copy: "faithful" },
+    notes: [],
+  });
+  const old = copyOf("claudeAgent", "C:/work/old", "2026-12-01T10:00:00.000Z");
+  const recent = copyOf("claude-org", "C:/work/demo", "2026-12-04T10:00:00.000Z");
+  for (const items of [[old, recent], [recent, old]]) {
+    const p = pickRecover({ items, instancesToCreate: [] } as unknown as Plan, NATIVE.slice(0, 8));
+    assert.ok(p.ok, JSON.stringify(p));
+    assert.equal(p.item, recent);
+    assert.equal(p.name, "demo (claude 4a1b2c3d)");
+  }
 });

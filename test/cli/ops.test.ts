@@ -17,6 +17,7 @@ import { fakeT3 } from "../apply/fake-t3.ts";
 import { applyOrganize } from "../../src/organize/apply.ts";
 import type { OrganizeAction, OrganizeKind } from "../../src/organize/types.ts";
 import { compatGate } from "../../src/t3/compat.ts";
+import { errno, withFsFaults } from "../failure/helpers.ts";
 
 function fakeIo(state: string, over: Partial<Io> = {}) {
   const out: string[] = [];
@@ -58,6 +59,33 @@ test("quarantine --dry-run lists and exits 0 without writing", async () => {
   assert.match(f.out(), /1 backup folder/);
   assert.ok(existsSync(s.bak));
   assert.equal(existsSync(join(s.state, "journal.jsonl")), false);
+});
+
+test("quarantine shows paths under the home folder as ~, never the full home path", async () => {
+  const s = setup();
+  const f = fakeIo(s.state);
+  assert.equal(await quarantineCommand(["--dry-run"], f.io, s.deps), 0);
+  assert.match(f.out(), /claudeAgent \(~\/\.claude\)/);
+  assert.match(f.out(), /~\/\.claude\/projects\/D--X\.bak-20260630-111703/);
+  const root = s.root.replace(/\\/g, "/").toLowerCase();
+  assert.ok(!f.out().replace(/\\/g, "/").toLowerCase().includes(root), f.out());
+});
+
+test("quarantine: a move that fails names its path and the system's reason with the home folder as ~ and addresses masked", async () => {
+  const t = tempRoot();
+  const bak = join(t.projects, "D--a.person@example.com.bak-20260630-111703");
+  put(join(bak, "a.jsonl"), lines(2));
+  const f = fakeIo(t.state);
+  // The destination appeared meanwhile: the reason names it by its full path.
+  const fault = { op: "rename", path: /a\.person@example\.com\.bak-20260630-111703$/, error: errno("EEXIST", { syscall: "rename", path: bak }) };
+  const code = await withFsFaults(t.root, [fault], () => quarantineCommand(["--yes"], f.io, { home: t.root, connect: down }));
+  assert.equal(code, 5);
+  const shown = f.out() + f.err();
+  assert.match(f.err(), /Not moved: ~\/\.claude\/projects\/D\*\*\*@example\.com\.bak-20260630-111703: /);
+  assert.match(f.err(), /: ~[\\/]\.claude[\\/]session-manager-quarantine[\\/]backups[\\/]D\*\*\*@example\.com\.bak-20260630-111703 already exists/, "the reason's path too");
+  const root = t.root.replace(/\\/g, "/").toLowerCase();
+  assert.ok(!shown.replace(/\\/g, "/").toLowerCase().includes(root), shown);
+  assert.doesNotMatch(shown, /a\.person@/);
 });
 
 test("quarantine --yes moves, runs lists the run, rollback --yes puts it back", async () => {

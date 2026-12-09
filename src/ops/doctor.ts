@@ -284,7 +284,10 @@ export async function runDoctor(deps: DoctorDeps): Promise<{ checks: Check[] }> 
    * budget), unless a signal comes, which revokes at once (the process is about to exit: one close budget at most).
    * `closing` is set before anything is awaited, so a signal and the normal end close once.
    */
+  /** No more thread details: their budget ran out, or the session is being revoked (normal end or a signal). */
+  let readsOver = false;
   const closeSession = (wait: boolean): Promise<void> => {
+    readsOver = true;
     if (closing) return closing;
     closing = (async () => {
       const listing = threadIdsP as Promise<Set<string> | null> | null;
@@ -439,7 +442,7 @@ export async function runDoctor(deps: DoctorDeps): Promise<{ checks: Check[] }> 
           const facts = copyFacts(entries, platform);
           const held = (limit: number) => heldThreads(a, ts, {
             dir: deps.stateDir, now: () => deps.now(), listedAt, save: false, limit,
-            claudeInstances: new Set(claude.map((i) => i.instanceId)),
+            claudeInstances: new Set(claude.map((i) => i.instanceId)), stopped: () => readsOver,
           });
           const refused = async (h: Awaited<ReturnType<typeof held>>) => findRefusedCopies(facts,
             { threads: h.threads, deleted: h.deleted, unread: h.unread, unreadable: h.unreadable }, { now: deps.now(), exists: (p) => deps.fileExists!(p) });
@@ -447,7 +450,8 @@ export async function runDoctor(deps: DoctorDeps): Promise<{ checks: Check[] }> 
           let r = await refused(await held(0));
           if (r.copies.length > 0 && r.unread > (r.unreadable ?? 0)) {
             // The reads get what is left of the check's budget less a margin; a T3 Code too slow for them leaves the
-            // memory's answer (unsure), never a timed-out warning. Reads still open finish later and save nothing.
+            // memory's answer (unsure), never a timed-out warning. Reads still open finish later, save nothing and start
+            // no more (readsOver).
             const budget = budgetOf("refused-copies");
             const left = budget - (performance.now() - checkStart) - Math.min(2000, budget / 5);
             let timer: ReturnType<typeof setTimeout> | undefined;
@@ -455,7 +459,9 @@ export async function runDoctor(deps: DoctorDeps): Promise<{ checks: Check[] }> 
             const read = held(DOCTOR_DETAIL_LIMIT).then(refused);
             read.catch(() => {});
             try {
-              r = (await Promise.race([read, late])) ?? r;
+              const won = await Promise.race([read, late]);
+              if (won === null) readsOver = true;
+              r = won ?? r;
             } finally {
               clearTimeout(timer);
             }

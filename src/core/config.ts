@@ -12,6 +12,25 @@ export class ConfigError extends Error {
   override name = "ConfigError";
 }
 
+/**
+ * The state folder could not be written (a full disk, a read-only or denied folder): the system error's code is kept as
+ * `code` (sync.log's `errno=`) and the error itself as `cause`; the message names the code only, never a path.
+ */
+export class StateWriteError extends Error {
+  override name = "StateWriteError";
+  readonly code: string;
+  constructor(message: string, code: string, cause: unknown) {
+    super(message, { cause });
+    this.code = code;
+  }
+}
+
+/** A system error's code (`ENOSPC`, `EACCES`, ...), or null for any other error. */
+export function systemCode(e: unknown): string | null {
+  const code = (e as NodeJS.ErrnoException | null)?.code;
+  return typeof code === "string" && /^E[A-Z0-9]+$/.test(code) ? code : null;
+}
+
 /** A command that needs a saved plan found none (the screen words it; the message is for logs). */
 export class NoPlanError extends ConfigError {
   override name = "NoPlanError";

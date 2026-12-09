@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { Config, Plan } from "../../core/types.ts";
 import { expandHome, normalizeCwd, sameCwd, stateDir, tildePath } from "../../core/paths.ts";
 import { DEFAULT_ID, assertDefaultInstanceHome, defaultClaudeHome } from "../../ops/accounts.ts";
-import { loadConfig, saveConfig, defaultConfig } from "../../core/config.ts";
+import { loadConfig, saveConfig, defaultConfig, StateWriteError, systemCode } from "../../core/config.ts";
 import { resolveAccountsWithSources } from "../../ops/discoverAccounts.ts";
 import { atomicWrite, statSafe } from "../../core/fsutil.ts";
 import { Journal, newRunId } from "../../core/journal.ts";
@@ -77,6 +77,8 @@ export interface FreshPlanOptions {
     limit?: number;
     /** After each read; its `end`, when it has one (readingLine), is called once the reading is over. */
     onProgress?: ((done: number, total: number) => void) & { end?: () => void };
+    /** Ctrl+C came: request no more details (HeldOptions.stopped). */
+    stopped?: () => boolean;
     /** Called as soon as a reset dropped remembered entries, before anything later in the plan can fail. */
     onReset?: (dropped: number) => Promise<void>;
   };
@@ -159,7 +161,7 @@ export async function freshPlan(api: T3Api, o: FreshPlanOptions): Promise<FreshP
   const { onProgress } = o.sessions;
   // After the refusal above: nothing is read or remembered for a T3 Code t3sm will not work with.
   const held = await heldThreads(api, threads, {
-    dir, now: o.now, listedAt, save: o.sessions.save, limit: o.sessions.limit, onProgress,
+    dir, now: o.now, listedAt, save: o.sessions.save, limit: o.sessions.limit, onProgress, stopped: o.sessions.stopped,
     claudeInstances: new Set(providers.filter((p) => p.driver === "claudeAgent").map((p) => p.instanceId)),
   }).finally(() => onProgress?.end?.());
   if (held.reset > 0) await o.sessions.onReset?.(held.reset);
@@ -248,13 +250,21 @@ export async function writeFreshPlan(io: Io, deps: PlanDeps, allowUntested: bool
       sessions: { save: true, onProgress: o.reading ?? readingLine({ ...io, ...(lang ? { lang } : {}) }) },
     });
     const runDir = join(dir, "runs", fresh.plan.runId);
-    await mkdir(runDir, { recursive: true });
     const planPath = join(runDir, "plan.md");
-    // plan.md first, plan.json last: apply reads plan.json, so its presence means the run is complete.
-    await atomicWrite(planPath, renderPlanMarkdown(fresh.plan, { names: fresh.names }));
     const htmlPath = o.html ? join(runDir, "plan.html") : null;
-    if (htmlPath !== null) await atomicWrite(htmlPath, renderPlanHtml(fresh.plan, { names: fresh.names, home, platform: process.platform }));
-    await atomicWrite(join(runDir, "plan.json"), JSON.stringify(fresh.plan, null, 2) + "\n");
+    try {
+      await mkdir(runDir, { recursive: true });
+      // plan.md first, plan.json last: apply reads plan.json, so its presence means the run is complete.
+      await atomicWrite(planPath, renderPlanMarkdown(fresh.plan, { names: fresh.names }));
+      if (htmlPath !== null) await atomicWrite(htmlPath, renderPlanHtml(fresh.plan, { names: fresh.names, home, platform: process.platform }));
+      await atomicWrite(join(runDir, "plan.json"), JSON.stringify(fresh.plan, null, 2) + "\n");
+    } catch (e) {
+      // A run folder without plan.json is not a plan (a sync cycle's holds plan.md only), so apply keeps the newest
+      // complete one: say so, loudly, instead of an unexpected error.
+      const code = systemCode(e);
+      if (code === null) throw e;
+      throw new StateWriteError(`Could not write the plan to the state folder (${code}). No new plan was saved: \`t3sm apply\` still uses the previous plan, if there is one. Run \`t3sm plan\` again once the state folder can be written.`, code, e);
+    }
     return { ...fresh, planPath, htmlPath };
   } finally {
     await api.close();

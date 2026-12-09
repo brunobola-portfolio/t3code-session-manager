@@ -635,7 +635,7 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
     if (s.harness === "claude" && unmergedRevisions.has(pathKey(s.file.path))) return skip("revision");
     importRoots.add(rootKey(root));
     if (asCopy) {
-      const targetFile = pp.join(accountHome(convertAccount!), "projects", encodeClaudeProjectDir(root), `${uuid}.jsonl`);
+      const targetFile = pp.join(accountHome(convertAccount!), "projects", encodeClaudeProjectDir(root, platform), `${uuid}.jsonl`);
       const action: Action = { kind: "convert-import", projectRoot: root, instanceId, expectedThreadId, uuid: uuid!, targetFile };
       if (rehome) Object.assign(action, s.harness === "claude" ? { copy: "faithful", rehomeFrom: ncwd } : { rehomeFrom: ncwd }, share ? { rehomeShare: share } : {});
       else if (orphan) Object.assign(action, { copy: "faithful" });

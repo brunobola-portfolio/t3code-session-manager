@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-09
+
+### Fixed
+
+- **Copies for a project with a very long folder path go where Claude Code looks.** Claude Code cuts a folder name
+  over 200 characters and adds a hash; t3sm names such a folder the same way and finds it whatever the case of
+  the drive letter, so a conversation there is found.
+- **Your home folder and email addresses stay hidden in more messages.** `status` masks an address in a project
+  folder's name in every item, and `quarantine`, `dedupe` and `accounts --init` show your home folder as `~`.
+- **A full disk or a read-only state folder is named as such, not "Unexpected error".** `apply`, also with
+  `--dry-run`, says t3sm could not write to its state folder, with the error code; `plan` says no new plan was saved
+  and `apply` still uses the previous one.
+- **A size just under a unit shows in the next one.** `status`, `doctor` and `tidy` say "1 MB" where they said
+  "1,024 KB".
+- **Reading T3 Code's conversations stops when it should.** `merge` and `apply` ask for no more conversation details
+  once you press Ctrl+C, and `merge` then stops without merging anything; `doctor` stops once its time for them runs
+  out or it closes its T3 Code session.
+- **`recover` takes the newest copy, and deferred counts name unreadable files.** A conversation in two accounts
+  comes back from its newest copy, as `recover --deleted` lists; a deferral says "could not be read", not only
+  "locked".
+
 ## [0.8.2] - 2026-12-09
 
 `doctor` now settles whether T3 Code took the copies t3sm wrote, and says when the note about them goes away. The

@@ -1,4 +1,4 @@
-import { ConfigError, NoPlanError } from "../core/config.ts";
+import { ConfigError, NoPlanError, StateWriteError } from "../core/config.ts";
 import { RpcError, ShapeError, T3AuthError, T3HttpError, T3Incompatible, T3NotRunning } from "../t3/errors.ts";
 import { InstanceHomeDrift } from "../ops/accounts.ts";
 import { ApplyRefusal } from "../apply/apply.ts";
@@ -21,6 +21,7 @@ export function errorParts(e: unknown, platform: NodeJS.Platform = process.platf
   if (e instanceof T3NotRunning) return { title: "error.t3Down.title", detail: null, todo: platform === "win32" ? "error.t3DownWin.todo" : "error.t3Down.todo", help: "t3sm doctor" };
   if (e instanceof T3Incompatible || e instanceof ShapeError) return { title: "error.incompatible.title", detail: e.message, todo: "error.incompatible.todo", help };
   if (e instanceof JournalWriteError) return { title: "error.journal.title", detail: e.message, todo: "error.journal.todo", help };
+  if (e instanceof StateWriteError) return { title: "error.state.title", detail: e.message, todo: "error.journal.todo", help };
   if (e instanceof NoPlanError) return { title: "error.noPlan.title", detail: null, todo: "error.noPlan.todo", help: "t3sm plan" };
   if (e instanceof ConfigError || e instanceof InstanceHomeDrift || e instanceof ApplyRefusal) return { title: "error.config.title", detail: redactUnexpected(e.message), todo: "error.config.todo", help };
   if (e instanceof T3AuthError) return { title: "error.auth.title", detail: `${e.message}${e.hint ? ` ${e.hint}` : ""}`, todo: "error.auth.todo", help };

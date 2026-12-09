@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { stat } from "node:fs/promises";
 import type { Plan, PlanItem } from "../core/types.ts";
 import { allAdapters } from "../sources/registry.ts";
-import { DEFAULT_BATCH } from "../core/config.ts";
+import { DEFAULT_BATCH, StateWriteError, systemCode } from "../core/config.ts";
 import { materializeConversions, type ConvertFailReason } from "./materialize.ts";
 import { Journal, newRunId, pendingMtimePaths, recoverPendingMtimes } from "../core/journal.ts";
 import { acquireLock } from "../core/lock.ts";
@@ -73,7 +73,12 @@ export async function applyPlan(planSource: Plan | (() => Promise<Plan>), deps: 
 
   // A dry run takes the lock too (it reads a consistent state), but never creates the state folder for it.
   const noStateDir = deps.dryRun === true && (await stat(deps.stateDir).then(() => false, () => true));
-  const lock = noStateDir ? { release: async () => {} } : await acquireLock(deps.stateDir);
+  const lock = noStateDir ? { release: async () => {} } : await acquireLock(deps.stateDir).catch((e: unknown) => {
+    // A full disk or a read-only state folder: said as such, not as an unexpected error. Nothing was read or changed yet.
+    const code = systemCode(e);
+    if (code === null) throw e;
+    throw new StateWriteError(`Could not write to the state folder (${code}); stopped before reading the plan. Nothing was changed.`, code, e);
+  });
   if (!lock) return { ...result, status: "locked" };
   const signals = deps.signals ?? processSignals;
   const exit = deps.exit ?? ((code: number): never => process.exit(code));
@@ -265,11 +270,15 @@ export async function applyPlan(planSource: Plan | (() => Promise<Plan>), deps: 
           const hold = async (fresh: T3Thread[]): Promise<T3Thread[]> => {
             const h = await heldThreads(api, fresh, {
               dir: deps.stateDir, now, listedAt: relistedAt, save: true, limit: deps.detailLimit?.(), onProgress: deps.onReading, claudeInstances,
+              stopped: () => abort, // Ctrl+C: no more details; nothing is written for the copies after it
             }).finally(() => deps.onReading?.end?.());
             if (h.reset > 0) notice(tr("t3.reset"));
             return h.threads;
           };
           ({ toConvert, orphanHeld } = await recheckOrphans(api, toConvert, heldItems, result, notice, tr, hold));
+          // Ctrl+C cut the reading short: a thread not read may hold a held copy, so no project is created for any of them
+          // (as when the re-check fails).
+          if (abort) orphanHeld = new Set(heldItems.filter(isOrphanCopy));
         }
         // Rehome destination folders, before any copy is written; a folder that cannot be used fails its items only.
         let heldProjects = heldItems.filter((i) => !orphanHeld.has(i)); // held items whose project is still created (empty)

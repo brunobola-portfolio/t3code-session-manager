@@ -897,6 +897,29 @@ test("t3sm merge --session <id> --yes: merges it and prints the new thread, the 
   assert.equal(e.f.threads.get(`import:claudeAgent:${sid(1)}`)?.archived, true);
 });
 
+test("t3sm merge --session <id> --yes: Ctrl+C during the first fill of thread details stops the reading and the merge (exit 130)", async () => {
+  const e = env();
+  const { item } = await seeded(e, sid(1));
+  for (let i = 0; i < 20; i++) e.f.threads.set(`t${i}`, { id: `t${i}`, projectId: "p1", instanceId: "claudeAgent", archived: false, title: "t", updatedAt: 0 });
+  const handlers = new Set<() => void>();
+  const signals = { on: (_s: string, f: () => void) => void handlers.add(f), off: (_s: string, f: () => void) => void handlers.delete(f) };
+  const read = e.f.api.threadSessions;
+  e.f.api.threadSessions = async (id) => {
+    if (e.f.detailCalls.length === 0) for (const h of [...handlers]) h(); // Ctrl+C as the first detail is asked for
+    return read(id);
+  };
+  const x = io({ env: { T3SM_HOME: e.state } });
+  const code = await mergeCommand(["--session", sid(1), "--yes"], x, { ...cmdDeps(e, [item]), signals });
+  assert.equal(code, 130, x.err.join("") + x.out.join(""));
+  assert.ok(e.f.detailCalls.length <= 4, `${e.f.detailCalls.length} details read after Ctrl+C`);
+  // Thread memory may already be saved and file times put back, so it claims only that nothing was merged.
+  assert.match(x.err.join(""), /Interrupted: nothing was merged\./);
+  assert.doesNotMatch(x.err.join(""), /before any change/);
+  assert.equal(e.f.threads.get(`import:claudeAgent:${sid(1)}`)?.archived, false, "nothing merged");
+  assert.equal(readdirSync(e.dir).length, 1, "no revision written");
+  assert.ok(!(await e.journal.readAll()).some((j) => j.runId !== "20261101-100000-aaaa"), "no run journaled");
+});
+
 // ---------- review round 2 ----------
 
 /** Terminal turn on a side branch, T3's turn on the branch `claude --resume` continues (last-prompt). */

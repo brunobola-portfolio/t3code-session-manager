@@ -159,7 +159,7 @@ export async function materializeConversions(
     const parent = p.dirname(target);
     const valid = !target.split(/[\\/]/).includes("..")
       && p.basename(target) === `${a.uuid}.jsonl`
-      && p.basename(parent) === encodeClaudeProjectDir(normalizeCwd(a.projectRoot, platform))
+      && p.basename(parent) === encodeClaudeProjectDir(normalizeCwd(a.projectRoot, platform), platform)
       && projectsDirs.has(key(p.dirname(parent)));
     if (!valid) { fail("target-outside-accounts"); continue; }
     const faithful = a.copy === "faithful";

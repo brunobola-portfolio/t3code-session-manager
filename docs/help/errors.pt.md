@@ -20,6 +20,11 @@ repõe-nas primeiro, e o `t3sm doctor` lista-as como `pending-mtimes` até lá.
   pasta de estado não se podia escrever. O t3sm para antes de esse passo mudar a data de um ficheiro, e a mensagem diz o
   código do erro (como `ENOSPC`). Liberta espaço ou corrige as permissões e corre o comando outra vez. Se ainda houver
   uma data mudada, o próximo comando repõe-na.
+- O t3sm não conseguiu escrever na sua pasta de estado (saída 1): o disco estava cheio ou a pasta não se podia escrever
+  quando o `t3sm apply` começou ou o `t3sm plan` guardou o plano. O `t3sm apply` para antes de ler o plano e não altera
+  nada. Depois do `t3sm plan`, nenhum plano novo ficou guardado (um `plan.md` pode ficar sozinho na pasta da execução):
+  o `t3sm apply` ignora-o e continua a usar o plano anterior. Liberta espaço ou corrige as permissões e corre o comando
+  outra vez.
 - Outra execução do t3sm está a decorrer (saída 0): espera por ela; o `t3sm status` mostra o que está a correr.
 
 ## O que fazer

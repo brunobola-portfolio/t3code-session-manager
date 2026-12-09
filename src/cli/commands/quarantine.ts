@@ -6,7 +6,7 @@ import type { Lang } from "../../i18n/lang.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AccountConfig, Plan } from "../../core/types.ts";
-import { expandHome, stateDir } from "../../core/paths.ts";
+import { expandHome, stateDir, tildePath } from "../../core/paths.ts";
 import { ConfigError, NoPlanError, defaultConfig, loadConfig } from "../../core/config.ts";
 import { resolveAccounts } from "../../ops/discoverAccounts.ts";
 import { Journal, newRunId, recoverPendingMtimes } from "../../core/journal.ts";
@@ -21,6 +21,8 @@ import { cliUi, confirm, type CliKey, type CliUi, unknownOption, usageLine } fro
 import { FLAG_SPECS, flagsOf } from "../flags.ts";
 import { bulletLines, fitLine, hardLines, noteLines } from "../screen.ts";
 import { shownText } from "../../plan/names.ts";
+import { maskEmailsIn } from "../../core/mask.ts";
+import { homeAsTilde } from "../../ui/layout.ts";
 
 export interface OpsDeps {
   home?: string;
@@ -78,7 +80,7 @@ export function renderBatch(ui: CliUi, b: Batch, n: number, noun: CliKey, width:
  * previewed sources. Exit 5 when an item that passed the preview could not be moved.
  */
 async function runMoves(
-  io: Io, p: Parsed, dir: string, now: () => number, what: { command: string; noun: CliKey; question: "quarantine.confirm" | "dedupe.confirm"; nothing: CliKey; countOf?: (r: MoveReport) => number },
+  io: Io, p: Parsed, dir: string, home: string, now: () => number, what: { command: string; noun: CliKey; question: "quarantine.confirm" | "dedupe.confirm"; nothing: CliKey; countOf?: (r: MoveReport) => number },
   preview: (j: Journal) => Promise<Batch[]>,
   execute: (b: Batch, j: Journal, runId: string) => Promise<MoveReport>,
 ): Promise<number> {
@@ -87,13 +89,30 @@ async function runMoves(
   const j = new Journal(join(dir, "journal.jsonl"));
   const ui = cliUi(io, { now });
   const say = (l: string[]): void => io.stdout(l.join("\n") + "\n");
+  // Paths are shown with the home folder as ~ and any address masked (the batches keep the real paths for the moves); a
+  // reason may name a path too (a destination that already exists), so it gets the same treatment. maskEmailsIn, not
+  // maskAddressesIn: the broad form's local part runs across "/" and would swallow the folders before the address.
+  const tilde = (path: string): string => maskEmailsIn(tildePath(path, home));
+  const said = (text: string): string => maskEmailsIn(homeAsTilde(text, home));
+  const shown = (b: Batch): Batch => ({
+    ...b,
+    account: b.label === undefined ? { ...b.account, home: tilde(b.account.home) } : b.account,
+    preview: {
+      ...b.preview,
+      moved: b.preview.moved.map((m) => ({ ...m, from: tilde(m.from), to: tilde(m.to) })),
+      skipped: b.preview.skipped.map((k) => ({
+        ...k, path: tilde(k.path), reason: said(k.reason),
+        ...(k.say ? { say: { ...k.say, vars: Object.fromEntries(Object.entries(k.say.vars ?? {}).map(([n, v]) => [n, typeof v === "string" ? said(v) : v])) } } : {}),
+      })),
+    },
+  });
   const show = (bs: Batch[]): number => {
     let total = 0;
     for (const b of bs) {
       if (b.preview.moved.length === 0 && b.preview.skipped.length === 0) continue;
       const n = what.countOf ? what.countOf(b.preview) : b.preview.moved.length;
       total += n;
-      say(renderBatch(ui, b, n, what.noun));
+      say(renderBatch(ui, shown(b), n, what.noun));
     }
     return total;
   };
@@ -140,7 +159,7 @@ async function runMoves(
     }
     await j.append({ t: "run-end", runId, at: new Date(now()).toISOString(), status: failed.length ? "partial" : "ok" });
     say(["", ...noteLines(ui.s, "ok", ui.t("moves.done", { n: moved, runId }), ui.width)]);
-    for (const f of failed) io.stderr(`${ui.t("moves.notMoved", { path: shownText(f.path, 400), reason: shownText(f.reason, 200) })}\n`);
+    for (const f of failed) io.stderr(`${ui.t("moves.notMoved", { path: shownText(tilde(f.path), 400), reason: shownText(said(f.reason), 400) })}\n`);
     return failed.length > 0 ? 5 : 0;
   } finally {
     await lock.release();
@@ -162,7 +181,7 @@ export async function quarantineCommand(args: string[], io: Io, deps: OpsDeps = 
     }
     return out;
   };
-  return runMoves(io, p, dir, now, {
+  return runMoves(io, p, dir, home, now, {
     command: "quarantine", noun: "quarantine.noun", question: "quarantine.confirm", nothing: "quarantine.nothing",
   }, preview, (b, j, runId) => quarantine(b.preview.moved.map((m) => m.from), b.account.home, j, runId, { now }));
 }
@@ -194,7 +213,7 @@ export async function dedupeCommand(args: string[], io: Io, deps: OpsDeps = {}):
     const r = await dedupe(plan.mirrorCopies, accounts, j, "preview", { dryRun: true, now, home });
     return [{ account: { id: "mirror copies", home: "plan " + plan.runId, displayName: "", accentColor: null }, preview: r, label: cliUi(io).t("dedupe.who", { runId: shownText(plan.runId) }) }];
   };
-  return runMoves(io, p, dir, now, {
+  return runMoves(io, p, dir, home, now, {
     command: `dedupe ${plan.runId}`, noun: "dedupe.noun", question: "dedupe.confirm",
     nothing: "dedupe.nothing", countOf: (r) => r.moved.filter((m) => copyPaths.has(m.from)).length,
   }, preview, (b, j, runId) => {

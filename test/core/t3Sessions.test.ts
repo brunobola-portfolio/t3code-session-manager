@@ -38,6 +38,7 @@ test("save then load keeps ids and changedAt", () => withDir(async (dir) => {
     t3: { changedAt: null, readAt: 7, sessions: [], failed: true },
     t4: { changedAt: null, readAt: 8, sessions: ["C"], failed: true, failedAt: 9, failedChangedAt: "2026-02-04T00:00:00.000Z", gone: true },
     t5: { changedAt: "2026-02-03T04:05:06.000Z", readAt: 8, sessions: ["D"], gone: true },
+    t6: { changedAt: "2026-02-03T04:05:06.000Z", readAt: 8, sessions: ["E"], gone: true, goneAt: 10 },
   });
   assert.equal(await saveSessionMemory(dir, saved), true);
   assert.deepEqual(await loadSessionMemory(dir, ENV), saved);
@@ -103,6 +104,9 @@ test("a hand-edited entry of a wrong shape is dropped, the others are kept", () 
     textFailedAt: { changedAt: null, readAt: 1, sessions: ["x"], failed: true, failedAt: "5", failedChangedAt: "c" },
     nullFailedAt: { changedAt: null, readAt: 1, sessions: ["x"], failed: true, failedAt: null, failedChangedAt: "c" },
     numberFailedChangedAt: { changedAt: null, readAt: 1, sessions: ["x"], failed: true, failedAt: 5, failedChangedAt: 6 },
+    goneAtNotGone: { changedAt: null, readAt: 1, sessions: ["x"], goneAt: 5 },
+    textGoneAt: { changedAt: null, readAt: 1, sessions: ["x"], gone: true, goneAt: "5" },
+    nullGoneAt: { changedAt: null, readAt: 1, sessions: ["x"], gone: true, goneAt: null },
   };
   const text = JSON.stringify({ version: 1, environmentId: ENV, threads: { ...bad, good: { ...entry(["A"]), extra: 1 } } })
     .replace('"threads":{', '"threads":{"__proto__":{"changedAt":null,"readAt":1,"sessions":["P"]},');
@@ -159,6 +163,24 @@ test("of two saves of one thread the later read wins the gone mark and the failu
   assert.deepEqual((await load())["t3"], entry(["C"], 2000), "a failure never outranks a later good read");
 }));
 
+test("a gone mark is cleared only by a save whose listing is at least as new as the one that set it", () => withDir(async (dir) => {
+  const load = async () => (await loadSessionMemory(dir, ENV)).threads["t1"];
+  const marked: ThreadMemory = { ...entry(["A"], 1000), gone: true, goneAt: 5000 };
+  await saveSessionMemory(dir, memory({ t1: marked }));
+  // An older listing, or a saver that names none, leaves the mark, also with a later read of its own.
+  await saveSessionMemory(dir, memory({ t1: entry(["A"], 1000) }), new Set(), { listedAt: 4999 });
+  assert.deepEqual(await load(), marked);
+  await saveSessionMemory(dir, memory({ t1: entry(["A", "B"], 6000) }));
+  assert.deepEqual(await load(), { ...entry(["A", "B"], 6000), gone: true, goneAt: 5000 });
+  // A listing as new clears it.
+  await saveSessionMemory(dir, memory({ t1: entry(["A"], 6000) }), new Set(), { listedAt: 5000 });
+  assert.deepEqual(await load(), entry(["A", "B"], 6000));
+  // Two marks: the newer listing's time stays.
+  await saveSessionMemory(dir, memory({ t1: { ...entry([], 6000), gone: true, goneAt: 7000 } }));
+  await saveSessionMemory(dir, memory({ t1: { ...entry([], 6000), gone: true, goneAt: 6500 } }), new Set(), { listedAt: 6500 });
+  assert.equal((await load())?.goneAt, 7000);
+}));
+
 test("concurrent saves lose no ids: each one is written or says it was skipped", () => withDir(async (dir) => {
   const ids = Array.from({ length: 8 }, (_, i) => `S${i}`);
   const save = (i: number): Promise<boolean> => saveSessionMemory(dir, memory({ shared: entry([ids[i]!], i), [`t${i}`]: entry([ids[i]!], i) }));
@@ -210,11 +232,11 @@ test("a save that cannot re-read a file that is there writes nothing", () => wit
   await saveSessionMemory(dir, memory({ t1: entry(["A"]) }));
   const before = await fileText(dir);
   const busy = async (): Promise<string> => { throw Object.assign(new Error("busy"), { code: "EBUSY" }); };
-  assert.equal(await saveSessionMemory(dir, memory({ t2: entry(["B"]) }), new Set(), busy), false);
+  assert.equal(await saveSessionMemory(dir, memory({ t2: entry(["B"]) }), new Set(), { read: busy }), false);
   assert.equal(await fileText(dir), before);
   // no file at all is not a failure to read one, and the lock was released
   const missing = async (): Promise<string> => { throw Object.assign(new Error("gone"), { code: "ENOENT" }); };
-  assert.equal(await saveSessionMemory(dir, memory({ t2: entry(["B"]) }), new Set(), missing), true);
+  assert.equal(await saveSessionMemory(dir, memory({ t2: entry(["B"]) }), new Set(), { read: missing }), true);
   assert.deepEqual(await loadSessionMemory(dir, ENV), memory({ t2: entry(["B"]) }));
 }));
 

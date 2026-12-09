@@ -246,8 +246,9 @@ export async function tidyCommand(args: string[], io: Io, deps: TidyDeps = {}): 
       if (rec.restored.length > 0) io.stderr(`${ui.t("apply.recovered", { n: rec.restored.length })}\n`);
       p = await plan();
     } catch (e) {
-      // Recovery or the plan could not read the state (a journal that is a folder, EACCES): nothing changed. On the
-      // screen the error goes to main's error panel; --json keeps stdout a JSON object naming the error's class only.
+      // Recovery or the plan could not read the state (a journal that is a folder, EACCES): nothing was removed (recovery
+      // may have put some file times back first). On the screen the error goes to main's error panel; --json keeps
+      // stdout a JSON object naming the error's class only.
       if (!json) throw e;
       printJson({ version: 1, dryRun: false, size: await sizeOrNull(), runs: null, journal: null, error: e instanceof Error ? e.name : "Error" });
       return Math.max(describeError(e).code, 1);

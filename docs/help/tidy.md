@@ -48,8 +48,9 @@ way its folder stays. That was not tried on a real placeholder.
   and refuses with exit code 2 without it. `--json` prints the plan, and after `--yes` what was done, with English keys.
   Every object has `size`, what the state folder takes. When another run holds the lock it has `locked: true`, the
   sizes (`size` is null when they cannot be measured) and no plan (`runs` and `journal` null). When the state cannot
-  be read under the lock (the journal is a folder, access is denied), `error` names the error's class and nothing
-  changes.
+  be read under the lock (the journal is a folder, access is denied), `error` names the error's class and tidy removes
+  nothing. Before it reads the state it puts back any file times an earlier stopped run left pending, so that part may
+  already have run.
 - Exit codes: 0 when it is done, when there was nothing to do, after `--dry-run`, and when another t3sm run holds the
   lock (it says so and changes nothing); 1 when a folder could not be removed (close what may be using it and run it
   again), when tidy stopped inside a folder that changed while it ran, or when the journal could not be read

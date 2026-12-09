@@ -30,6 +30,7 @@ import type { AccountConfig, CanonicalTranscript, HarnessId, JournalEntry, Plan,
 import { uuidV5 } from "../../src/core/uuid.ts";
 import { cliT, type CliKey } from "../../src/i18n/cli.ts";
 import { JournalWriteError } from "../../src/ops/quarantine.ts";
+import { StateWriteError } from "../../src/core/config.ts";
 import { logLine, runSyncCycle, type SyncCycleDeps } from "../../src/ops/sync.ts";
 import { heldThreads } from "../../src/ops/threadSessions.ts";
 import { createClaudeAdapter } from "../../src/sources/claude.ts";
@@ -81,6 +82,22 @@ function assertJournalStop(err: unknown, code: Code): void {
   assertShown(d.message, "the message");
   const p = errorParts(err);
   assert.equal(p.title, "error.journal.title");
+  assertInCatalogues(p.title);
+  assertInCatalogues(p.todo);
+  if (p.detail !== null) assertShown(p.detail, "the panel's detail");
+}
+
+/** The stop a state folder that cannot be written causes: StateWriteError, exit 1, the state folder's words, the code kept. */
+function assertStateStop(err: unknown, code: string): void {
+  assert.ok(err instanceof StateWriteError, `StateWriteError, not ${String(err)}`);
+  assert.equal((err as NodeJS.ErrnoException).code, code);
+  assert.equal((err as Error).cause !== undefined, true, "the system error is kept as its cause");
+  const d = describeError(err);
+  assert.equal(d.code, 1);
+  assert.match(d.message, new RegExp(`\\(${code}\\)`));
+  assertShown(d.message, "the message");
+  const p = errorParts(err);
+  assert.equal(p.title, "error.state.title");
   assertInCatalogues(p.title);
   assertInCatalogues(p.todo);
   if (p.detail !== null) assertShown(p.detail, "the panel's detail");
@@ -241,21 +258,21 @@ test("--dry-run: apply and sync with a journal that cannot be written report as 
   }
 }));
 
-test("apply --dry-run with a read-only state folder stops at the lock (it takes the lock to read a consistent state); sync --dry-run takes none and reports", () => withScratch(async (dir) => {
-  for (const code of ["EROFS", "EACCES"] as const) {
+test("apply --dry-run with a read-only state folder or a full disk stops at the lock (it takes the lock to read a consistent state) with the state folder's words, not an unexpected error; sync --dry-run takes none and reports", () => withScratch(async (dir) => {
+  for (const code of ["EROFS", "EACCES", "ENOSPC"] as const) {
     const w = world(join(dir, code));
     const before = w.files();
     const stateRe = new RegExp(`/${code}/state/`);
-    // Nothing can be created in the state folder; what is there still reads.
-    const faults: Fault[] = ["open", "writeFile", "appendFile", "link", "rename"].map((op) => ({ op, path: stateRe, error: errno(code, { syscall: op }) }));
+    // Nothing can be created in the state folder; what is there still reads. A full disk fails the lock's own write
+    // (half of it lands in the lock's temp file, which tryCreate removes).
+    const faults: Fault[] = code === "ENOSPC"
+      ? [faultAt(code, new RegExp(`/${code}/state/lock\\.tmp-[0-9a-f]+$`), "lock")]
+      : ["open", "writeFile", "appendFile", "link", "rename"].map((op) => ({ op, path: stateRe, error: errno(code, { syscall: op }) }));
     let err: unknown = null;
     await withFsFaults(dir, faults, async () => {
       try { await applyPlan(mkPlan(w.items), w.deps({ dryRun: true })); } catch (e) { err = e; }
     });
-    assert.equal((err as NodeJS.ErrnoException | null)?.code, code, "the decision today: the lock cannot be taken, the dry run stops");
-    assert.equal(describeError(err).code, 1);
-    assert.equal(errorParts(err).title, "error.unexpected.title");
-    assertShown(describeError(err).message, "the message");
+    assertStateStop(err, code);
     assert.deepEqual(w.f.calls, [], "before T3 Code is contacted");
     const o = await withFsFaults(dir, faults, () => runSyncCycle(cycleDeps(w, { dryRun: true })));
     assert.equal(o.kind, "dry-run", JSON.stringify(o));
@@ -313,7 +330,7 @@ function planIo(state: string): Io {
 }
 
 for (const code of CODES) {
-  test(`t3sm plan: plan.json cannot be written (${code}): exit 1 with the error; plan.md stays alone in its run folder, so apply takes the newest complete plan; no temp is left`, () => withScratch(async (dir) => {
+  test(`t3sm plan: plan.json cannot be written (${code}): exit 1 with the state folder's words, saying no new plan was saved and apply keeps the previous one; plan.md stays alone in its run folder; no temp is left`, () => withScratch(async (dir) => {
     const w = world(dir);
     await saveConfig(w.state, defaultConfig([{ id: "claudeAgent", home: w.claude, displayName: "Personal", accentColor: null }]), w.dir);
     const older = join(w.state, "runs", "20261101-080000-aaaa");
@@ -327,16 +344,16 @@ for (const code of CODES) {
         await writeFreshPlan(planIo(w.state), { home: w.dir, now: Date.now, connect: async () => withHome(w.f, w.claude), adapters: [adapterOf(w.items)], existsDir: async () => true }, false);
       } catch (e) { err = e; }
     });
-    assert.equal((err as NodeJS.ErrnoException | null)?.code, code);
-    assert.equal(describeError(err).code, 1);
-    assert.equal(errorParts(err).title, "error.unexpected.title");
-    assertInCatalogues("error.unexpected.title");
-    assertShown(describeError(err).message, "the message");
+    assertStateStop(err, code);
+    // Loud: apply keeps taking the newest complete plan (a sync cycle's run folder holds plan.md only, so a folder
+    // without plan.json is normal), and the error says so.
+    assert.match(describeError(err).message, /No new plan was saved/);
+    assert.match(describeError(err).message, /t3sm apply` still uses the previous plan/);
     const runs = readdirSync(join(w.state, "runs")).filter((n) => n !== "20261101-080000-aaaa");
     assert.equal(runs.length, 1);
     const fresh = join(w.state, "runs", runs[0]!);
     assert.deepEqual(readdirSync(fresh).sort(), ["plan.md"], "plan.md written first; no plan.json, no temp");
-    assert.equal(await latestPlan(w.state), join(older, "plan.json"), "the decision today: apply skips the incomplete run folder");
+    assert.equal(await latestPlan(w.state), join(older, "plan.json"), "apply skips the incomplete run folder, as the error said");
     assertSameFiles(runsBefore, snapshot(join(w.state, "runs")), [`${runs[0]}/plan.md`]);
   }));
 }

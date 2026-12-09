@@ -1,8 +1,8 @@
-// Which sessions the listed T3 Code threads hold (spec 2026-12-04): reads the detail of every own Claude thread that the
-// memory (core/t3Sessions.ts) does not know as it is now, DETAIL_CONCURRENCY at a time and committed in batch order
-// (core/ordered.ts), and attaches the remembered ids to the listed threads. A detail that cannot be read leaves its
-// thread unread: it never aborts, and while any listed own thread is unread no session counts as deleted. The threads
-// given are never changed: the list alone still decides what an import wave hides.
+// Which sessions the listed T3 Code threads hold (spec 2026-12-04): reads the detail of every own Claude thread that
+// the memory (core/t3Sessions.ts) does not know as it is now, DETAIL_CONCURRENCY at a time and committed in batch
+// order (core/ordered.ts), and attaches the remembered ids to the listed threads. A detail that cannot be read leaves
+// its thread unread: it never aborts, and while any listed own thread is unread no session counts as deleted. The
+// threads given are never changed: the list alone still decides what an import wave hides.
 
 import { inOrder } from "../core/ordered.ts";
 import { loadSessionMemory, resetEntries, saveSessionMemory, sessionsOfGoneThreads, type ThreadMemory } from "../core/t3Sessions.ts";
@@ -36,6 +36,11 @@ export interface HeldOptions {
   /** Details requested at once (default DETAIL_CONCURRENCY); 1 asks one at a time. */
   concurrency?: number;
   onProgress?: (done: number, total: number) => void;
+  /**
+   * Asked before the reading and at each commit (Ctrl+C, a spent budget, a closed session): once true, nothing more is
+   * requested; the requests already open are committed. The threads not read stay unread, so nothing counts as deleted.
+   */
+  stopped?: () => boolean;
 }
 
 export interface HeldThreads {
@@ -83,7 +88,7 @@ function isBackedOff(entry: ThreadMemory | undefined, t: T3Thread, now: number):
 
 /** The entry without its `gone` mark. */
 function listedAgain(entry: ThreadMemory): ThreadMemory {
-  const { gone: _mark, ...rest } = entry;
+  const { gone: _mark, goneAt: _at, ...rest } = entry;
   return rest;
 }
 
@@ -113,17 +118,17 @@ export async function heldThreads(api: Pick<T3Api, "environmentId" | "threadSess
     if (!o.save || !changed) return;
     // The memory only saves reads: a save that is skipped or fails never stops the command, the threads are read again.
     try {
-      if (await saveSessionMemory(o.dir, remembered(), reset)) changed = false;
+      if (await saveSessionMemory(o.dir, remembered(), reset, { listedAt: o.listedAt })) changed = false;
     } catch { /* as a skipped save */ }
   };
 
-  // A thread this listing lacks is marked gone, so the reset rule counts it once; one listed again loses the mark. An
-  // entry read since the listing started is neither: this list shows nothing about it. Kept in memory only unless
-  // this run saves.
+  // A thread this listing lacks is marked gone, with when the listing started, so the reset rule counts it once; one
+  // listed again loses the mark, unless a later listing set it. An entry read since the listing started is neither:
+  // this list shows nothing about it. Kept in memory only unless this run saves.
   for (const [id, entry] of [...entries]) {
     if (inList.has(id)) {
-      if (entry.gone) remember(id, listedAgain(entry));
-    } else if (!entry.gone && !listed.has(id)) remember(id, { ...entry, gone: true });
+      if (entry.gone && (entry.goneAt === undefined || entry.goneAt <= o.listedAt)) remember(id, listedAgain(entry));
+    } else if (!entry.gone && !listed.has(id)) remember(id, { ...entry, gone: true, goneAt: o.listedAt });
   }
 
   // A thread that never had a provider thread names no session: read without asking.
@@ -144,7 +149,8 @@ export async function heldThreads(api: Pick<T3Api, "environmentId" | "threadSess
     const entry = entries.get(t.id);
     return entry === undefined ? 1 : entry.failed ? 2 : 0;
   };
-  const batch = stale.filter((t) => !backedOff.has(t)).sort((a, b) => rank(a) - rank(b)).slice(0, o.limit ?? stale.length);
+  const batch = o.stopped?.() === true ? []
+    : stale.filter((t) => !backedOff.has(t)).sort((a, b) => rank(a) - rank(b)).slice(0, o.limit ?? stale.length);
 
   let read = 0;
   let answered = 0;
@@ -154,7 +160,7 @@ export async function heldThreads(api: Pick<T3Api, "environmentId" | "threadSess
   // the window; every memory change, clock reading, progress call and save happens at the commit, as one at a time.
   const window = inOrder(batch, o.concurrency ?? DETAIL_CONCURRENCY, (t) => api.threadSessions(t.id));
   try {
-    for await (const settled of window) {
+    for await (const settled of window) try {
       // A request that rejects (its contract says it never does) throws at its commit, as an awaited one did.
       if (!settled.ok) throw settled.error;
       const t = settled.item;
@@ -167,8 +173,9 @@ export async function heldThreads(api: Pick<T3Api, "environmentId" | "threadSess
         remember(t.id, { changedAt: t.changedAt ?? null, readAt: o.now(), sessions: [...new Set([...(entry?.sessions ?? []), ...result.sessionIds])] });
       } else if (result.why !== "gone") { // gone since the list: the next list settles it
         unreadable++;
-        // An existing entry keeps its read time, so this failure never outranks a good read another process saved since.
-        const failed: ThreadMemory = { changedAt: null, readAt: entry?.readAt ?? o.now(), sessions: entry?.sessions ?? [], failed: true };
+        // An existing entry keeps its read time, and a first failure is dated 0 (never read), so this failure never
+        // outranks a good read another process saved since, even one made while this request was on its way.
+        const failed: ThreadMemory = { changedAt: null, readAt: entry?.readAt ?? 0, sessions: entry?.sessions ?? [], failed: true };
         // A failure of the detail itself is dated, with the change time it failed at: not asked again while both hold.
         if ((result.why === "shape" || result.why === "too-large") && typeof t.changedAt === "string") {
           remember(t.id, { ...failed, failedAt: o.now(), failedChangedAt: t.changedAt });
@@ -178,12 +185,15 @@ export async function heldThreads(api: Pick<T3Api, "environmentId" | "threadSess
       if (read % SAVE_EVERY === 0) await save();
       // T3 Code stopped answering: nothing more is sent, and the requests already open are committed (and counted in
       // `read`, so an unattended cycle's cap counts every request made).
-      if (unreachableInARow >= UNREACHABLE_STOP) window.stop();
+      if (unreachableInARow >= UNREACHABLE_STOP || o.stopped?.() === true) window.stop();
+    } catch (e) {
+      // A read or the progress line threw: what was committed is saved now (save never throws), before leaving the
+      // loop waits for the requests still open (their results are not used); then the error goes on.
+      await save();
+      throw e;
     }
   } finally {
-    // Also when a read or the progress line throws: what was committed is kept (save never throws), the error goes on.
-    // Leaving the loop early has already settled the requests still open; their results are not used.
-    await save();
+    await save(); // nothing left to save after a throw: the catch above saved it
   }
 
   const unread = stale.length - answered;

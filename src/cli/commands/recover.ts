@@ -28,6 +28,7 @@ import { SKIP_WORDS } from "../../plan/report.ts";
 import { shownText } from "../../plan/names.ts";
 import { freshPlan, readingLine } from "./plan.ts";
 import { recoverDeletedCommand } from "./recoverDeleted.ts";
+import { newestItem } from "../../ops/deletedSessions.ts";
 import { defaultFolderEnv } from "./apply.ts";
 import { discoverAll, makeEnv } from "./scan.ts";
 import { importProgress, renderApplyResult } from "../applyScreen.ts";
@@ -80,8 +81,9 @@ export function pickRecover(plan: Plan, id: string): RecoverPick {
   if (ids.size === 0) return { ok: false, key: "recover.notFound", vars: { id: shownText(id, 40) } };
   if (ids.size > 1) return { ok: false, key: "recover.ambiguous", vars: { id: shownText(id, 40), n: ids.size } };
   const nativeId = [...ids][0]!;
-  const name = sessionName(items[0]!);
-  const copy = items.find((i): i is CopyItem => i.action.kind === "convert-import" && i.action.uuid === orphanUuid(nativeId));
+  // A fork kept in two accounts plans a copy from each: the newest comes back, the one `recover --deleted` lists.
+  const copy = newestItem(items.filter((i): i is CopyItem => i.action.kind === "convert-import" && i.action.uuid === orphanUuid(nativeId)));
+  const name = sessionName(copy ?? items[0]!);
   if (copy) {
     if (plan.instancesToCreate.some((x) => x.id === copy.action.instanceId)) return { ok: false, key: "recover.needsInstance", vars: { name } };
     return { ok: true, item: copy, name };

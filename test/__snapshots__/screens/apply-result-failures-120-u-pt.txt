@@ -1,7 +1,7 @@
 ╭─ ! 6 importadas, 6 não foram importadas ───────────────────────────────────╮
 │ Importadas      6                                                          │
 │ Não importadas  6                                                          │
-│ Próxima vez     1 (em uso, alteradas ou bloqueadas)                        │
+│ Próxima vez     1 (em uso, alteradas ou impossíveis de ler agora)          │
 │ Retidas         2                                                          │
 │ Execução        20261115-093125-c3d4                                       │
 │ Desfazer        t3sm rollback --run 20261115-093125-c3d4 --archive-threads │

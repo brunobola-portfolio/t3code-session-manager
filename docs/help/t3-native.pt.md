@@ -16,8 +16,10 @@ isto basta a permissão `orchestration:read`, que o t3sm já pede.
 
 - O `t3sm plan`, `sync`, `start`, `recover`, `merge` e `cloud pull` guardam o que leem. O `sync --dry-run`, o
   `recover --dry-run`, o `recover --deleted`, o `cloud pull --dry-run`, o `projects` e um `merge` que só lista leem o
-  que falta e não guardam nada. O `doctor` e o `apply --dry-run` não leem nenhuma: usam o que está guardado. O
-  `apply` também, e só volta a ler antes de escrever a cópia de uma conversa cuja thread desapareceu.
+  que falta e não guardam nada. O `apply --dry-run` não lê nenhuma: usa o que está guardado. O
+  `apply` também, e só volta a ler antes de escrever a cópia de uma conversa cuja thread desapareceu. O `doctor`
+  também usa o que está guardado e não guarda nada; só quando uma cópia que o t3sm escreveu ainda não tem par e há
+  uma thread por ler é que lê, no máximo, 40 detalhes.
 - Na primeira vez pode haver muitas para ler. Um `sync` sem supervisão (o de segundo plano) lê no máximo 100 por
   ciclo, por isso demora vários ciclos. O `t3sm status` diz quantas faltam ler, ou não foi possível ler.
 - Uma conversa cujos detalhes o t3sm não consegue interpretar, ou que são grandes demais, não volta a ser pedida até

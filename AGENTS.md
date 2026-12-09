@@ -56,6 +56,8 @@ and the other agents' folders from the home folder, so `T3SM_HOME` alone still r
   `screen.ts` / `applyScreen.ts` / `failures.ts` / `ui.ts` (the command screens on the UI kit), `errors.ts` (error to
   exit code and user message, drawn as a panel). `commands/tidy.ts` is `t3sm tidy` (guide: `docs/help/tidy.md`).
   `commands/recoverDeleted.ts` is `t3sm recover --deleted` (read-only; `recover.ts` dispatches to it).
+  `commands/stats.ts` is `t3sm stats` (read-only; the data is `ops/stats.ts`). `locked.ts` is what a writing command
+  says and exits with when another run holds the lock.
 - `src/assistant/`: the guided set-up (`t3sm start`): `steps.ts` (the 12 steps, the decisions gate, `resumePoint`),
   `core.ts` (context, questions, step header), `runner.ts`, `deps.ts` (the real dependencies), its own catalogues
   (`messages.en.ts`, `messages.pt.ts`).
@@ -75,18 +77,22 @@ and the other agents' folders from the home folder, so `T3SM_HOME` alone still r
   `t3Sessions.ts` (`<state>/t3-sessions.json`: the sessions T3 Code's threads have named, ids and times only,
   plus a mark for a failed read and a mark for a thread T3 Code no longer lists; merged on save under its own lock; reset detection), `lock.ts`, `fsutil.ts`
   (`atomicWrite`, `publishNoClobber`), `config.ts`, `activity.ts` (the 10-minute and 30-day windows), `glob.ts`,
-  `uuid.ts`, `pid.ts`, `version.ts` (install stamp: what build an install root holds),
+  `uuid.ts`, `pid.ts`, `semver.ts` (release versions; a prerelease is not one), `version.ts` (install stamp: what build an install root holds),
   `sysroot.ts` (Windows programs by their absolute System32 path, never a bare name), `stateSize.ts` (what each part of
   the state folder takes: one `lstat` walk, links count 0 and are never followed; `MB`, `SizeFs`).
 - `src/sources/`: one adapter per agent (`claude`, `codex`, `pi` native; `opencode` convert), `types.ts`
   (`SourceAdapter`, `Env`, adapter errors), `registry.ts`, shared JSONL scanning and discovery cache (`cache.ts`: the
-  50 MB ceiling, which drops the oldest entries of a cache it saves and records `evicted` for `status`).
-- `src/plan/`: `planner.ts` (one action per session), `ownership.ts` (which account owns a copy or a project),
-  `dedupe.ts` (mirror copies), `report.ts` (`plan.md` and summaries).
+  50 MB ceiling, which drops the oldest entries of a cache it saves and records `evicted` for `status`),
+  `claudeUi.ts` (what a Claude user record shows, as T3 Code's importer reads it), `flatten.ts` (tool calls as text for
+  the convert readers).
+- `src/plan/`: `planner.ts` (one action per session), `categories.ts` (where a session goes by its folder: import,
+  skip or rehome), `ownership.ts` (which account owns a copy or a project),
+  `dedupe.ts` (mirror copies), `report.ts` (`plan.md` and summaries), `html.ts` (`plan --html`, one self-contained page).
 - `src/apply/`: `apply.ts` (orchestration; `applyTypes.ts` its deps and result, `checks.ts` the read-only checks,
   `rehomeFolders.ts`, `projects.ts`, `steps.ts` write-phase helpers), `importer.ts` (waves: bump, park, scan, import,
   restore, verify; `exposure.ts` what T3 Code could import, `budget.ts` its metadata budget, `restore.ts` putting file
-  times back, `busy.ts`), `waves.ts`, `materialize.ts` and `claudeWriter.ts` (converted transcripts).
+  times back, `busy.ts`), `waves.ts`, `materialize.ts` and `claudeWriter.ts` (converted transcripts),
+  `copyTranscript.ts` (`faithfulCopy`: the faithful copy for a folder T3 Code refuses).
 - `src/ops/`: `accounts`, `discoverAccounts`, `doctor` (`doctorCheck` a check and its wording, `doctorChecks`,
   `doctorDeps`), `merge` (`mergeBranch`, `mergeCache`), `revision` (the write, import and swap steps merge and follow
   share), `follow` (rehome copies follow their original), `quarantine` (and dedupe), `rollback` (`rollbackTypes`,
@@ -96,7 +102,8 @@ and the other agents' folders from the home folder, so `T3SM_HOME` alone still r
   `refusedCopies` (the copies t3sm wrote that T3 Code did not take: pure, from the journal, the threads and one file
   check per copy; doctor's `refused-copies` check, the plan and sync records and `status` use it), `sync`,
   `watch` (the watcher, its single-instance endpoint, token and heartbeat), `watcherControl` (`stopWatcher`: the stop
-  request, then a verified pid), `successor` (starting the next watcher), `notify`, `plugin`, `elevated`,
+  request, then a verified pid), `successor` (starting the next watcher), `notify`, `plugin`, `elevated`, `errorCodes` (error to exit code and plain
+  message for logs and `--json`; `cli/errors.ts` draws the panel), `stats` (the data of `t3sm stats`),
   `watcherHealth` (the watcher's state from its heartbeat: one classification for `status` and `doctor`),
   `syncStatus`, `syncRetry` (the one retry of a transient failure in a background cycle), `tmpLeftovers` (doctor's old `.tmp` files), `seen` (what a sync cycle or a plan saw, as `status` reads it), `schedule`, `update` (install kind, the release spec, the git/npm runner), `updater` (the update engine:
   install, restart, health check, rollback), `autoUpdate` (the watcher's daily check; it starts `t3sm update --auto-run`
@@ -112,7 +119,8 @@ and the other agents' folders from the home folder, so `T3SM_HOME` alone still r
 - `scripts/release.js` (`--check`, version bump), `scripts/build-assets.js` (all README art, deterministic),
   `scripts/build.js` (`npm run build`: dist/ by stripping types with Node alone; no TypeScript needed, so a global
   install from git works), `scripts/bench.js` (`npm run bench`: the benchmark) with `scripts/benchCorpus.js` (its
-  seeded synthetic corpus, child environment and table; guide in CONTRIBUTING.md).
+  seeded synthetic corpus, child environment and table; guide in CONTRIBUTING.md), `scripts/live-all.js`
+  (`npm run live:all`) with `scripts/liveAll.js` (its pure decisions).
 - `src/cloud/`: `t3sm cloud` (user guide: `docs/help/cloud.md`): `client.ts` (the user's `claude` child and its
   control requests), `decode.ts` (strict decoders), `transcript.ts` (cloud entries to a local transcript),
   `checkout.ts` (clone, branch, worktree), `state.ts` (where each session stands), `list.ts` (what `t3sm cloud`

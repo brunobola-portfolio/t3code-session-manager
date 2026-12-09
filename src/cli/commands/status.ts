@@ -536,10 +536,10 @@ export async function collectStatus(dir: string, home: string, d: Required<Statu
   }
   if (na?.reason === "over-limit") items.push(item("needs-you", "attention:over-limit", (w) => shownText(attentionText(na, w.lang), 300), shownText(na.command, 200), shownText(na.detail, 300)));
 
-  // Sessions are named by their project folder (a folder name, never its path) and a short id.
+  // Sessions are named by their project folder (a folder name, never its path, any address in it masked) and a short id.
   const nameOf = (x: SeenSession): string => {
     const id = `${shownText(x.harness, 20)} ${shownText(x.nativeId.slice(0, 8), 8)}`;
-    return x.folder === null ? id : `${shownText(x.folder, 60)} (${id})`;
+    return x.folder === null ? id : `${shownText(maskAddressesIn(shownText(x.folder)), 60)} (${id})`;
   };
   // Only sessions the view still tries to import (one deleted since, or nothing looked at all, is nothing to act on). A
   // session skipped for a reason other than a failure (started in T3 Code, already in T3 Code, in use, ...) is not

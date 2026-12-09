@@ -16,8 +16,10 @@ longer lists (no titles, paths or content), in `t3-sessions.json` in its state f
 
 - `t3sm plan`, `sync`, `start`, `recover`, `merge` and `cloud pull` remember what they read. `sync --dry-run`,
   `recover --dry-run`, `recover --deleted`, `cloud pull --dry-run`, `projects` and a `merge` that only lists read what
-  is missing and save nothing. `doctor` and `apply --dry-run` read none: they use what is remembered. `apply` does
-  too, and reads again only before it writes a copy of a conversation whose thread is gone.
+  is missing and save nothing. `apply --dry-run` reads none: it uses what is remembered. `apply` does
+  too, and reads again only before it writes a copy of a conversation whose thread is gone. `doctor` uses what is
+  remembered too, and saves nothing; only when a copy t3sm wrote is still unmatched and some thread is unread does it
+  read at most 40 details.
 - The first time there can be many to read. An unattended `sync` (the background one) reads at most 100 per cycle, so
   it takes several cycles. `t3sm status` says how many are still to read, or could not be read.
 - A conversation whose details t3sm cannot understand, or that are too large, is not asked for again until it changes

@@ -51,21 +51,39 @@ function newestFirst(a: DeletedSession, b: DeletedSession): number {
 }
 
 /**
- * One row per `nativeId` skipped `deleted-in-t3` (the first item seen wins), newest first, each with its transcript's
+ * Of the items of one session (a fork kept in two accounts: both copies are planned), the one whose `updatedAt` is the
+ * newest; a tie, or an unparseable date, keeps the first seen. `t3sm recover <id>` brings back this one and
+ * `recover --deleted` names it, so the row and the copy agree.
+ */
+export function newestItem<T extends PlanItem>(items: readonly T[]): T | undefined {
+  let best: T | undefined;
+  let bestAt = -Infinity;
+  for (const item of items) {
+    const at = Date.parse(item.session.updatedAt);
+    if (best === undefined || (!Number.isNaN(at) && at > bestAt)) {
+      best = item;
+      bestAt = Number.isNaN(at) ? -Infinity : at;
+    }
+  }
+  return best;
+}
+
+/**
+ * One row per `nativeId` skipped `deleted-in-t3` (newestItem of its items), newest first, each with its transcript's
  * title. A title read that throws or gives "" leaves that row's title null; the row stays.
  */
 export async function listDeleted(
   plan: Pick<Plan, "items" | "t3Sessions">,
   o: { title?: (file: string) => Promise<string | null> } = {},
 ): Promise<DeletedList> {
-  const seen = new Set<string>();
-  const picked: PlanItem[] = [];
+  const byId = new Map<string, PlanItem[]>();
   for (const item of plan.items) {
     if (item.action.kind !== "skip" || item.action.reason !== "deleted-in-t3") continue;
-    if (seen.has(item.session.nativeId)) continue;
-    seen.add(item.session.nativeId);
-    picked.push(item);
+    const g = byId.get(item.session.nativeId);
+    if (g) g.push(item);
+    else byId.set(item.session.nativeId, [item]);
   }
+  const picked = [...byId.values()].map((g) => newestItem(g)!);
   const read = o.title ?? defaultTitle;
   const sessions: DeletedSession[] = [];
   for await (const r of inOrder(picked, TITLE_CONCURRENCY, (item) => read(item.session.file.path), { retryAlone: isFileHandleLimit })) {

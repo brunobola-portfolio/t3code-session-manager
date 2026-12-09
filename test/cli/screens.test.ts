@@ -260,6 +260,9 @@ test("panels at 40 columns never cut a label; short values leave the labels thei
   const p = result(pt(40));
   assert.match(p, /^│ Não importadas  6 +│$/m);
   assert.match(result(pt(80)), /6 importadas, 6 não foram importadas/, "Portuguese plurals");
+  // Deferred covers a file another program holds and one that cannot be read now (EBUSY, EPERM, EACCES), not only a lock.
+  assert.match(result(en(80)), /Next run +1 \(in use, changed or could not be read now\)/);
+  assert.match(result(pt(80)), /Próxima vez +1 \(em uso, alteradas ou impossíveis de ler agora\)/);
   const one = renderApplyResult(pt(80), {
     status: "partial", runId: "r1", imported: 1, failed: 1, converted: 0, deferred: 0, deferredInUse: 0, heldRoots: [], held: [], alreadyInT3: 0,
     restoreErrors: [], unverified: 0, parked: 0, recovered: null, failures: [],

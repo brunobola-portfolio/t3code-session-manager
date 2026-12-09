@@ -2,7 +2,7 @@
 // Lives under ops/ so the operations (doctor, sync) use it without importing the CLI; src/cli/errors.ts draws the panel.
 import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
-import { ConfigError } from "../core/config.ts";
+import { ConfigError, StateWriteError } from "../core/config.ts";
 import { RpcClosed, RpcError, RpcTimeout, ShapeError, T3AuthError, T3HttpError, T3Incompatible, T3NotRunning, redact } from "../t3/errors.ts";
 import { InstanceHomeDrift } from "./accounts.ts";
 import { ApplyRefusal } from "../apply/apply.ts";
@@ -29,7 +29,7 @@ export const lostContact = (e: unknown): e is Error => e instanceof RpcClosed ||
 export function describeError(e: unknown): { code: number; message: string } {
   if (e instanceof T3NotRunning) return { code: 3, message: "T3 Code is not running. Open it from the Start menu and try again." };
   if (e instanceof T3Incompatible || e instanceof ShapeError) return { code: 4, message: e.message };
-  if (e instanceof JournalWriteError) return { code: 1, message: e.message };
+  if (e instanceof JournalWriteError || e instanceof StateWriteError) return { code: 1, message: e.message };
   // These name files (config.json, an account's folder): the home folder is shown as ~.
   if (e instanceof ConfigError || e instanceof InstanceHomeDrift || e instanceof ApplyRefusal) return { code: 2, message: redactUnexpected(e.message) };
   if (e instanceof T3AuthError) return { code: 1, message: `${e.message}${e.hint ? `\n${e.hint}` : ""}` };

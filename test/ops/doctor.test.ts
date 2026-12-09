@@ -1285,7 +1285,7 @@ test("journal-damaged-lines: ok when every line reads; information (not a warnin
   assert.equal(by((await runDoctor(none.deps)).checks, "journal-damaged-lines")!.message, "not checked");
 });
 
-test("journal-damaged-lines: an unreadable line never makes doctor's result worse (no callout, no warning count, exit 0)", async () => {
+test("journal-damaged-lines: an unreadable line never makes doctor's result worse (an info callout with no fix to follow, no warning count, the verdict stays Ready)", async () => {
   const { renderDoctor } = await import("../../src/cli/commands/doctor.ts");
   const { makeCliUi } = await import("../../src/cli/ui.ts");
   const en = makeCliUi({ color: 0, unicode: true, isTTY: false, columns: 200 }, "en");
@@ -1295,7 +1295,7 @@ test("journal-damaged-lines: an unreadable line never makes doctor's result wors
   assert.ok(screen.includes("2 journal lines cannot be read and are skipped."), "the row says it in full");
   assert.match(screen, /Ready/);
   assert.ok(!/warning/i.test(screen), screen);
-  assert.ok(!screen.includes("What to do"), "no callout below the table");
+  assert.ok(!screen.includes("What to do"), "the callout below the table has no fix line");
 });
 
 test("journal-damaged-lines on a real journal: a cut last line counts, a garbage middle line counts, a clean journal does not; nothing is written", async () => {
@@ -2195,13 +2195,58 @@ test("refused-copies: more changed threads than doctor reads -> info, no path, n
   assert.ok(!en.includes("warning"), "information never counts as a warning");
 });
 
-test("refused-copies: T3 Code too slow to describe the changed threads -> the unsure note, not a timed-out warning", async () => {
+/** A threadSessions whose requests stay open until `answerAll`; `started` lists every request, in order. */
+function heldOpen() {
+  const started: string[] = [];
+  const open: Array<() => void> = [];
+  const threadSessions = (id: string) => new Promise((resolve) => {
+    started.push(id);
+    open.push(() => resolve({ ok: true, sessionIds: [] }));
+  });
+  /** Answers what is open, one event-loop turn at a time: until `until` settles, else for 1000 turns. */
+  const answerAll = async (until?: Promise<unknown>): Promise<void> => {
+    let settled = false;
+    until?.then(() => { settled = true; }, () => { settled = true; });
+    for (let turn = 0; until ? !settled : turn < 1000; turn++) {
+      if (turn > 1_000_000) throw new Error("doctor did not end");
+      open.splice(0).forEach((go) => go());
+      await new Promise<void>((r) => setImmediate(r));
+    }
+  };
+  return { started, threadSessions, answerAll, open: () => open.length };
+}
+
+test("refused-copies: T3 Code too slow to describe the changed threads -> the unsure note, not a timed-out warning; no detail is asked after", async () => {
   const { entries } = await copyRun([COPY_A]);
-  const f = refusedDeps({ entries, threads: [CODEX_THREAD, ownThread("own-1")], checkTimeoutsMs: { "refused-copies": 400 } });
-  (f.api as unknown as Record<string, unknown>).threadSessions = () => new Promise(() => {});
+  const f = refusedDeps({ entries, threads: [CODEX_THREAD, ...Array.from({ length: 10 }, (_, i) => ownThread(`own-${i}`))], checkTimeoutsMs: { "refused-copies": 400 } });
+  const h = heldOpen();
+  (f.api as unknown as Record<string, unknown>).threadSessions = h.threadSessions;
   const c = by((await runDoctor(f.deps)).checks, "refused-copies")!;
   assert.equal(c.status, "info");
-  assert.equal(c.message, "1 copy t3sm wrote may not be in T3 Code; t3sm cannot be sure while 1 T3 Code conversation is unread");
+  assert.equal(c.message, "1 copy t3sm wrote may not be in T3 Code; t3sm cannot be sure while 10 T3 Code conversations are unread");
+  // The requests still open answer after the budget ran out and the session was revoked: nothing more is asked.
+  const before = h.started.length;
+  assert.ok(before <= 4, `${before} asked at once`);
+  await h.answerAll();
+  assert.equal(h.started.length, before, "no detail asked once the budget ran out");
+});
+
+test("refused-copies: Ctrl+C while doctor reads thread details revokes the session and asks for no more details", async () => {
+  const { entries } = await copyRun([COPY_A]);
+  const { EventEmitter } = await import("node:events");
+  const signals = new EventEmitter();
+  const exits: number[] = [];
+  const f = refusedDeps({ entries, threads: [CODEX_THREAD, ...Array.from({ length: 10 }, (_, i) => ownThread(`own-${i}`))], signals, exit: (code: number) => { exits.push(code); } });
+  const h = heldOpen();
+  (f.api as unknown as Record<string, unknown>).threadSessions = (id: string) => {
+    if (h.started.length === 0) signals.emit("SIGINT"); // Ctrl+C as the first detail is asked for
+    return h.threadSessions(id);
+  };
+  const done = runDoctor(f.deps);
+  await h.answerAll(done);
+  assert.deepEqual(exits, [130]);
+  assert.ok(f.calls.includes("close"), "the session is revoked");
+  assert.ok(h.started.length <= 4, `${h.started.length} details asked after Ctrl+C`);
 });
 
 test("refused-copies: a changed thread T3 Code cannot describe -> info naming it unreadable, not unread, in both languages", async () => {

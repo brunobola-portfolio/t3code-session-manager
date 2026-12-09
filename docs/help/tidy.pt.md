@@ -51,7 +51,9 @@ O `--runs` ou o `--journal` limita o tidy a um passo.
   o que foi feito, com chaves em inglês. Todos os objetos têm `size`, o que a pasta de estado ocupa. Quando outra
   execução tem o bloqueio, o objeto tem `locked: true`, os tamanhos (`size` fica null quando não se podem medir) e
   nenhum plano (`runs` e `journal` a null). Quando o estado não se pode ler com o bloqueio (o diário é uma pasta, o
-  acesso é recusado), `error` diz a classe do erro e nada muda.
+  acesso é recusado), `error` diz a classe do erro e o tidy não remove
+  nada. Antes de ler o estado, repõe as horas de ficheiros que uma execução interrompida deixou pendentes, por isso
+  esse passo pode já ter corrido.
 - Códigos de saída: 0 quando acabou, quando não havia nada a fazer, depois de `--dry-run`, e quando outra execução do
   t3sm tem o bloqueio (diz-o e não muda nada); 1 quando uma pasta não pôde ser removida (fecha o que a possa estar a
   usar e corre outra vez), quando o tidy parou dentro de uma pasta que mudou enquanto corria, ou quando o diário não

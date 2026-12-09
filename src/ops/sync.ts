@@ -12,7 +12,8 @@
 //   - never overrides a per-project default the user chose in T3 (only new or default-less projects get one);
 //   - more than config.sync.maxUnattendedImports pending imports: nothing is written ("run `t3sm apply` once"), so the
 //     first big import always happens with someone watching;
-//   - a cycle with nothing to write writes nothing (no journal entry, no run folder, no unchanged discovery cache);
+//   - a cycle with nothing to write adds no journal entry, run folder or unchanged discovery cache (it can still save
+//     the thread memory, the sync look and the log lines of a reset or a failure);
 //   - honours the organize decisions and never asks (spec 4.7, safety invariant 13): sessions of a category nobody has
 //     answered yet are not imported (counted per question, `needsAttention: undecided`); a copy from a folder T3 Code
 //     refuses is written only to a destination that already exists in T3 (the General folder is never created here,
@@ -903,7 +904,9 @@ function baseLogLine(o: CycleOutcome, at: number): string {
 
 /** Compact result for the heartbeat file (sync-status.json `lastResult`): counts, the run id and held names; never a path. */
 export function resultSummary(o: CycleOutcome): Record<string, unknown> {
-  if (o.kind === "t3-down" || o.kind === "locked") return { outcome: o.kind };
+  if (o.kind === "locked") return { outcome: o.kind };
+  // A lost contact keeps where and why, as the error branch below and the log line do.
+  if (o.kind === "t3-down") return { outcome: o.kind, ...(o.lost ? { step: o.lost.step, reason: o.lost.reason } : {}) };
   if (o.kind === "over-limit") return { outcome: o.kind, pending: o.pending, limit: o.limit };
   if (o.kind === "error") {
     const cause = authCause(o.error);

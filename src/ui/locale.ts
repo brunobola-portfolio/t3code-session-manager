@@ -48,13 +48,14 @@ const GB = MB * KB;
 /**
  * A size in bytes, base 1024: "0 KB" for nothing, "1 KB" for anything under a KB, whole KB under a MB ("1,023 KB"),
  * whole MB under a GB, and from a GB one decimal ("4.5 GB", Portuguese "4,5 GB"). The whole part is grouped like Fmt.n.
+ * A size that rounds to 1,024 of a unit is shown in the next one ("1 MB", "1.0 GB").
  */
 export function formatSize(bytes: number, lang: Lang): string {
   const pt = lang === "pt";
   if (!(bytes > 0)) return "0 KB";
   if (bytes < KB) return "1 KB";
-  if (bytes < MB) return `${groupDigits(bytes / KB, pt)} KB`;
-  if (bytes < GB) return `${groupDigits(bytes / MB, pt)} MB`;
+  if (Math.round(bytes / KB) < KB) return `${groupDigits(bytes / KB, pt)} KB`;
+  if (Math.round(bytes / MB) < KB) return `${groupDigits(bytes / MB, pt)} MB`;
   const [whole = "0", decimal = "0"] = (bytes / GB).toFixed(1).split(".");
   return `${groupDigits(Number(whole), pt)}${pt ? "," : "."}${decimal} GB`;
 }

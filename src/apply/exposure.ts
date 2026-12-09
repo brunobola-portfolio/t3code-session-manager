@@ -10,7 +10,7 @@ import { ACTIVE_WINDOW_MS } from "../sources/types.ts";
 import { inImportWindow, isActive } from "../core/activity.ts";
 import { pendingMtimePaths } from "../core/journal.ts";
 import { statSafe } from "../core/fsutil.ts";
-import { encodeClaudeProjectDir, normalizeCwd, pathKey, pathKey as pathKeyOf } from "../core/paths.ts";
+import { CLAUDE_DIR_MAX, encodeClaudeProjectDir, normalizeCwd, pathKey, pathKey as pathKeyOf } from "../core/paths.ts";
 import { linkedWorktreesOf, mainCheckoutOf } from "../core/worktree.ts";
 import { readClaudeNativeId } from "../sources/claude.ts";
 import type { ProviderInstanceInfo } from "../t3/api.ts";
@@ -210,7 +210,7 @@ export function exposureOf(items: PlanItem[], providers: ProviderInstanceInfo[],
 /**
  * Wave-time listing of a root's transcripts (its linked worktrees' too), for files created after planning. Claude:
  * `<home>/projects/<encoded root>/*.jsonl` in every Claude instance home (the encoded folder matched case-insensitively on Windows and macOS, so
- * drive-letter case variants are included), each under the id T3 imports it as (claudeNativeId: `knownId` for files
+ * drive-letter case variants are included; a name cut at CLAUDE_DIR_MAX by its prefix and any hash), each under the id T3 imports it as (claudeNativeId: `knownId` for files
  * discovery already read, else the file is streamed once). Codex / Pi: `rediscover` (the adapters' cached
  * discovery), at most once per wave, filtered to that cwd.
  */
@@ -226,11 +226,23 @@ export function liveExposure(
     const out: ExposedTranscript[] = [];
     const roots = [root, ...await linkedWorktreesOf(root)];
     const want = new Map<string, string>(); // encoded folder -> the cwd it stands for
+    // A name past CLAUDE_DIR_MAX ends in a hash of the cwd as Claude Code spelled it (`c:` or `C:`): matched by its
+    // cut prefix and any hash. Another long project with the same prefix may be listed too: parking it is journaled
+    // and restored, so that is harmless.
+    const wantLong = new Map<string, string>(); // first CLAUDE_DIR_MAX characters plus "-" -> the cwd
     for (const r of roots) {
-      const enc = encodeClaudeProjectDir(normalizeCwd(r, platform));
+      const enc = encodeClaudeProjectDir(normalizeCwd(r, platform), platform);
       const w = fold ? enc.toLowerCase() : enc;
       if (!want.has(w)) want.set(w, r);
+      const pre = w.slice(0, CLAUDE_DIR_MAX + 1);
+      if (w.length > CLAUDE_DIR_MAX && !wantLong.has(pre)) wantLong.set(pre, r);
     }
+    const match = (d: string): string | undefined => {
+      const k = fold ? d.toLowerCase() : d;
+      const exact = want.get(k);
+      if (exact !== undefined || k.length <= CLAUDE_DIR_MAX + 1) return exact;
+      return /^[0-9a-z]+$/.test(k.slice(CLAUDE_DIR_MAX + 1)) ? wantLong.get(k.slice(0, CLAUDE_DIR_MAX + 1)) : undefined;
+    };
     for (const p of getProviders()) {
       if (p.driver !== "claudeAgent") continue;
       // T3 reports no home for an implicit instance it has not resolved: the config account of that id names it.
@@ -242,7 +254,7 @@ export function liveExposure(
       const projects = join(home, "projects");
       const dirs = await readdir(projects).catch(() => [] as string[]);
       for (const d of dirs) {
-        const cwd = want.get(fold ? d.toLowerCase() : d);
+        const cwd = match(d);
         if (cwd === undefined) continue;
         for (const f of await readdir(join(projects, d)).catch(() => [] as string[])) {
           if (!f.endsWith(".jsonl")) continue;

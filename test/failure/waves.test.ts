@@ -90,7 +90,9 @@ async function assertSecondRunFinishes(w: World, run: () => Promise<void>): Prom
   await run();
   const es = await assertJournalComplete(w);
   for (const i of w.items) assert.ok(w.f.threads.has(threadOf(i)), `${i.session.nativeId} is in T3 Code`);
-  assert.equal(w.f.threads.size, w.items.length, "one thread per session: nothing imported twice");
+  // The fake keys threads by their deterministic id, so a second import of one session would overwrite, not add: the
+  // exact set of ids (no stray thread) is checked here and "imported once" in the journal below.
+  assert.deepEqual([...w.f.threads.keys()].sort(), w.items.map(threadOf).sort(), "one thread per session, and no other");
   assertImportedOnce(es, w.items, true);
   const bumpedNow = es.slice(n).flatMap((e) => (e.t === "mtime-bump" ? e.files.map((x) => x.path) : []));
   for (const i of w.items) {

@@ -520,6 +520,7 @@ test("runSyncCycle: a T3AuthError that says T3 Code did not answer is t3-down wi
     const o = await runSyncCycle(e.deps([], { connect: async () => { throw new T3AuthError("no answer", { step, reason }); } }));
     assert.deepEqual(o, { kind: "t3-down", lost: { step, reason } }, `${step}/${reason}`);
     assert.equal(logLine(o, at), `2026-11-11T12:00:00.000Z t3-down step=${step} reason=${reason}`);
+    assert.deepEqual(resultSummary(o), { outcome: "t3-down", step, reason }, "the heartbeat keeps the step and reason too");
     assert.ok(!existsSync(join(e.state, "sync-status.json")), "a lost contact is not observed: nothing recorded");
   }
 });
@@ -542,6 +543,7 @@ test("runSyncCycle: T3 Code not running is t3-down without a lost cause", async 
   assert.deepEqual(o, { kind: "t3-down" });
   assert.ok(!("lost" in o));
   assert.equal(logLine(o, Date.UTC(2026, 10, 11, 12, 0, 0)), "2026-11-11T12:00:00.000Z t3-down");
+  assert.deepEqual(resultSummary(o), { outcome: "t3-down" });
 });
 
 test("runSyncCycle: a system error code is logged as errno=<CODE> after the class name; free text and odd codes are not", async () => {
@@ -580,6 +582,10 @@ test("summaryLines: held sessions are reported, not aborted; over-limit explains
     "1 session waits for `t3sm accounts --apply`.",
     "2 sessions failed before; `t3sm apply` retries them.",
   ]);
+  // Deferred past the held ones: a file another program holds or one that cannot be read now, not only a lock.
+  const more = { ...counts, deferred: 5 };
+  assert.equal(summaryLines({ kind: "ok", runId: "r1", counts: more })[0], "Imported 4, failed 0, deferred 2 (in use, changed or could not be read now; next cycle). Run r1.");
+  assert.equal(summaryLines({ kind: "ok", runId: "r1", counts: more }, Date.now(), { lang: "pt" })[0]!.split(". ")[0], "Importadas 4, falharam 0, adiadas 2 (em uso, alteradas ou impossíveis de ler agora; próximo ciclo)");
   assert.deepEqual(summaryLines({ kind: "noop", runId: null, counts: zeroCounts() }), ["Nothing to import."]);
   assert.deepEqual(summaryLines({ kind: "over-limit", pending: 3806, limit: 200 }), ["3806 sessions pending; run `t3sm apply` once to import them."]);
 });

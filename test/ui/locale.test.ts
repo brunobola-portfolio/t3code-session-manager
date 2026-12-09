@@ -94,6 +94,18 @@ test("formatSize: whole KB under a MB, whole MB under a GB, one decimal from a G
   assert.equal(formatSize(2 ** 42, "pt"), "4 096,0 GB");
 });
 
+test("formatSize: a size that rounds up to the next unit is shown in it, never as 1,024 of the smaller one", () => {
+  const MB = 1024 * 1024, GB = MB * 1024;
+  assert.equal(formatSize(MB - 1, "en"), "1 MB");
+  assert.equal(formatSize(MB - 1, "pt"), "1 MB");
+  assert.equal(formatSize(MB - 512, "en"), "1 MB");
+  assert.equal(formatSize(MB - 513, "en"), "1,023 KB");
+  assert.equal(formatSize(GB - 1, "en"), "1.0 GB");
+  assert.equal(formatSize(GB - 1, "pt"), "1,0 GB");
+  assert.equal(formatSize(GB - MB / 2, "en"), "1.0 GB");
+  assert.equal(formatSize(GB - MB / 2 - 1, "en"), "1,023 MB");
+});
+
 test("Fmt.size delegates to formatSize in the Fmt's language", () => {
   assert.equal(pt.size(4.5 * 2 ** 30), "4,5 GB");
   assert.equal(en.size(4.5 * 2 ** 30), "4.5 GB");

@@ -1231,6 +1231,42 @@ test("liveExposure: new transcripts of the root's linked worktrees are listed to
   assert.deepEqual(out.map((x) => x.nativeId), [id]);
 });
 
+test("liveExposure: a long project folder Claude Code named from a lower-case drive (another hash) is still listed", async () => {
+  const { liveExposure } = await import("../../src/apply/apply.ts");
+  const { encodeClaudeProjectDir, CLAUDE_DIR_MAX } = await import("../../src/core/paths.ts");
+  const t = tempHome();
+  const ROOT = `C:/work/${"a".repeat(195)}`; // encodes past CLAUDE_DIR_MAX: cut, then a hash of the path
+  // Claude Code hashes process.cwd() as spelled; started from `c:\work\...` its folder carries another hash.
+  const theirs = encodeClaudeProjectDir(`c:/work/${"a".repeat(195)}`, "win32");
+  const ours = encodeClaudeProjectDir(ROOT, "win32");
+  assert.ok(ours.length > CLAUDE_DIR_MAX && theirs.slice(CLAUDE_DIR_MAX) !== ours.slice(CLAUDE_DIR_MAX), "the hashes differ");
+  const id = "66666666-6666-4666-8666-666666666666";
+  const dir = join(t.home, ".claude", "projects", theirs);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${id}.jsonl`), JSON.stringify({ type: "user", cwd: "c:\\work\\" + "a".repeat(195), sessionId: id, message: { role: "user", content: "hi" } }) + "\n");
+  // Another long project whose first CLAUDE_DIR_MAX characters differ is not listed.
+  const other = encodeClaudeProjectDir(`C:/work/${"b".repeat(195)}`, "win32");
+  mkdirSync(join(t.home, ".claude", "projects", other), { recursive: true });
+  writeFileSync(join(t.home, ".claude", "projects", other, "77777777-7777-4777-8777-777777777777.jsonl"), "{}\n");
+  const out = await liveExposure(() => [inst("claudeAgent", join(t.home, ".claude"))], "win32")(ROOT, 1);
+  assert.deepEqual(out.map((x) => [x.nativeId, x.cwd]), [[id, ROOT]]);
+});
+
+test("liveExposure: a short project folder still matches its own name exactly, not a longer sibling's", async () => {
+  const { liveExposure } = await import("../../src/apply/apply.ts");
+  const t = tempHome();
+  const id = "88888888-8888-4888-8888-888888888888";
+  writeFileSync(join(t.dir, `${id}.jsonl`), JSON.stringify({ type: "user", cwd: "C:/work/demo", sessionId: id, message: { role: "user", content: "hi" } }) + "\n");
+  const sib = join(t.home, ".claude", "projects", "C--work-demo-x"); // C:/work/demo-x, another project
+  mkdirSync(sib, { recursive: true });
+  writeFileSync(join(sib, "99999999-9999-4999-8999-999999999999.jsonl"), "{}\n");
+  const lower = join(t.home, ".claude", "projects", "c--work-demo-2"); // a case variant of another project
+  mkdirSync(lower, { recursive: true });
+  writeFileSync(join(lower, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jsonl"), "{}\n");
+  const out = await liveExposure(() => [inst("claudeAgent", join(t.home, ".claude"))], "win32")("C:/work/demo", 1);
+  assert.deepEqual(out.map((x) => x.nativeId), [id]);
+});
+
 // ---------- rehome destination folders (spec §4.3: the General folder, a `rehome:<folder>` override) ----------
 
 /** A copy of an OpenCode session from a refused folder (the home folder) into `root`, which may not exist on disk. */
@@ -1601,6 +1637,80 @@ test("applyPlan: an orphan copy planned earlier is not written once a thread's d
   assert.ok(!(await e.journal()).some((x) => x.t === "file-written" || x.t === "folder-created"));
   assert.ok(notices.some((l) => /lists its thread/.test(l)), notices.join("\n"));
   assert.ok(existsSync(join(e.state, "t3-sessions.json")), "the re-check remembers what it read");
+});
+
+test("applyPlan: Ctrl+C while the re-check reads thread details stops the reading; no orphan copy is written", async () => {
+  const f = fakeT3();
+  const e = env(f, { projectHome: true });
+  const claudeHome = join(e.home, ".claude");
+  f.opts.instances = [inst("claudeAgent", claudeHome)];
+  const general = normalizeCwd(join(e.home, "T3 General"));
+  const homeCwd = normalizeCwd(e.home);
+  const id = "41111111-2222-4333-8444-555555555555";
+  const srcDir = join(claudeHome, "projects", encodeClaudeProjectDir(homeCwd));
+  mkdirSync(srcDir, { recursive: true });
+  const src = join(srcDir, `${id}.jsonl`);
+  const t0 = Date.now() - 3 * DAY;
+  const iso = new Date(t0).toISOString();
+  writeFileSync(src, JSON.stringify({ parentUuid: null, isSidechain: false, cwd: homeCwd, sessionId: id, type: "user", entrypoint: "t3-code", message: { role: "user", content: "synthetic question" }, uuid: "u-1", timestamp: iso }) + "\n");
+  utimesSync(src, t0 / 1000, t0 / 1000);
+  const uuid = uuidV5(`claude-orphan:${id}`);
+  const targetFile = join(claudeHome, "projects", encodeClaudeProjectDir(general), `${uuid}.jsonl`);
+  const st = statSync(src);
+  const item: PlanItem = {
+    session: { harness: "claude", accountId: "claudeAgent", nativeId: id, cwd: homeCwd, startedAt: iso, updatedAt: iso, messageCount: 1, corruptLines: 0, file: { path: src, size: st.size, mtimeMs: st.mtimeMs, atimeMs: st.atimeMs }, flags: [], cwdOffsetBytes: 0, startedIn: "t3", t3ThreadId: "51111111-2222-4333-8444-555555555555" },
+    action: { kind: "convert-import", projectRoot: general, instanceId: "claudeAgent", expectedThreadId: `import:claudeAgent:${uuid}`, uuid, targetFile, copy: "faithful", rehomeFrom: homeCwd },
+    notes: [],
+  };
+  for (let i = 0; i < 20; i++) ownThread(f, `own-${i}`, []);
+  const handlers = new Set<() => void>();
+  const signals = { on: (_s: string, h: () => void) => void handlers.add(h), off: (_s: string, h: () => void) => void handlers.delete(h) };
+  const read = f.api.threadSessions;
+  f.api.threadSessions = async (threadId) => {
+    if (f.detailCalls.length === 0) for (const h of [...handlers]) h(); // Ctrl+C as the first detail is asked for
+    return read(threadId);
+  };
+  const r = await applyPlan(mkPlan([item]), e.deps({ rehomeFolders: { env: folderEnvOf(e.home) }, signals }));
+  assert.ok(f.detailCalls.length <= 4, `${f.detailCalls.length} details read after Ctrl+C`);
+  assert.equal(r.status, "aborted");
+  assert.equal(r.converted, 0, JSON.stringify(r));
+  assert.ok(!existsSync(targetFile), "no copy");
+  assert.ok(!(await e.journal()).some((x) => x.t === "file-written"));
+
+  // Its destination in use (held): a re-check cut short creates no project for it, as one that failed would not.
+  const g = fakeT3();
+  const h = env(g, { projectHome: true });
+  const hClaude = join(h.home, ".claude");
+  g.opts.instances = [inst("claudeAgent", hClaude)];
+  const hGeneral = normalizeCwd(join(h.home, "T3 General"));
+  const hCwd = normalizeCwd(h.home);
+  const hSrcDir = join(hClaude, "projects", encodeClaudeProjectDir(hCwd));
+  mkdirSync(hSrcDir, { recursive: true });
+  const hSrc = join(hSrcDir, `${id}.jsonl`);
+  writeFileSync(hSrc, readFileSync(src));
+  utimesSync(hSrc, t0 / 1000, t0 / 1000);
+  const hTarget = join(hClaude, "projects", encodeClaudeProjectDir(hGeneral), `${uuid}.jsonl`);
+  mkdirSync(join(hTarget, ".."), { recursive: true });
+  writeFileSync(join(hTarget, "..", "in-use.jsonl"), "written right now\n");
+  const hSt = statSync(hSrc);
+  const held: PlanItem = {
+    session: { ...item.session, cwd: hCwd, file: { path: hSrc, size: hSt.size, mtimeMs: hSt.mtimeMs, atimeMs: hSt.atimeMs } },
+    action: { ...(item.action as Extract<PlanItem["action"], { kind: "convert-import" }>), projectRoot: hGeneral, targetFile: hTarget, rehomeFrom: hCwd },
+    notes: [],
+  };
+  for (let i = 0; i < 20; i++) ownThread(g, `own-${i}`, i === 19 ? [id] : []); // only the last one read holds it
+  const hHandlers = new Set<() => void>();
+  const hSignals = { on: (_s: string, fn: () => void) => void hHandlers.add(fn), off: (_s: string, fn: () => void) => void hHandlers.delete(fn) };
+  const hRead = g.api.threadSessions;
+  g.api.threadSessions = async (threadId) => {
+    if (g.detailCalls.length === 0) for (const fn of [...hHandlers]) fn();
+    return hRead(threadId);
+  };
+  const hr = await applyPlan(mkPlan([held]), h.deps({ rehomeFolders: { env: folderEnvOf(h.home) }, signals: hSignals }));
+  assert.deepEqual(hr.heldRoots, [hGeneral], JSON.stringify(hr));
+  assert.ok(g.detailCalls.length <= 4, `${g.detailCalls.length} details read after Ctrl+C`);
+  assert.ok(!g.projects.some((p) => normalizeCwd(p.workspaceRoot) === hGeneral), "no project for it");
+  assert.ok(!(await h.journal()).some((x) => x.t === "project-created" || x.t === "file-written"), JSON.stringify((await h.journal()).map((x) => x.t)));
 });
 
 test("applyPlan: a plan with orphaned answered copy writes nothing for a proven-deleted session", async () => {

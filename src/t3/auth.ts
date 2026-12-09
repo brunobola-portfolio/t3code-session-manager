@@ -163,14 +163,16 @@ const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{7,79}$/;
  */
 const FAIL_HINT = "Run `t3 auth session issue --token-only` yourself to see T3's message.";
 /** The command to run by hand for a failed `t3 auth session <what>` (the revoke hint names revoke, not issue). */
-const hintFor = (what: string, sessionId?: string): string =>
+/** The `t3 auth session` subcommand t3sm runs. */
+type AuthCli = "issue" | "revoke";
+const hintFor = (what: AuthCli, sessionId?: string): string =>
   what === "revoke" ? `Run \`t3 auth session revoke -- ${sessionId ?? "<session id>"}\` yourself to see T3's message (the session expires on its own within 1 h).` : FAIL_HINT;
-const stepOf = (what: string): AuthStep => (what === "revoke" ? "revoke" : "token");
-const failed = (what: string, code: number | null, sessionId?: string) => {
+const stepOf = (what: AuthCli): AuthStep => (what === "revoke" ? "revoke" : "token");
+const failed = (what: AuthCli, code: number | null, sessionId?: string) => {
   const hint = hintFor(what, sessionId);
   return new T3AuthError(`\`t3 auth session ${what}\` failed (exit ${code}). ${hint}`, { hint, step: stepOf(what), reason: "cli-failed" });
 };
-const timedOut = (what: string, sessionId?: string) => {
+const timedOut = (what: AuthCli, sessionId?: string) => {
   const hint = hintFor(what, sessionId);
   return new T3AuthError(`\`t3 auth session ${what}\` timed out after 30 s. ${hint}`, { hint, step: stepOf(what), reason: "cli-timeout" });
 };
