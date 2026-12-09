@@ -190,16 +190,16 @@ export async function rollbackCommand(args: string[], io: Io, deps: OpsDeps = {}
   const settingBack = [...changes.values()].some((c) => c.kind === "auto-settle");
   const connectWith = (manageProviders: boolean, writeSettings = false) => async () => {
     const extra = writeSettings ? { writeSettings } : {};
-    if (!organizeOnly) return nameFrom(await connectFn(home, { allowUntested, manageProviders, ...extra, onNotice }));
+    if (!organizeOnly) return nameFrom(await connectFn(home, { allowUntested, manageProviders, ...extra, onNotice, lang: io.lang }));
     let connecting = true;
     try {
-      return await nameFrom(await connectFn(home, { allowUntested: true, manageProviders, ...extra, onNotice: (l) => { if (!connecting) onNotice(l); } }));
+      return await nameFrom(await connectFn(home, { allowUntested: true, manageProviders, ...extra, onNotice: (l) => { if (!connecting) onNotice(l); }, lang: io.lang }));
     } finally {
       connecting = false;
     }
   };
   const accountHomes = (await accountsOf(dir, home, io.env)).map((a) => a.home);
-  const opts = { journal: j, accountHomes, connect: connectWith(instances, settingBack), now, instances, archiveThreads, allowUntested, onNotice };
+  const opts = { journal: j, accountHomes, connect: connectWith(instances, settingBack), now, instances, archiveThreads, allowUntested, onNotice, lang: io.lang };
   const dryOpts = { ...opts, connect: connectWith(false), dryRun: true };
   const nothing = (): void => say(noteLines(ui.s, "ok", ui.t("rollback.nothing", { runId: shown(target) }), ui.width));
   // Code a cloud pull brought forward stays: rollback never moves code back. Named, with the commit it started from.

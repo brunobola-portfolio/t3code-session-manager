@@ -10,7 +10,7 @@ import { PLUGIN_ID, type PluginState } from "./plugin.ts";
 import type { WatcherHealth } from "./watcherHealth.ts";
 import { ok, part, said, skip, type Check, type CheckData, type SayPart } from "./doctorCheck.ts";
 import type { TmpLeftover } from "./tmpLeftovers.ts";
-import type { Refused } from "./refusedCopies.ts";
+import { REFUSED_WINDOW_MS, type Refused } from "./refusedCopies.ts";
 import { runIdTime } from "./runFolders.ts";
 import { T3_SESSIONS_WARN_BYTES, tidyGains, type DiskReport } from "./tidyPlan.ts";
 
@@ -187,7 +187,7 @@ export function t3SessionsSizeCheck(r: DiskReport | null): Check {
  * `refused-copies`: the copies t3sm wrote (conversions, rehome copies) that T3 Code did not take, computed live (null:
  * not checked). A warning names up to three as `~/…` with their run and the run's age (from its id: a run that never
  * ended has no other real time), newest run first; while some T3 Code thread is unread doctor cannot be sure, so it is
- * information with no path. The fix names the newest run, and how many runs there are when the copies come from several. Undoing
+ * information with no path (threads T3 Code did not describe are named apart: reading again soon would not help). The fix names the newest run, and how many runs there are when the copies come from several. Undoing
  * a run does more than remove copies (rollback.ts), so the fix points to its preview; it says the run wrote other copies
  * only when it did. `data` never holds a path.
  */
@@ -203,10 +203,16 @@ export function refusedCopiesCheck(r: Refused | null, t: (p: string) => string, 
   const data: CheckData = {
     refused: copies.map((c) => ({ runId: c.runId, copyId: c.copyId, harness: c.harness, nativeId: c.nativeId, ageMs: ageOf(c.runId), runCopies: c.runCopies })),
     unread: r.unread,
+    ...(r.unreadable ? { unreadable: r.unreadable } : {}),
   };
   const n = copies.length;
   if (n === 0) return said(id, "ok", [part("doctor.say.refused.none")], undefined, data);
-  if (r.unread > 0) return said(id, "info", [part("doctor.say.refused.unsure", { n, unread: r.unread })], [part("doctor.fix.refused.unsure")], data);
+  // Unread threads that can still be read come first: reading them may settle it. Those T3 Code did not describe are
+  // asked again only once they change or a day later, so they are named apart and point to no command.
+  const unreadable = Math.min(r.unread, r.unreadable ?? 0);
+  const toRead = r.unread - unreadable;
+  if (toRead > 0) return said(id, "info", [part("doctor.say.refused.unsure", { n, unread: toRead })], [part("doctor.fix.refused.unsure")], data);
+  if (unreadable > 0) return said(id, "info", [part("doctor.say.refused.unreadable", { n, unreadable })], [part("doctor.fix.refused.unreadable", { unreadable })], data);
   const list: SayPart[] = copies.slice(0, 3).map((c, i) => part("doctor.say.refused.item", { path: t(c.path), runId: c.runId, ageMs: ageOf(c.runId) }, i > 0 ? ", " : undefined));
   if (n > 3) list.push(part("doctor.say.refused.more"));
   const first = copies[0]!;
@@ -217,7 +223,9 @@ export function refusedCopiesCheck(r: Refused | null, t: (p: string) => string, 
     part("doctor.fix.refused.apply", { n }),
     runs === 1 ? part("doctor.fix.refused.run", { runId: first.runId }, " ") : part("doctor.fix.refused.runs", { runs, runId: first.runId }, " "),
     ...(first.runCopies > n1 ? [part("doctor.fix.refused.others", { runCopies: first.runCopies, n1 }, ". ")] : []),
-    part("doctor.fix.refused.help", undefined, ". "),
+    // Doing nothing is a real choice: the newest run leaves the window last, and the note with it.
+    part("doctor.fix.refused.expires", { days: Math.max(1, Math.ceil((REFUSED_WINDOW_MS - ageOf(first.runId)) / 86_400_000)) }, ". "),
+    part("doctor.fix.refused.help", undefined, " "),
   ];
   return said(id, "warn", [part("doctor.say.refused.found", { n, list })], fix, data);
 }

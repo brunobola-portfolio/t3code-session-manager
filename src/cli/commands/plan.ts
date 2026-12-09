@@ -1,3 +1,4 @@
+import type { Lang } from "../../i18n/lang.ts";
 import { homedir } from "node:os";
 import { resolveLang } from "../../assistant/i18n.ts";
 import { mkdir } from "node:fs/promises";
@@ -29,7 +30,7 @@ export interface PlanDeps {
   adapters?: SourceAdapter[];
   home?: string;
   now?: () => number;
-  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void }) => Promise<T3Api>;
+  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void; lang?: Lang }) => Promise<T3Api>;
   existsDir?: (p: string) => Promise<boolean>;
   /** Language of the General folder and its project title (default: the Io's language, see cli/ui.ts langOf). */
   lang?: "en" | "pt";
@@ -240,7 +241,7 @@ export async function writeFreshPlan(io: Io, deps: PlanDeps, allowUntested: bool
   const connect = deps.connect ?? connectT3;
   const lang = deps.lang ?? io.lang;
   // Connect first: with T3 down (exit 3, thrown, mapped in main) nothing is written.
-  const api = await connect(home, { allowUntested, manageProviders: false, onNotice: (l) => io.stderr(`${l}\n`) });
+  const api = await connect(home, { allowUntested, manageProviders: false, onNotice: (l) => io.stderr(`${l}\n`), lang });
   try {
     const fresh = await freshPlan(api, {
       home, env: io.env, now, adapters: deps.adapters, existsDir: deps.existsDir, lang, missingConfig: "save", onNotice: (l) => io.stderr(`${l}\n`),

@@ -1,3 +1,4 @@
+import type { Lang } from "../../i18n/lang.ts";
 import { homedir, tmpdir } from "node:os";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -30,7 +31,7 @@ export { latestPlan };
 export interface ApplyCommandDeps {
   home?: string;
   now?: () => number;
-  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void }) => Promise<T3Api>;
+  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void; lang?: Lang }) => Promise<T3Api>;
   signals?: SignalSource;
   /** How a rehome destination folder is classified before it is created (default: this machine, as the planner does). */
   folderEnv?: FolderEnv;

@@ -257,13 +257,16 @@ test("schedule status words the watcher's restart, update and start-up lines too
     [`${at} version-unknown Error`, /: the watcher could not read its install$/, /: o vigilante não conseguiu ler a sua instalação$/],
     [`${at} startup-error exit=1 ConfigError`, /: the watcher stopped at start-up \(ConfigError\)$/, /: o vigilante parou no arranque \(ConfigError\)$/],
     [`${at} socket-dir-unsafe /tmp/t3sm-1000-x`, /: the watcher could not start: its socket folder is not safe$/, /a pasta do seu socket não é segura$/],
+    [`${at} t3-reset T3 Code lists far fewer conversations than t3sm remembers: dropped 12, none of them counts as deleted`,
+      /: T3 Code listed far fewer conversations than t3sm remembered; t3sm forgot 12, and none counts as deleted$/,
+      /: o T3 Code mostrou muito menos conversas do que o t3sm se lembrava; o t3sm esqueceu 12 e nenhuma conta como apagada$/],
   ];
   for (const [line, en, pt] of cases) {
     const e = loggedLine(ui("en"), line);
     const p = loggedLine(ui("pt"), line);
     assert.match(e, en, line);
     assert.match(p, pt, line);
-    for (const out of [e, p]) assert.doesNotMatch(out, /restart from|update-check|startup-error|socket-dir|version-unknown|from=|to=|rolled-back|\/tmp/, out);
+    for (const out of [e, p]) assert.doesNotMatch(out, /restart from|update-check|startup-error|socket-dir|version-unknown|t3-reset|dropped|from=|to=|rolled-back|\/tmp/, out);
   }
 });
 

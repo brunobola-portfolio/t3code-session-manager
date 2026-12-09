@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-09
+
+`doctor` now settles whether T3 Code took the copies t3sm wrote, and says when the note about them goes away. The
+warning about an untested T3 Code, and a few other messages, now speak your language.
+
+### Fixed
+
+- **`doctor` no longer stays unsure about copies T3 Code did not take.** When such a copy is left to decide, it reads
+  the conversations that changed since the last sync cycle itself (up to 40, saving nothing). A conversation T3 Code
+  cannot describe is named apart.
+- **The note about copies T3 Code did not take says when it goes away.** t3sm stops looking for a copy 30 days after
+  its run, and `doctor` now says how many days are left.
+- **The untested-version warning speaks your language.** It is in Portuguese with `--lang pt` or a Portuguese
+  setting. It no longer says every change is journaled on commands that only read.
+- **`schedule status` words a reset of t3sm's memory of T3 Code's conversations.** It no longer shows the raw log
+  word `t3-reset`.
+- **An invalid `--lang` is worded in the language your environment or config gives.**
+
 ## [0.8.1] - 2026-12-07
 
 T3 Code 0.1.15 is now a tested version. Nothing else changes.

@@ -25,6 +25,12 @@ import { defaultRunner } from "../../src/t3/auth.ts";
 import { webSocketTransport, type Transport } from "../../src/t3/rpc.ts";
 import { resolveT3Cli } from "../../src/t3/runtime.ts";
 
+/**
+ * The project folder T3 Code had open: on Windows it may hold it a few seconds after the run (EPERM, EBUSY). Node's own
+ * retries for those errors, about 18 s at most; only this clean-up waits, never an assertion.
+ */
+const CLEANUP_RM = { recursive: true, force: true, maxRetries: 8, retryDelay: 500 } as const;
+
 const DAY = 86_400_000;
 const live = process.env.T3_E2E === "1" && process.platform === "win32";
 const log = (s: string): void => console.log(`live: ${s}`);
@@ -192,7 +198,7 @@ async function withSyntheticThread(name: string, body: (c: Ctx) => Promise<void>
         for (const n of readdirSync(d)) if (statSync(join(d, n)).mtimeMs >= startMs) log(`cleanup: NEW ${join(d, n)} (not removed; check by hand)`);
       }
     });
-    if (createdRoot) await step(`remove ${root}`, () => rmSync(root, { recursive: true, force: true }));
+    if (createdRoot) await step(`remove ${root}`, () => rmSync(root, CLEANUP_RM));
     for (const p of [createdEncoded ? encoded : null, createdRoot ? root : null]) if (p && existsSync(p)) log(`cleanup: LEFT BEHIND: ${p}: delete it by hand`);
     if (original !== null) throw original;
     if (errors.length > 0) throw new AggregateError(errors, "live cleanup incomplete");

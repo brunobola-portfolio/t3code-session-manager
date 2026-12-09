@@ -207,7 +207,7 @@ A check that takes too long (10 s each; 45 s for `future-mtimes`, 30 s for the a
 | Message | What to do |
 | :-- | :-- |
 | `T3 Code is not running. Open it from the Start menu and try again.` (exit 3) | Open T3 Code, wait until its window is up, run the command again |
-| `Warning: T3 Code … has not been tested with t3sm (tested: …). Proceeding; …` | Only a warning, the command continues. Update t3sm when a release lists your version, or pass `--allow-untested` to hide it |
+| `Warning: T3 Code … has not been tested with t3sm (tested: …). t3sm goes ahead, …` (in Portuguese: `Aviso: o T3 Code … não foi testado com o t3sm …`) | Only a warning, the command continues. Update t3sm when a release lists your version, or pass `--allow-untested` to hide it |
 | `T3 Code … speaks orchestration protocol N; t3sm needs protocol 2.` (exit 4) | This T3 Code is incompatible; update t3sm |
 | `Plan is stale; run t3sm plan again.` (exit 2) | The plan is older than 24 hours; plan again |
 | `T3 Code changed from X to Y since the plan. Plan is stale; …` (exit 2) | T3 Code was updated after the plan; plan again |

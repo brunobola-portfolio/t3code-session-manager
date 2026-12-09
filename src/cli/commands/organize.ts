@@ -56,7 +56,7 @@ import { progressBar } from "../../ui/progress.ts";
 import { discoverAll, makeEnv } from "./scan.ts";
 
 /** writeSettings: the session may change T3 Code's own settings (settings:write), only for a run that changes one. */
-export type ConnectFn = (home: string, opts: { allowUntested: boolean; manageProviders: boolean; writeSettings?: boolean; onNotice: (l: string) => void }) => Promise<T3Api>;
+export type ConnectFn = (home: string, opts: { allowUntested: boolean; manageProviders: boolean; writeSettings?: boolean; onNotice: (l: string) => void; lang?: Lang }) => Promise<T3Api>;
 
 export interface OrganizeDeps {
   home?: string;
@@ -103,7 +103,7 @@ export function noticeOnce(io: Io): (l: string) => void {
  * dropped; organizeGate then gives the one warning (none with --allow-untested). Notices after connecting (a failed
  * revoke at close) still show.
  */
-export async function connectForOrganize(connect: ConnectFn, home: string, allowUntested: boolean, onNotice: (l: string) => void, writeSettings = false): Promise<T3Api> {
+export async function connectForOrganize(connect: ConnectFn, home: string, allowUntested: boolean, onNotice: (l: string) => void, writeSettings = false, lang?: Lang): Promise<T3Api> {
   let connecting = true;
   let api: T3Api;
   try {
@@ -111,7 +111,7 @@ export async function connectForOrganize(connect: ConnectFn, home: string, allow
   } finally {
     connecting = false;
   }
-  organizeGate(api.version, { allowUntested, onNotice });
+  organizeGate(api.version, { allowUntested, onNotice, lang });
   return api;
 }
 
@@ -691,7 +691,7 @@ async function organize(p: Parsed, io: Io, deps: OrganizeDeps): Promise<number> 
   else if (p.aiMax !== undefined) { usageLine(io, "usage.aiTitlesMaxOff"); return 2; }
   const onNotice = noticeOnce(io);
   // settings:write only for a run that may change T3 Code's own auto-settle option (--auto-settle); a dry run never writes.
-  const connect = (): Promise<T3Api> => connectForOrganize(deps.connect ?? connectT3, home, p.allowUntested, onNotice, !p.dryRun && p.autoSettle !== undefined);
+  const connect = (): Promise<T3Api> => connectForOrganize(deps.connect ?? connectT3, home, p.allowUntested, onNotice, !p.dryRun && p.autoSettle !== undefined, io.lang);
 
   const ui = cliUi(io, { now });
   const plan = async (api: T3Api): Promise<Built> => {
@@ -898,7 +898,7 @@ async function undo(p: Parsed, run: string | null, io: Io, deps: OrganizeDeps): 
   const changes = changesOf(entries, target);
   // settings:write only when the undo may put T3 Code's own auto-settle option back (never for a preview).
   const settingBack = [...changes.values()].some((c) => c.kind === "auto-settle");
-  const connect = (): Promise<T3Api> => connectForOrganize(deps.connect ?? connectT3, home, p.allowUntested, onNotice, !p.dryRun && settingBack);
+  const connect = (): Promise<T3Api> => connectForOrganize(deps.connect ?? connectT3, home, p.allowUntested, onNotice, !p.dryRun && settingBack, io.lang);
   const base = { journal: j, now, allowUntested: true, onNotice }; // organizeGate already spoke
   // Titles as T3 Code shows them before anything is reverted.
   const names = async (api: T3Api): Promise<Names> => namesOf(await api.listThreads(), await api.listProjects(), home, ui.lang);

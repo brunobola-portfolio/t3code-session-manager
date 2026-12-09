@@ -8,7 +8,7 @@ export type GlobalFlags = { lang: Lang | null; noColor: boolean; rest: string[] 
 /**
  * The global options, anywhere on the command line: `--lang en|pt` (or `--lang=pt`) and `--no-color`. They are taken
  * out of argv, so no command has to know them. `--` ends them: it and everything after it go to the command as they
- * are. An invalid --lang is a usage error, worded in English (the language is not known yet).
+ * are. An invalid --lang is a usage error, worded here in English; main words it in the language the environment gives.
  */
 export function parseGlobalFlags(argv: string[]): GlobalFlags {
   let lang: Lang | null = null;

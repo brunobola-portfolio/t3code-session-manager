@@ -41,7 +41,7 @@ import type { Io } from "../main.ts";
 export interface SyncCommandDeps {
   home?: string;
   now?: () => number;
-  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void }) => Promise<T3Api>;
+  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void; lang?: Lang }) => Promise<T3Api>;
   isT3Running?: (home: string) => Promise<boolean>;
   adapters?: SourceAdapter[];
   existsDir?: (p: string) => Promise<boolean>;

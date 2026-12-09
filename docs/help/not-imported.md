@@ -48,8 +48,10 @@ reads the list from the last `t3sm plan` or sync cycle, so it can lag until the 
 - **What is never listed.** A copy younger than 10 minutes. A copy whose own T3 Code conversation you deleted. One
   whose run was rolled back, or whose file is gone. A cloud pull, a merge, a copy that follows its original, and a
   `t3sm recover` copy.
-- **How sure it is.** `doctor` warns when it is sure. While some T3 Code conversations are unread, it cannot be, and
-  it only gives information: the next sync cycle, or `t3sm plan`, reads them. `status` shows one line, never changes
+- **How sure it is.** `doctor` warns when it is sure. When a copy is left to decide, it reads the T3 Code
+  conversations that changed since the last sync cycle itself (up to 40, saving nothing). While some are still unread,
+  or T3 Code does not give their details, it cannot be sure, and it only gives information: the next sync cycle, or
+  `t3sm plan`, reads them. `status` shows one line, never changes
   its level or exit code, and checks the list against the journal each time you run it, so a copy imported or rolled
   back since is dropped. `doctor` looks again every time.
 
@@ -60,3 +62,4 @@ What to do:
    would remove: every copy it wrote, not only the one named, and its other changes too (project defaults, organize
    changes, merges). Run it without `--dry-run` only if you want all of that undone; the originals stay in their
    agents.
+3. Or do nothing: t3sm stops looking for a copy 30 days after its run, and `doctor` says how many days are left.

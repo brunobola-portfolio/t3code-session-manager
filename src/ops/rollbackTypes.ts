@@ -1,5 +1,6 @@
 // What rollbackRun (src/ops/rollback.ts) takes and reports.
 
+import type { Lang } from "../i18n/lang.ts";
 import type { Journal } from "../core/journal.ts";
 import type { T3Api } from "../t3/api.ts";
 import type { OrganizeUndoItem } from "../organize/apply.ts";
@@ -23,6 +24,8 @@ export interface RollbackDeps {
   /** Organize changes on an unverified T3 Code version: no warning (`--allow-untested`). */
   allowUntested?: boolean;
   onNotice?: (line: string) => void;
+  /** The language of the untested-version warning (default English). */
+  lang?: Lang;
 }
 
 export type KeptReason = "revision continued" | "revision in use" | "revision rewritten" | "T3 Code unreachable" | `followed again by run ${string}; roll back ${string} first`;

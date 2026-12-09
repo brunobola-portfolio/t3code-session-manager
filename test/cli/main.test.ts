@@ -76,6 +76,16 @@ test("unknown top-level flag exits 2 with a hint", async () => {
   assert.match(f.err(), /Unknown option: --bogus\. Run t3sm --help\./);
 });
 
+test("an invalid --lang is worded in the language the environment or config.json gives, English by default", async () => {
+  const pt = fakeIo();
+  pt.io.env = { ...pt.io.env, T3SM_LANG: "pt" };
+  assert.equal(await main(["status", "--lang", "fr"], pt.io), 2);
+  assert.equal(pt.err(), "O --lang tem de ser en ou pt. Corre t3sm --help.\n");
+  const en = fakeIo();
+  assert.equal(await main(["status", "--lang", "fr"], en.io), 2);
+  assert.equal(en.err(), "--lang must be en or pt. Run `t3sm --help`.\n");
+});
+
 test("usage errors, refusals and the missing plan speak the user's language (--lang pt), without Markdown backticks", async () => {
   const f = fakeIo();
   assert.equal(await main(["--lang", "pt", "--bogus"], f.io), 2);

@@ -1,6 +1,6 @@
 {
   "name": "t3code-session-manager",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Bring every Claude Code, Codex, Pi and OpenCode session into T3 Code: resumable, under the right Claude subscription, each project showing its recent history, kept in sync by a background watcher that updates itself.",
   "type": "module",
   "license": "MIT",
@@ -48,6 +48,7 @@
     "prepare": "npm run build",
     "assets": "node scripts/build-assets.js",
     "bench": "node scripts/bench.js",
+    "live:all": "node scripts/live-all.js",
     "release": "node scripts/release.js",
     "release:check": "node scripts/release.js --check"
   },

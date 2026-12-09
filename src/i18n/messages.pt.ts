@@ -704,6 +704,8 @@ export const pt: Record<keyof typeof en, string> = {
   "doctor.say.refused.none": "Todas as cópias que o t3sm escreveu nos últimos 30 dias estão no T3 Code",
   "doctor.say.refused.unsure": "{n} {n|cópia que o t3sm escreveu pode não estar|cópias que o t3sm escreveu podem não estar} no T3 Code; o t3sm não consegue ter a certeza enquanto {unread} {unread|conversa do T3 Code estiver por ler|conversas do T3 Code estiverem por ler}",
   "doctor.fix.refused.unsure": "O próximo ciclo de sincronização, ou o `t3sm plan`, lê as conversas que mudaram; corre o `t3sm doctor` outra vez depois disso.",
+  "doctor.say.refused.unreadable": "{n} {n|cópia que o t3sm escreveu pode não estar|cópias que o t3sm escreveu podem não estar} no T3 Code; o t3sm não conseguiu ler {unreadable} {unreadable|conversa|conversas} do T3 Code que {n|a|as} {unreadable|pode|podem} ter",
+  "doctor.fix.refused.unreadable": "O T3 Code não deu os detalhes {unreadable|dessa conversa|dessas conversas}; corre o `t3sm doctor` outra vez mais tarde.",
   "doctor.say.refused.found": "O T3 Code não aceitou {n} {n|cópia|cópias} que o t3sm escreveu: {list}",
   "doctor.say.refused.item": "{path} (execução {runId}, há {age})",
   "doctor.say.refused.more": ", ...",
@@ -711,6 +713,8 @@ export const pt: Record<keyof typeof en, string> = {
   "doctor.fix.refused.run": "Se o T3 Code recusar de novo, o `t3sm rollback --run {runId} --dry-run` mostra tudo o que essa execução fez e o que se remove ao desfazê-la",
   "doctor.fix.refused.runs": "Se o T3 Code recusar de novo, o `t3sm rollback --run <execução> --dry-run` mostra tudo o que uma execução fez e o que se remove ao desfazê-la. Estas cópias vêm de {runs} execuções, a mais recente da execução {runId}",
   "doctor.fix.refused.others": "Essa execução escreveu {runCopies} cópias ao todo; o T3 Code não aceitou {n1} delas",
+  "compat.untested": "Aviso: o T3 Code {version} não foi testado com o t3sm (testados: {tested}). O t3sm continua, e o que mudar pode ser desfeito com t3sm rollback.",
+  "doctor.fix.refused.expires": "Ou não faças nada: o t3sm deixa de procurar uma cópia 30 dias depois da execução, por isso esta nota desaparece daqui a {days} {days|dia|dias}.",
   "doctor.fix.refused.help": "O `t3sm help not-imported` explica mais.",
 
   // ---------- t3sm scan ----------
@@ -930,6 +934,7 @@ export const pt: Record<keyof typeof en, string> = {
   "usage.autoRunYes": "--auto-run é como o vigilante instala uma atualização; precisa de --yes.",
   "common.unknownOption": "Opção desconhecida: {option}. Corre {help}.",
   "common.unknownCommand": "Comando desconhecido: {name}. Corre t3sm --help.",
+  "common.badLang": "O --lang tem de ser en ou pt. Corre t3sm --help.",
   "recover.needsId": "Indica a conversa a trazer de volta: t3sm recover <id da sessão> (o t3sm status indica-as). Corre t3sm recover --help.",
   "recover.oneId": "Uma conversa de cada vez: t3sm recover <id da sessão>. Corre t3sm recover --help.",
   "recover.badId": "{id} não é um id de sessão (pelo menos os primeiros 8 caracteres, como 1a2b3c4d). Corre t3sm recover --help.",
@@ -1213,6 +1218,7 @@ export const pt: Record<keyof typeof en, string> = {
   "schedule.st.event.versionUnknown": "o vigilante não conseguiu ler a sua instalação",
   "schedule.st.event.startupError": "o vigilante parou no arranque{name}",
   "schedule.st.event.socketDirUnsafe": "o vigilante não conseguiu arrancar: a pasta do seu socket não é segura",
+  "schedule.st.event.t3Reset": "o T3 Code mostrou muito menos conversas do que o t3sm se lembrava; o t3sm esqueceu {n} e nenhuma conta como apagada",
   "schedule.st.missingTitle": "O comando agendado aponta para ficheiros que já não existem",
   "schedule.st.missing": "Aponta para {paths}, que já não {n|existe|existem}. Instala-o outra vez a partir do t3sm atual:",
 

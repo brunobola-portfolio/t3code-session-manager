@@ -31,6 +31,7 @@
 //   still unanswered when the wait ends stays as it is: undo restores nothing for it once T3 writes (it cannot tell T3's
 //   title from one set by hand), and organize never retitles that thread again.
 
+import type { Lang } from "../i18n/lang.ts";
 import { randomUUID } from "node:crypto";
 import type { JournalEntry, OrganizeKind } from "../core/types.ts";
 import { newRunId, type Journal } from "../core/journal.ts";
@@ -56,6 +57,8 @@ export interface ApplyOrganizeDeps {
   /** No warning on an unverified T3 Code version (`--allow-untested`). */
   allowUntested?: boolean;
   onNotice?: (line: string) => void;
+  /** The language of the untested-version warning (default English). */
+  lang?: Lang;
   /** true once a stop signal arrived (Ctrl+C, a kill, the terminal closing): the run stops after the current action. */
   aborted?: () => boolean;
   /** The plan may hold ai-title actions (only `t3sm organize --ai-titles`); without it such a plan is refused, nothing written. */
@@ -109,6 +112,8 @@ export interface UndoOrganizeDeps {
   dryRun?: boolean;
   allowUntested?: boolean;
   onNotice?: (line: string) => void;
+  /** The language of the untested-version warning (default English). */
+  lang?: Lang;
   onProgress?: (line: string) => void;
   /** How workspace roots compare (default: this machine). */
   platform?: NodeJS.Platform;
@@ -297,7 +302,7 @@ export async function applyOrganize(plan: OrganizePlan, d: ApplyOrganizeDeps): P
   if (d.allowAiTitles !== true && plan.actions.some((a) => a.kind === "ai-title")) {
     throw new Error("This plan asks T3 Code to write titles (ai-title), which only `t3sm organize --ai-titles` may do; nothing was changed.");
   }
-  organizeGate(d.api.version, { allowUntested: d.allowUntested ?? false, onNotice: d.onNotice });
+  organizeGate(d.api.version, { allowUntested: d.allowUntested ?? false, onNotice: d.onNotice, lang: d.lang });
   const r: ApplyOrganizeResult = { done: 0, skippedChanged: 0, failed: [], status: "ok" };
   if (plan.actions.length === 0) return r;
   const ai: NonNullable<ApplyOrganizeResult["aiTitles"]> = { requested: 0, renamed: 0, unchanged: 0, failed: 0, waiting: 0 };
@@ -573,7 +578,7 @@ export async function undoOrganize(runId: string, d: UndoOrganizeDeps): Promise<
     throw new ConfigError("Cannot roll back a rollback run.");
   }
   assertOrganizeOnly(all, runId);
-  organizeGate(d.api.version, { allowUntested: d.allowUntested ?? false, onNotice: d.onNotice });
+  organizeGate(d.api.version, { allowUntested: d.allowUntested ?? false, onNotice: d.onNotice, lang: d.lang });
 
   let rb: string | null = null;
   const begin = async (): Promise<string> => {

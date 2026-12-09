@@ -156,7 +156,14 @@ async function withUi(io: Io, g: { lang: Lang | null; noColor: boolean }, comman
 export async function main(rawArgv: string[], io: Io): Promise<number> {
   // The global options (--lang, --no-color) are parsed here, once, and taken out of argv.
   const g = parseGlobalFlags(rawArgv);
-  if ("error" in g) { io.stderr(g.error); return 2; }
+  if ("error" in g) {
+    // The language is not known from the flag: the environment and config.json still say it.
+    const lang = io.lang ?? resolveLang(null, io.env, await configLanguage(io.env));
+    if (lang === "en") { io.stderr(g.error); return 2; }
+    const { cliT } = await import("../i18n/cli.ts");
+    io.stderr(`${cliT(lang, "common.badLang")}\n`);
+    return 2;
+  }
   const argv = g.rest;
   // The Io the error panel speaks through: the command's own once resolved. A module that fails to load (a broken
   // install) is an ordinary error: the panel, never a raw stack.

@@ -13,6 +13,7 @@
 // Writes ask (invariant 12): without a terminal it needs --yes, and --dry-run writes nothing. The real run plans under
 // the lock, after the recovery of pending file times, before it contacts T3 Code (applyPlan's loader: invariant 3).
 
+import type { Lang } from "../../i18n/lang.ts";
 import { homedir } from "node:os";
 import type { Action, Plan, PlanItem, SkipReason } from "../../core/types.ts";
 import { expandHome, sameCwd, stateDir, tildePath } from "../../core/paths.ts";
@@ -42,7 +43,7 @@ import { folderName } from "../words.ts";
 export interface RecoverDeps {
   home?: string;
   now?: () => number;
-  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void }) => Promise<T3Api>;
+  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void; lang?: Lang }) => Promise<T3Api>;
   adapters?: SourceAdapter[];
   existsDir?: (p: string) => Promise<boolean>;
   signals?: SignalSource;
@@ -174,7 +175,7 @@ export async function recoverCommand(args: string[], io: Io, deps: RecoverDeps =
   };
 
   if (dryRun) {
-    const api = await connect(home, { allowUntested, manageProviders: false, onNotice });
+    const api = await connect(home, { allowUntested, manageProviders: false, onNotice, lang: io.lang });
     try {
       const fp = await freshPlan(api, { ...planOpts, readOnly: true });
       const p = pickRecover(fp.plan, id);
@@ -193,7 +194,7 @@ export async function recoverCommand(args: string[], io: Io, deps: RecoverDeps =
   let unread = 0;
   // Under the lock, after the recovery (applyPlan's loader): read-only against T3, its connection lent to applyPlan.
   const build = async (): Promise<Plan> => {
-    api = await connect(home, { allowUntested, manageProviders: false, onNotice });
+    api = await connect(home, { allowUntested, manageProviders: false, onNotice, lang: io.lang });
     const fp = await freshPlan(api, planOpts);
     const p = pickRecover(fp.plan, id);
     if (!p.ok) throw new RecoverRefused(p);

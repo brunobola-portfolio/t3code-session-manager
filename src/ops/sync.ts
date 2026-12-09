@@ -301,7 +301,7 @@ export interface SyncCycleDeps {
   now?: () => number;
   platform?: NodeJS.Platform;
   adapters?: SourceAdapter[];
-  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void }) => Promise<T3Api>;
+  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void; lang?: Lang }) => Promise<T3Api>;
   isT3Running?: (home: string) => Promise<boolean>;
   existsDir?: (p: string) => Promise<boolean>;
   allowUntested?: boolean;
@@ -471,7 +471,7 @@ async function cycle(deps: SyncCycleDeps, recovered: { restored: number; failed:
     // Runs under the lock (applyPlan's loader) except for --dry-run. Read-only against T3; the connection stays open
     // for applyPlan (one T3 session per cycle) and is closed in this function's finally.
     const build = async (): Promise<Plan> => {
-      api = await connect(deps.home, { allowUntested: deps.allowUntested ?? false, manageProviders: false, onNotice: notice });
+      api = await connect(deps.home, { allowUntested: deps.allowUntested ?? false, manageProviders: false, onNotice: notice, lang: deps.lang });
       const fp = await freshPlan(api, {
         home: deps.home, env: { ...env, T3SM_HOME: deps.stateDir }, now, runId, adapters: deps.adapters, existsDir: deps.existsDir,
         missingConfig: "memory", readOnly: deps.dryRun ?? false, lang: deps.lang, onNotice: notice, platform,

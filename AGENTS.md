@@ -31,6 +31,7 @@ npm run build                           # dist/ (only the installed package runs
 npm run release:check                   # versions, install pins, repo URLs and CHANGELOG agree; prints OK
 npm run assets                          # regenerate docs/assets/*.svg; `git status docs/assets` must stay clean
 npm run bench                           # timings on a synthetic corpus in a temp folder, a few minutes; never in CI
+npm run live:all                        # every live test, one at a time (T3_E2E=1, Windows); ask a human first
 ```
 
 CI (`.github/workflows/ci.yml`) runs `npm ci`, typecheck, test, build and the release check, plus the assets drift

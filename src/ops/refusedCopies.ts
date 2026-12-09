@@ -151,13 +151,14 @@ export function copyFacts(entries: readonly JournalEntry[], platform: NodeJS.Pla
 }
 
 /** What T3 Code shows now: its listed threads (archived too), the session ids proven deleted, the threads not read. */
-export interface Evidence { threads: readonly T3Thread[]; deleted: ReadonlySet<string>; unread: number }
+/** `unreadable`: of the unread, those whose details T3 Code did not give (absent: none known). */
+export interface Evidence { threads: readonly T3Thread[]; deleted: ReadonlySet<string>; unread: number; unreadable?: number }
 
 export interface RefusedCopy extends CopyWrite {
   /** The last segment of the session's folder (never a full path); null when unknown. */
   folder: string | null;
 }
-export interface Refused { copies: RefusedCopy[]; unread: number }
+export interface Refused { copies: RefusedCopy[]; unread: number; unreadable?: number }
 
 /**
  * The copies T3 Code did not take: old enough not to be in use (`now - datedAt >= ACTIVE_WINDOW_MS`), of a run not in
@@ -192,7 +193,7 @@ export async function findRefusedCopies(
     copies.push({ ...w, folder: seenSession({ harness: w.harness, nativeId: w.nativeId, cwd }).folder });
   }
   copies.sort((a, b) => b.datedAt - a.datedAt || (a.runId < b.runId ? 1 : a.runId > b.runId ? -1 : 0) || (a.copyId < b.copyId ? -1 : a.copyId > b.copyId ? 1 : 0));
-  return { copies, unread: ev.unread };
+  return { copies, unread: ev.unread, ...(ev.unreadable ? { unreadable: ev.unreadable } : {}) };
 }
 
 /** A refused copy as plan.json and sync-status.json keep it: no path. */

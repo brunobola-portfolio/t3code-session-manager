@@ -34,6 +34,12 @@ async function mergeSessions(items: PlanItem[], deps: MergeDeps): Promise<MergeR
 
 import { rollbackRun } from "../../src/ops/rollback.ts";
 
+/**
+ * The project folder T3 Code had open: on Windows it may hold it a few seconds after the run (EPERM, EBUSY). Node's own
+ * retries for those errors, about 18 s at most; only this clean-up waits, never an assertion.
+ */
+const CLEANUP_RM = { recursive: true, force: true, maxRetries: 8, retryDelay: 500 } as const;
+
 const DAY = 86_400_000;
 const noSignals: SignalSource = { on: () => {}, off: () => {} };
 const CODEWORD = "MERGE-E2E-HELIOTROPE";
@@ -215,7 +221,7 @@ test("live merge: a session continued outside T3 becomes a revision thread, the 
     if (left.length === 0) rmdirSync(encodedDir);
     else console.log(`live cleanup: ${encodedDir} not empty (${left.join(", ")}), left in place`);
   });
-  await step(`remove ${root}`, () => rmSync(root, { recursive: true, force: true }));
+  await step(`remove ${root}`, () => rmSync(root, CLEANUP_RM));
   await step(`remove ${state}`, () => rmSync(state, { recursive: true, force: true }));
   if (original !== null) throw original;
   if (cleanupErrors.length > 0) throw new AggregateError(cleanupErrors, `live cleanup failed (${cleanupErrors.length} step(s))`);

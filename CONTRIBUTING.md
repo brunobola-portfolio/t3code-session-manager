@@ -138,6 +138,14 @@ T3_E2E=1 node --test --test-timeout=180000 test/e2e/apply.live.test.ts
 
 In PowerShell: `$env:T3_E2E=1; node --test --test-timeout=180000 test/e2e/apply.live.test.ts`.
 
+To check a new T3 Code build, `npm run live:all` runs every file above, one at a time with its own timeout, and
+removes `CLAUDE_CONFIG_DIR` from each child. Name some to run only those: `npm run live:all -- apply merge`. It
+refuses outside Windows, in CI and without `T3_E2E=1`. When every file passed on a version t3sm does not list yet, it
+prints the line to add to `TESTED_VERSIONS` in `src/t3/compat.ts` (also in `.spike/compat-line.txt`); it never edits
+the source. Adding a tested version also changes the tests and docs that list them (search for the previous version).
+Clean-up retries removing a project folder T3 Code still holds open for up to about 18 s; a folder still there after
+that fails the file, as before.
+
 ## Ground rules
 
 - **Zero runtime dependencies.** Node's standard library only (`node:sqlite` for OpenCode).

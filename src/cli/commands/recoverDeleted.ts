@@ -83,7 +83,7 @@ export async function recoverDeletedCommand(o: { json: boolean; allowUntested: b
   const ui = cliUi(io, { now });
   const connect = deps.connect ?? connectT3;
   const onNotice = (l: string): void => io.stderr(`${l}\n`);
-  const api = await connect(home, { allowUntested: o.allowUntested, manageProviders: false, onNotice });
+  const api = await connect(home, { allowUntested: o.allowUntested, manageProviders: false, onNotice, lang: io.lang });
   try {
     // No `recover`: a session it names is planned as one being brought back, never as `deleted-in-t3`.
     const fp = await freshPlan(api, {

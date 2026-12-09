@@ -8,6 +8,7 @@ import { isT3Running, parseLocalOrigin, readServerRuntime, resolveT3Cli } from "
 import { DEFAULT_SCOPES, issueSessionToken, mintWsTicket, revokeSession, type Runner } from "./auth.ts";
 import { RpcClient, buildWsUrl, webSocketTransport, type Transport } from "./rpc.ts";
 import { SETTLE_BACKDATE, compatGate } from "./compat.ts";
+import type { Lang } from "../i18n/lang.ts";
 import {
   decodeArchivedShell, decodeConfig, decodeDispatch, decodeEnvironment, decodeImport, decodeProject, decodeProjects, decodeScan,
   decodeServerSettings, decodeShell, decodeThreadSessions,
@@ -508,6 +509,8 @@ export function createT3Api(deps: T3ApiDeps): T3Api {
 export interface ConnectOptions {
   /** Silences the untested-version warning (the version never blocks). */
   allowUntested: boolean;
+  /** The language of the untested-version warning (default English). */
+  lang?: Lang;
   /** Adds providers:manage to the token (only for instance create/upsert). */
   manageProviders?: boolean;
   /**
@@ -540,7 +543,7 @@ export async function connectT3(home: string, opts: ConnectOptions): Promise<T3A
   if (env.orchestrationProtocolVersion !== 2) {
     throw new T3Incompatible(env.serverVersion, `T3 Code ${env.serverVersion} speaks orchestration protocol ${env.orchestrationProtocolVersion}; t3sm needs protocol 2.`);
   }
-  compatGate(env.serverVersion, { allowUntested: opts.allowUntested, onNotice: opts.onNotice });
+  compatGate(env.serverVersion, { allowUntested: opts.allowUntested, onNotice: opts.onNotice, ...(opts.lang ? { lang: opts.lang } : {}) });
 
   const cli = opts.cli ?? resolveT3Cli(home, process.platform, process.env.PATH ?? "");
   if (!cli) throw new T3AuthError("T3 Code CLI (t3) not found in ~/.t3/bin or PATH", { step: "token", reason: "cli-missing" });

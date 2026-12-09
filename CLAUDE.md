@@ -25,6 +25,7 @@ Everything above applies. This part covers only what is different when you work 
   `Remove-Item Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue; $env:T3_E2E=1; node --test --test-timeout=180000 test/e2e/apply.live.test.ts`.
   Tell the user first that the writing ones add and then remove synthetic sessions in their real `~/.claude` and
   T3 Code, and that `convert.live.test.ts` spends a few tokens of their subscription (`claude --resume -p`).
+  `npm run live:all` (with `T3_E2E=1`) runs them all, one file at a time, and needs the same yes.
 
 ## Ask, every time
 

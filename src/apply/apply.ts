@@ -114,7 +114,7 @@ export async function applyPlan(planSource: Plan | (() => Promise<Plan>), deps: 
     const connect = deps.connect ?? connectT3;
     const pinWanted = deps.pinDefaultInstance !== false && plan.pinDefault != null ? plan.pinDefault : null;
     const manageProviders = !deps.dryRun && (plan.instancesToCreate.length > 0 || pinWanted !== null);
-    const api = await connect(deps.home, { allowUntested: deps.allowUntested ?? false, manageProviders, onNotice: notice });
+    const api = await connect(deps.home, { allowUntested: deps.allowUntested ?? false, manageProviders, onNotice: notice, lang: deps.lang });
     try {
       if (plan.t3Version !== api.version) throw new ApplyRefusal(`T3 Code changed from ${plan.t3Version} to ${api.version} since the plan. ${STALE}`);
 

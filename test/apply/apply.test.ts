@@ -841,7 +841,7 @@ test("t3sm apply --dry-run on an untested T3 Code version: one warning, then it 
     assert.equal(await applyCommand(["--dry-run", ...flags], d.io, { home: e2.home, connect, signals: e2.signals }), 0, d.err());
     const warnings = d.err().split("\n").filter((l) => /not been tested/.test(l));
     assert.equal(warnings.length, flags.length === 0 ? 1 : 0, d.err());
-    if (flags.length === 0) assert.match(warnings[0]!, /^Warning: T3 Code 0[.]2[.]0 has not been tested with t3sm [(]tested: .*[)][.] Proceeding; every change is journaled and can be undone with t3sm rollback[.]$/);
+    if (flags.length === 0) assert.match(warnings[0]!, /^Warning: T3 Code 0[.]2[.]0 has not been tested with t3sm [(]tested: .*[)][.] t3sm goes ahead, and anything it changes can be undone with t3sm rollback[.]$/);
     assert.match(d.out(), /Projects to create/);
   }
 });

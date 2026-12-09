@@ -20,7 +20,7 @@ export type CheckStatus = "ok" | "info" | "warn" | "fail" | "skip";
 export type CheckData =
   | { continued: number; sideBranch: number; at: string }
   | { harness: string; sessions: number | null; readErrors: number; noInstance: boolean }
-  | { refused: { runId: string; copyId: string; harness: string; nativeId: string; ageMs: number; runCopies: number }[]; unread: number };
+  | { refused: { runId: string; copyId: string; harness: string; nativeId: string; ageMs: number; runCopies: number }[]; unread: number; unreadable?: number };
 
 /**
  * One piece of a check's text for the screen, in the user's language: a catalogue key (src/i18n/messages.*.ts), its

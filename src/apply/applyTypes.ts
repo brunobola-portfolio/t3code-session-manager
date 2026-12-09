@@ -34,7 +34,7 @@ export interface ApplyDeps {
   stateDir: string;
   home: string;
   now?: () => number;
-  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void }) => Promise<T3Api>;
+  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void; lang?: Lang }) => Promise<T3Api>;
   allowUntested?: boolean;
   /**
    * Pin T3's default Claude instance to the plan's `pinDefault` home when it is still implicit (default true). `sync`

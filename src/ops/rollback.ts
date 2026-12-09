@@ -159,7 +159,7 @@ export async function rollbackRun(targetRunId: string, deps: RollbackDeps): Prom
   const organizeEntries = mine.filter((x) => x.e.t === "organize-change").map((x) => x.e);
   if (organizeEntries.length > 0) {
     await connectT3Once();
-    if (api !== null) organizeGate((api as T3Api).version, { allowUntested: deps.allowUntested ?? false, onNotice: deps.onNotice });
+    if (api !== null) organizeGate((api as T3Api).version, { allowUntested: deps.allowUntested ?? false, onNotice: deps.onNotice, lang: deps.lang });
   }
 
   // ---------- files (newest first) ----------

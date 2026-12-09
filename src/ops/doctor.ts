@@ -53,7 +53,12 @@ const DEFAULT_TIMEOUT_MS = 10_000;
  * Checks with their own budget: future-mtimes stats every native transcript (thousands on a large home, cold), and
  * harnesses may snapshot the OpenCode db. Both degrade to a warn when they run out of time.
  */
-export const CHECK_TIMEOUTS_MS: Readonly<Record<string, number>> = { "future-mtimes": 45_000, harnesses: 30_000 };
+export const CHECK_TIMEOUTS_MS: Readonly<Record<string, number>> = { "future-mtimes": 45_000, harnesses: 30_000, "refused-copies": 30_000 };
+/**
+ * Changed T3 Code threads refused-copies reads at most, and only when a copy is still to be decided: without the read,
+ * any conversation in use since the last sync cycle kept the check unsure. Nothing read is saved (doctor writes nothing).
+ */
+export const DOCTOR_DETAIL_LIMIT = 40;
 /** The only checks whose throw or timeout is a FAIL: without them t3sm cannot run (or would import wrongly). */
 const CRITICAL_CHECKS = new Set(["node-version", "state-dir", "config", "t3-runtime", "t3-reachable", "t3-version", "t3-cli", "t3-token", "instances", "instance-home-drift"]);
 const HARNESS_BIN: Record<HarnessId, string> = { claude: "claude", codex: "codex", pi: "pi", opencode: "opencode" };
@@ -422,6 +427,7 @@ export async function runDoctor(deps: DoctorDeps): Promise<{ checks: Check[] }> 
         // The copies t3sm wrote that T3 Code did not take, live: the journal (read once), what the threads hold, then one
         // file check per copy left. Read-only; the session stays open until it ends (closeSession waits for the list).
         await run(out, "refused-copies", async () => {
+          const checkStart = performance.now();
           if (!deps.fileExists) return refusedCopiesCheck(null, t, deps.now());
           if (live === null) return needApi("refused-copies");
           if (listP === null) return refusedCopiesCheck(null, t, deps.now());
@@ -430,13 +436,31 @@ export async function runDoctor(deps: DoctorDeps): Promise<{ checks: Check[] }> 
           if (!instancesRead) return needs("refused-copies", "instances");
           const a = live as T3Api;
           const [entries, ts, claude] = await Promise.all([readJournal(), listP as Promise<T3Thread[]>, claudeInstances()]);
-          const h = await heldThreads(a, ts, {
-            dir: deps.stateDir, now: () => deps.now(), listedAt, save: false, limit: 0,
+          const facts = copyFacts(entries, platform);
+          const held = (limit: number) => heldThreads(a, ts, {
+            dir: deps.stateDir, now: () => deps.now(), listedAt, save: false, limit,
             claudeInstances: new Set(claude.map((i) => i.instanceId)),
           });
-          const now = deps.now();
-          const r = await findRefusedCopies(copyFacts(entries, platform), { threads: h.threads, deleted: h.deleted, unread: h.unread }, { now, exists: (p) => deps.fileExists!(p) });
-          return refusedCopiesCheck(r, t, now);
+          const refused = async (h: Awaited<ReturnType<typeof held>>) => findRefusedCopies(facts,
+            { threads: h.threads, deleted: h.deleted, unread: h.unread, unreadable: h.unreadable }, { now: deps.now(), exists: (p) => deps.fileExists!(p) });
+          // The memory first; the changed threads are read only when a copy is left to decide and one of them may hold it.
+          let r = await refused(await held(0));
+          if (r.copies.length > 0 && r.unread > (r.unreadable ?? 0)) {
+            // The reads get what is left of the check's budget less a margin; a T3 Code too slow for them leaves the
+            // memory's answer (unsure), never a timed-out warning. Reads still open finish later and save nothing.
+            const budget = budgetOf("refused-copies");
+            const left = budget - (performance.now() - checkStart) - Math.min(2000, budget / 5);
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const late = new Promise<null>((res) => { timer = setTimeout(() => res(null), Math.max(0, left)); });
+            const read = held(DOCTOR_DETAIL_LIMIT).then(refused);
+            read.catch(() => {});
+            try {
+              r = (await Promise.race([read, late])) ?? r;
+            } finally {
+              clearTimeout(timer);
+            }
+          }
+          return refusedCopiesCheck(r, t, deps.now());
         });
       } finally {
         sessionKnown.open();

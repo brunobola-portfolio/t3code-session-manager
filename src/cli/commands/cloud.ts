@@ -11,6 +11,7 @@
 // recovery (invariant 3); the import that follows is the same run (one `t3sm rollback --run <id> --archive-threads`
 // removes the transcripts and the threads; clones and worktrees are listed, never deleted).
 
+import type { Lang } from "../../i18n/lang.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AccountConfig, Config, JournalEntry, Plan, PlanItem } from "../../core/types.ts";
@@ -61,7 +62,7 @@ export interface CloudDeps {
   findBin?: (name: string) => string | null;
   spawn?: SpawnCloud;
   git?: Git;
-  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void }) => Promise<T3Api>;
+  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void; lang?: Lang }) => Promise<T3Api>;
   adapters?: SourceAdapter[];
   existsDir?: (p: string) => Promise<boolean>;
   signals?: SignalSource;
@@ -283,7 +284,7 @@ async function pullCommand(c: Ctx, p: Parsed, bin: string): Promise<number> {
   const connect = deps.connect ?? connectT3;
 
   // T3 Code: its project roots (where a repository may already be checked out), and later the import.
-  let api: T3Api | null = await connect(home, { allowUntested, manageProviders: false, onNotice });
+  let api: T3Api | null = await connect(home, { allowUntested, manageProviders: false, onNotice, lang: io.lang });
   const pool = connPool(c, bin);
   try {
     const roots = (await api.listProjects()).map((x) => x.workspaceRoot);

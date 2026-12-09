@@ -2058,7 +2058,7 @@ test("refused-copies: a copy T3 Code did not take, 2 days old -> warn with its ~
   assert.equal(c.status, "warn");
   assert.equal(c.message, `T3 Code did not take 1 copy t3sm wrote: ~/.claude/projects/C--work-demo/${COPY_A}.jsonl (run ${runId}, 2 days ago)`);
   assert.ok(!c.message.includes(HOME) && !c.message.includes("C:\\Users"), "the home folder is shown as ~");
-  assert.equal(c.fix, `\`t3sm apply\` tries it again. If T3 Code refuses again, \`t3sm rollback --run ${runId} --dry-run\` shows everything that run did and what undoing it would remove. That run wrote 2 copies in all; T3 Code did not take 1 of them. \`t3sm help not-imported\` says more.`);
+  assert.equal(c.fix, `\`t3sm apply\` tries it again. If T3 Code refuses again, \`t3sm rollback --run ${runId} --dry-run\` shows everything that run did and what undoing it would remove. That run wrote 2 copies in all; T3 Code did not take 1 of them. Or do nothing: t3sm stops looking for a copy 30 days after its run, so this note goes away in 28 days. \`t3sm help not-imported\` says more.`);
   // The age shown is the run's, from its id (the run started 2 days and an hour ago).
   assert.deepEqual(c.data, { refused: [{ runId, copyId: COPY_A, harness: "opencode", nativeId: "ses_1", ageMs: 2 * DAY_MS + HOUR_MS, runCopies: 2 }], unread: 0 });
   assert.ok(!/jsonl|projects|~|[\\/]/.test(JSON.stringify(c.data)), "no key of the data holds a path");
@@ -2074,10 +2074,10 @@ test("refused-copies: more than three copies are listed three at most, then `, .
   const c = by((await runDoctor(refusedDeps({ entries }).deps)).checks, "refused-copies")!;
   assert.equal(c.status, "warn");
   assert.match(c.message, /^T3 Code did not take 4 copies t3sm wrote: (~\/\.claude\/projects\/C--work-demo\/[0-9a-f-]+\.jsonl \(run \d{8}-\d{6}-[0-9a-f]{4}, 2 days ago\), ){2}~\/\S+ \(run \S+, 2 days ago\), \.\.\.$/);
-  assert.equal(c.fix, `\`t3sm apply\` tries them again. If T3 Code refuses again, \`t3sm rollback --run ${runId} --dry-run\` shows everything that run did and what undoing it would remove. \`t3sm help not-imported\` says more.`);
+  assert.equal(c.fix, `\`t3sm apply\` tries them again. If T3 Code refuses again, \`t3sm rollback --run ${runId} --dry-run\` shows everything that run did and what undoing it would remove. Or do nothing: t3sm stops looking for a copy 30 days after its run, so this note goes away in 28 days. \`t3sm help not-imported\` says more.`);
   const one = await copyRun([COPY_A]);
   const d = by((await runDoctor(refusedDeps({ entries: one.entries }).deps)).checks, "refused-copies")!;
-  assert.equal(d.fix, `\`t3sm apply\` tries it again. If T3 Code refuses again, \`t3sm rollback --run ${one.runId} --dry-run\` shows everything that run did and what undoing it would remove. \`t3sm help not-imported\` says more.`);
+  assert.equal(d.fix, `\`t3sm apply\` tries it again. If T3 Code refuses again, \`t3sm rollback --run ${one.runId} --dry-run\` shows everything that run did and what undoing it would remove. Or do nothing: t3sm stops looking for a copy 30 days after its run, so this note goes away in 28 days. \`t3sm help not-imported\` says more.`);
 });
 
 test("refused-copies: copies from two runs: the fix says how many runs and names the newest copy's, and what else that run wrote", async () => {
@@ -2098,10 +2098,11 @@ test("refused-copies: copies from two runs: the fix says how many runs and names
   const c = by((await runDoctor(refusedDeps({ entries: [...older.entries, ...newer], threads: [CODEX_THREAD, took] }).deps)).checks, "refused-copies")!;
   assert.equal(c.status, "warn");
   assert.match(c.message, new RegExp(`^T3 Code did not take 2 copies t3sm wrote: \\S+ \\(run ${runId}, 25 h ago\\), \\S+ \\(run ${older.runId}, 2 days ago\\)$`));
-  assert.equal(c.fix, `\`t3sm apply\` tries them again. If T3 Code refuses again, \`t3sm rollback --run <run> --dry-run\` shows everything a run did and what undoing it would remove. These copies come from 2 runs, the newest from run ${runId}. That run wrote 2 copies in all; T3 Code did not take 1 of them. \`t3sm help not-imported\` says more.`);
+  assert.equal(c.fix, `\`t3sm apply\` tries them again. If T3 Code refuses again, \`t3sm rollback --run <run> --dry-run\` shows everything a run did and what undoing it would remove. These copies come from 2 runs, the newest from run ${runId}. That run wrote 2 copies in all; T3 Code did not take 1 of them. Or do nothing: t3sm stops looking for a copy 30 days after its run, so this note goes away in 29 days. \`t3sm help not-imported\` says more.`);
   const pt = (await assertWordedInPortuguese(c)).replace(/[│|]/g, " ").replace(/\s+/g, " ");
   assert.match(pt, new RegExp(`Estas cópias vêm de 2 execuções, a mais recente da execução ${runId}\\. Essa execução escreveu 2 cópias ao todo; o T3 Code não aceitou 1 delas\\.`));
   assert.match(pt, /o que se remove ao desfazê-la/);
+  assert.match(pt, /Ou não faças nada: o t3sm deixa de procurar uma cópia 30 dias depois da execução, por isso esta nota desaparece daqui a 29 dias\./);
 });
 
 test("refused-copies: a run with no run-end shows its real age (from its id), not the grace it is given", async () => {
@@ -2150,10 +2151,38 @@ test("refused-copies: the run's other copies are counted against the copies T3 C
   assert.match(pt, /Essa execução escreveu 5 cópias ao todo; o T3 Code não aceitou 2 delas\./);
 });
 
-test("refused-copies: a Claude thread doctor has no current memory of may hold the copy -> info, no path, not a warning", async () => {
+const ownThread = (id: string) => ({ id, projectId: "p", instanceId: "claudeAgent", archived: false, title: "t", changedAt: "2026-11-11T11:00:00.000Z" });
+
+test("refused-copies: a changed Claude thread may hold a copy -> doctor reads it (nothing saved); it holds none -> warn", async () => {
   const { entries } = await copyRun([COPY_A]);
-  // A thread T3 Code started on Claude that t3sm never read: doctor reads no detail, so it cannot be sure.
-  const f = refusedDeps({ entries, threads: [CODEX_THREAD, { id: "own-1", projectId: "p", instanceId: "claudeAgent", archived: false, title: "t", changedAt: "2026-11-11T11:00:00.000Z" }] });
+  const f = refusedDeps({ entries, threads: [CODEX_THREAD, ownThread("own-1")] });
+  const c = by((await runDoctor(f.deps)).checks, "refused-copies")!;
+  assert.equal(c.status, "warn");
+  assert.deepEqual(f.asked, ["own-1"], "the changed thread is read");
+  assert.equal((c.data as { unread: number }).unread, 0);
+  assert.ok(!existsSync(join(f.deps.stateDir, "t3-sessions.json")), "doctor saves nothing");
+});
+
+test("refused-copies: the changed thread doctor reads holds the copy -> ok", async () => {
+  const { entries } = await copyRun([COPY_A]);
+  const f = refusedDeps({ entries, threads: [CODEX_THREAD, ownThread("own-1")] });
+  (f.api as unknown as Record<string, unknown>).threadSessions = async (id: string) => { f.asked.push(id); return { ok: true, sessionIds: [COPY_A] }; };
+  const c = by((await runDoctor(f.deps)).checks, "refused-copies")!;
+  assert.deepEqual([c.status, c.message], ["ok", "Every copy t3sm wrote in the last 30 days is in T3 Code"]);
+});
+
+test("refused-copies: no copy to decide -> no thread is read, however many changed", async () => {
+  const f = refusedDeps({ entries: [], threads: [CODEX_THREAD, ownThread("own-1"), ownThread("own-2")] });
+  const c = by((await runDoctor(f.deps)).checks, "refused-copies")!;
+  assert.equal(c.status, "ok");
+  assert.deepEqual(f.asked, []);
+});
+
+test("refused-copies: more changed threads than doctor reads -> info, no path, not a warning", async () => {
+  const { DOCTOR_DETAIL_LIMIT } = await import("../../src/ops/doctor.ts");
+  const { entries } = await copyRun([COPY_A]);
+  const threads = [CODEX_THREAD, ...Array.from({ length: DOCTOR_DETAIL_LIMIT + 1 }, (_, i) => ownThread(`own-${i}`))];
+  const f = refusedDeps({ entries, threads });
   const { checks } = await runDoctor(f.deps);
   const c = by(checks, "refused-copies")!;
   assert.equal(c.status, "info");
@@ -2161,9 +2190,32 @@ test("refused-copies: a Claude thread doctor has no current memory of may hold t
   assert.equal(c.fix, "The next sync cycle, or `t3sm plan`, reads the conversations that changed; run `t3sm doctor` again after it.");
   assert.ok(!/jsonl|~|projects/.test(c.message), "no path");
   assert.equal((c.data as { unread: number }).unread, 1);
-  assert.deepEqual(f.asked, [], "the unread thread is not read");
+  assert.equal(f.asked.length, DOCTOR_DETAIL_LIMIT);
   const en = await renderedIn("en", checks);
   assert.ok(!en.includes("warning"), "information never counts as a warning");
+});
+
+test("refused-copies: T3 Code too slow to describe the changed threads -> the unsure note, not a timed-out warning", async () => {
+  const { entries } = await copyRun([COPY_A]);
+  const f = refusedDeps({ entries, threads: [CODEX_THREAD, ownThread("own-1")], checkTimeoutsMs: { "refused-copies": 400 } });
+  (f.api as unknown as Record<string, unknown>).threadSessions = () => new Promise(() => {});
+  const c = by((await runDoctor(f.deps)).checks, "refused-copies")!;
+  assert.equal(c.status, "info");
+  assert.equal(c.message, "1 copy t3sm wrote may not be in T3 Code; t3sm cannot be sure while 1 T3 Code conversation is unread");
+});
+
+test("refused-copies: a changed thread T3 Code cannot describe -> info naming it unreadable, not unread, in both languages", async () => {
+  const { entries } = await copyRun([COPY_A]);
+  const f = refusedDeps({ entries, threads: [CODEX_THREAD, ownThread("own-1")] });
+  (f.api as unknown as Record<string, unknown>).threadSessions = async (id: string) => { f.asked.push(id); return { ok: false, why: "shape" }; };
+  const { checks } = await runDoctor(f.deps);
+  const c = by(checks, "refused-copies")!;
+  assert.equal(c.status, "info");
+  assert.equal(c.message, "1 copy t3sm wrote may not be in T3 Code; t3sm could not read 1 T3 Code conversation that may hold it");
+  assert.equal(c.fix, "T3 Code did not give that conversation's details; run `t3sm doctor` again later.");
+  assert.deepEqual((c.data as { unread: number; unreadable: number }).unreadable, 1);
+  const pt = await renderedIn("pt", checks);
+  assert.match(pt, /o t3sm não conseguiu ler 1 conversa do T3 Code que a pode ter/);
 });
 
 test("refused-copies: a copy a thread under another id names (t3sm's memory) is in T3 Code -> ok; no detail asked, t3-sessions.json byte-identical", async () => {
@@ -2251,7 +2303,10 @@ test("refused-copies: worded in Portuguese from the catalogue (warn and info), n
   const pt = (await assertWordedInPortuguese(warn)).replace(/[│|]/g, " ").replace(/\s+/g, " ");
   assert.match(pt, /O T3 Code não aceitou 1 cópia que o t3sm escreveu: ~\/\.claude\/projects\/C--work-demo\/[0-9a-f-]+\.jsonl \(execução \d{8}-\d{6}-[0-9a-f]{4}, há 2 dias\)/);
   assert.match(pt, /t3sm apply/);
-  const info = by((await runDoctor(refusedDeps({ entries, threads: [{ id: "own-1", projectId: "p", instanceId: "claudeAgent", archived: false, title: "t" }] }).deps)).checks, "refused-copies")!;
+  // A thread doctor reads but T3 Code does not describe: it may still hold the copy.
+  const shy = refusedDeps({ entries, threads: [{ id: "own-1", projectId: "p", instanceId: "claudeAgent", archived: false, title: "t" }] });
+  (shy.api as unknown as Record<string, unknown>).threadSessions = async () => ({ ok: false, why: "unreachable" });
+  const info = by((await runDoctor(shy.deps)).checks, "refused-copies")!;
   assert.equal(info.status, "info");
   assert.ok(info.say!.every((p) => /^doctor\.say\./.test(p.key)));
   const screen = await renderedIn("pt", [info]);

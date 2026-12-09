@@ -16,6 +16,7 @@ import { defaultDoctorDeps, maskEmail, runDoctor } from "../ops/doctor.ts";
 import { dedupe, findBackupDirs, quarantine } from "../ops/quarantine.ts";
 import { listRuns } from "../ops/rollback.ts";
 import { connectT3, type T3Api } from "../t3/api.ts";
+import { isUntestedNotice } from "../t3/compat.ts";
 import { heldThreads } from "../ops/threadSessions.ts";
 import { freshPlan, readingLine, writeFreshPlan } from "../cli/commands/plan.ts";
 import { buildOrganize, connectForOrganize } from "../cli/commands/organize.ts";
@@ -41,7 +42,7 @@ export interface RealDepsOptions {
   /** Child commands print without colour (--no-color / NO_COLOR). */
   noColor: boolean;
   /** T3 Code connection for the read-only accounts view and the plan (tests pass a fake). */
-  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void }) => Promise<T3Api>;
+  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void; lang?: Lang }) => Promise<T3Api>;
   /** Discovery adapters for the plan (tests pass fakes; default: all). */
   adapters?: SourceAdapter[];
   /** How project folders are classified for the organize preview (tests; default: this machine). */
@@ -75,7 +76,7 @@ export function realAssistantDeps(io: Io, o: RealDepsOptions): AssistantDeps {
   const seen = new Set<string>();
   const notice = (l: string): void => {
     const s = l.replace(/\n+$/, "");
-    if (s === "" || seen.has(s) || /has not been tested with t3sm/.test(s)) return;
+    if (s === "" || seen.has(s) || isUntestedNotice(s)) return;
     seen.add(s);
     io.stderr(wrap(s).join("\n") + "\n");
   };

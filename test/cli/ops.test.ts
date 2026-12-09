@@ -263,8 +263,8 @@ async function organizeRunOn020() {
     { kind: "pin", target: "p3", projectId: "p3", previous: false, next: true, reason: "test" },
   ];
   await applyOrganize({ runId: "org1", actions, counts, byProject: [] }, { api: f.api, journal: t.journal, runId: "org1", allowUntested: true });
-  const connect = async (_home: string, o: { allowUntested: boolean; onNotice: (l: string) => void }): Promise<T3Api> => {
-    compatGate(f.api.version, { allowUntested: o.allowUntested, onNotice: o.onNotice });
+  const connect = async (_home: string, o: { allowUntested: boolean; onNotice: (l: string) => void; lang?: "en" | "pt" }): Promise<T3Api> => {
+    compatGate(f.api.version, { allowUntested: o.allowUntested, onNotice: o.onNotice, ...(o.lang ? { lang: o.lang } : {}) });
     return f.api;
   };
   return { t, f, connect };
@@ -277,11 +277,21 @@ test("rollback of an organize run on T3 Code 0.2.0 proceeds with exactly one war
   const b = fakeIo(t.state);
   assert.equal(await rollbackCommand(["--yes", "--run", "org1"], b.io, { home: t.root, connect }), 0, b.err());
   assert.deepEqual(warnings(b.err()), [
-    "Warning: T3 Code 0.2.0 has not been tested with t3sm (tested: 0.1.8-nightly.20261105.4218, 0.1.9-nightly.20261110.4465, 0.1.10-nightly.20261113.4630, 0.1.12-nightly.20261122.5111, 0.1.14-nightly.20261203.5651, 0.1.14-nightly.20261205.5766, 0.1.15-nightly.20261207.5851). Proceeding; every change is journaled and can be undone with t3sm rollback.",
+    "Warning: T3 Code 0.2.0 has not been tested with t3sm (tested: 0.1.8-nightly.20261105.4218, 0.1.9-nightly.20261110.4465, 0.1.10-nightly.20261113.4630, 0.1.12-nightly.20261122.5111, 0.1.14-nightly.20261203.5651, 0.1.14-nightly.20261205.5766, 0.1.15-nightly.20261207.5851). t3sm goes ahead, and anything it changes can be undone with t3sm rollback.",
   ]);
   assert.equal(f.threads.get("import:claudeAgent:a1")!.archived, false);
   assert.equal(f.projects[0]!.pinned, false);
   assert.match(b.out(), /Reverted organize changes \(2\)/);
+});
+
+test("rollback in Portuguese: the one warning is in Portuguese too", async () => {
+  const { t, connect } = await organizeRunOn020();
+  const b = fakeIo(t.state);
+  b.io.lang = "pt";
+  assert.equal(await rollbackCommand(["--yes", "--run", "org1"], b.io, { home: t.root, connect }), 0, b.err());
+  const w = warnings(b.err());
+  assert.equal(w.length, 1, b.err());
+  assert.match(w[0]!, /^Aviso: o T3 Code 0\.2\.0 não foi testado com o t3sm \(testados: .*\)\. O t3sm continua, e o que mudar pode ser desfeito com t3sm rollback\.$/);
 });
 
 test("runs lists an organize run with its change counts, and the undo with what it reverted", async () => {

@@ -49,8 +49,10 @@ em `refusedCopies`.
 - **O que nunca aparece.** Uma cópia com menos de 10 minutos. Uma cópia cuja própria conversa no T3 Code apagaste.
   Uma cuja execução foi desfeita, ou cujo ficheiro já não existe. Uma cópia da cloud, uma junção, uma cópia que segue
   o original e uma cópia do `t3sm recover`.
-- **Quão certo está.** O `doctor` avisa quando tem a certeza. Enquanto houver conversas do T3 Code por ler, não pode
-  ter, e só dá informação: o próximo ciclo de sincronização, ou o `t3sm plan`, lê-as. O `status` mostra uma linha,
+- **Quão certo está.** O `doctor` avisa quando tem a certeza. Quando há uma cópia por decidir, lê ele próprio as
+  conversas do T3 Code que mudaram desde o último ciclo de sincronização (até 40, sem gravar nada). Enquanto alguma
+  ficar por ler, ou o T3 Code não der os detalhes dela, não pode ter a certeza, e só dá informação: o próximo ciclo de
+  sincronização, ou o `t3sm plan`, lê-as. O `status` mostra uma linha,
   nunca muda o seu nível nem o código de saída, e confere a lista com o diário de cada vez que o corres, por isso uma
   cópia importada ou desfeita entretanto sai da lista. O `doctor` volta a olhar de cada vez.
 
@@ -61,3 +63,5 @@ O que fazer:
    se remove ao desfazê-la: todas as cópias que escreveu, não só a indicada, e também as outras mudanças dela
    (predefinições de projetos, mudanças do organize, junções). Corre-o sem `--dry-run` só se quiseres desfazer tudo
    isso; os originais ficam nos seus agentes.
+3. Ou não faças nada: o t3sm deixa de procurar uma cópia 30 dias depois da execução, e o `doctor` diz quantos dias
+   faltam.

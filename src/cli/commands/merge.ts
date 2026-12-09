@@ -3,6 +3,7 @@
 // --yes on a non-terminal: exit 2 before anything else. Otherwise: lock -> recoverPendingMtimes -> connect -> fresh plan
 // -> candidates -> confirm -> run-start (only once something is written) -> merges -> run-end.
 
+import type { Lang } from "../../i18n/lang.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { expandHome, stateDir } from "../../core/paths.ts";
@@ -28,7 +29,7 @@ import type { Io } from "../main.ts";
 export interface MergeCommandDeps {
   home?: string;
   now?: () => number;
-  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void }) => Promise<T3Api>;
+  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void; lang?: Lang }) => Promise<T3Api>;
   adapters?: SourceAdapter[];
   existsDir?: (p: string) => Promise<boolean>;
   signals?: SignalSource;
@@ -156,7 +157,7 @@ export async function mergeCommand(args: string[], io: Io, deps: MergeCommandDep
       const rec = await recoverPendingMtimes(journal);
       if (rec.restored.length > 0) io.stderr(`${ui.t("apply.recovered", { n: rec.restored.length })}\n`);
     }
-    const api = await connect(home, { allowUntested: p.flags.has("--allow-untested"), manageProviders: false, onNotice: notice });
+    const api = await connect(home, { allowUntested: p.flags.has("--allow-untested"), manageProviders: false, onNotice: notice, lang: io.lang });
     try {
       const fp = await freshPlan(api, {
         home, env: io.env, now, adapters: deps.adapters, existsDir: deps.existsDir, lang: io.lang, missingConfig: "memory", onNotice: notice, readOnly: listOnly,

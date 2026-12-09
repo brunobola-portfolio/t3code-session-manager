@@ -1,3 +1,4 @@
+import type { Lang } from "../../i18n/lang.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Config, InstanceSpec } from "../../core/types.ts";
@@ -20,7 +21,7 @@ import { shownAccountName, shownText } from "../../plan/names.ts";
 export interface AccountsDeps {
   home?: string;
   now?: () => number;
-  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void }) => Promise<T3Api>;
+  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void; lang?: Lang }) => Promise<T3Api>;
 }
 
 const COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
@@ -113,7 +114,7 @@ export async function accountsCommand(args: string[], io: Io, deps: AccountsDeps
   }
   if (flags.has("--apply")) return applyAccounts(loaded!, flags.has("--yes"), { io, dir, home, now, connect, allowUntested, notice });
 
-  const api = await connect(home, { allowUntested, manageProviders: false, onNotice: notice });
+  const api = await connect(home, { allowUntested, manageProviders: false, onNotice: notice, lang: io.lang });
   try {
     const instances = (await api.providerInstances()).filter((i) => i.driver === "claudeAgent");
     const found = await discoverAccountHomes(nodeDiscoveryEnv({ home, env: io.env, instanceHomes: instances.flatMap((i) => (i.homePath === null ? [] : [i.homePath])) }));
@@ -208,7 +209,7 @@ async function applyAccounts(config: Config, yes: boolean, c: Ctx): Promise<numb
   try {
     const j = new Journal(join(c.dir, "journal.jsonl"));
     await recoverPendingMtimes(j);
-    const api = await c.connect(c.home, { allowUntested: c.allowUntested, manageProviders: true, onNotice: c.notice });
+    const api = await c.connect(c.home, { allowUntested: c.allowUntested, manageProviders: true, onNotice: c.notice, lang: c.io.lang });
     const ui = cliUi(c.io);
     const say = (l: string[]): void => c.io.stdout(l.join("\n") + "\n");
     try {
@@ -242,7 +243,7 @@ async function renameInstance(r: { id: string; name: string }, color: string | n
   try {
     const j = new Journal(join(c.dir, "journal.jsonl"));
     await recoverPendingMtimes(j);
-    const api = await c.connect(c.home, { allowUntested: c.allowUntested, manageProviders: true, onNotice: c.notice });
+    const api = await c.connect(c.home, { allowUntested: c.allowUntested, manageProviders: true, onNotice: c.notice, lang: c.io.lang });
     try {
       if (!(await api.providerInstances()).some((i) => i.instanceId === r.id)) {
         throw new ConfigError(`No T3 Code instance named ${r.id}. Run \`t3sm accounts\` to list them.`);

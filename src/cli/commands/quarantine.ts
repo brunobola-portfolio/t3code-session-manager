@@ -2,6 +2,7 @@
 // Flow: --dry-run, or no --yes on a non-terminal: list (read-only, no lock) and exit 0 / 2.
 // Otherwise: lock -> recoverPendingMtimes -> list -> confirm -> run-start -> moves -> run-end.
 
+import type { Lang } from "../../i18n/lang.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AccountConfig, Plan } from "../../core/types.ts";
@@ -24,7 +25,7 @@ import { shownText } from "../../plan/names.ts";
 export interface OpsDeps {
   home?: string;
   now?: () => number;
-  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; writeSettings?: boolean; onNotice: (l: string) => void }) => Promise<T3Api>;
+  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; writeSettings?: boolean; onNotice: (l: string) => void; lang?: Lang }) => Promise<T3Api>;
 }
 
 export interface Parsed { flags: Set<string>; values: Map<string, string> }

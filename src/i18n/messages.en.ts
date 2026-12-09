@@ -695,6 +695,8 @@ export const en = {
   "doctor.say.refused.none": "Every copy t3sm wrote in the last 30 days is in T3 Code",
   "doctor.say.refused.unsure": "{n} {n|copy|copies} t3sm wrote may not be in T3 Code; t3sm cannot be sure while {unread} T3 Code {unread|conversation is|conversations are} unread",
   "doctor.fix.refused.unsure": "The next sync cycle, or `t3sm plan`, reads the conversations that changed; run `t3sm doctor` again after it.",
+  "doctor.say.refused.unreadable": "{n} {n|copy|copies} t3sm wrote may not be in T3 Code; t3sm could not read {unreadable} T3 Code {unreadable|conversation|conversations} that may hold {n|it|them}",
+  "doctor.fix.refused.unreadable": "T3 Code did not give {unreadable|that conversation's|those conversations'} details; run `t3sm doctor` again later.",
   "doctor.say.refused.found": "T3 Code did not take {n} {n|copy|copies} t3sm wrote: {list}",
   "doctor.say.refused.item": "{path} (run {runId}, {age} ago)",
   "doctor.say.refused.more": ", ...",
@@ -702,6 +704,8 @@ export const en = {
   "doctor.fix.refused.run": "If T3 Code refuses again, `t3sm rollback --run {runId} --dry-run` shows everything that run did and what undoing it would remove",
   "doctor.fix.refused.runs": "If T3 Code refuses again, `t3sm rollback --run <run> --dry-run` shows everything a run did and what undoing it would remove. These copies come from {runs} runs, the newest from run {runId}",
   "doctor.fix.refused.others": "That run wrote {runCopies} copies in all; T3 Code did not take {n1} of them",
+  "compat.untested": "Warning: T3 Code {version} has not been tested with t3sm (tested: {tested}). t3sm goes ahead, and anything it changes can be undone with t3sm rollback.",
+  "doctor.fix.refused.expires": "Or do nothing: t3sm stops looking for a copy 30 days after its run, so this note goes away in {days} {days|day|days}.",
   "doctor.fix.refused.help": "`t3sm help not-imported` says more.",
 
   // ---------- t3sm scan ----------
@@ -921,6 +925,7 @@ export const en = {
   "usage.autoRunYes": "--auto-run is how the background watcher installs an update; it needs --yes.",
   "common.unknownOption": "Unknown option: {option}. Run {help}.",
   "common.unknownCommand": "Unknown command: {name}. Run t3sm --help.",
+  "common.badLang": "--lang must be en or pt. Run `t3sm --help`.",
   "recover.needsId": "Name the conversation to bring back: t3sm recover <session id> (t3sm status names them). Run t3sm recover --help.",
   "recover.oneId": "One conversation at a time: t3sm recover <session id>. Run t3sm recover --help.",
   "recover.badId": "{id} is not a session id (at least its first 8 characters, like 1a2b3c4d). Run t3sm recover --help.",
@@ -1204,6 +1209,7 @@ export const en = {
   "schedule.st.event.versionUnknown": "the watcher could not read its install",
   "schedule.st.event.startupError": "the watcher stopped at start-up{name}",
   "schedule.st.event.socketDirUnsafe": "the watcher could not start: its socket folder is not safe",
+  "schedule.st.event.t3Reset": "T3 Code listed far fewer conversations than t3sm remembered; t3sm forgot {n}, and none counts as deleted",
   "schedule.st.missingTitle": "The scheduled command points at files that are gone",
   "schedule.st.missing": "It runs {paths}, which no longer {n|exists|exist}. Install it again from the current t3sm:",
 

@@ -31,11 +31,17 @@ test("compatGate never throws for an untested version: one warning and it procee
   assert.equal(compatGate("0.1.9-nightly.20261110.4465", { allowUntested: false, onNotice }), "tested");
   assert.deepEqual(notes, []);
   assert.equal(compatGate("0.2.0", { allowUntested: false, onNotice }), "untested");
-  assert.deepEqual(notes, [`Warning: T3 Code 0.2.0 has not been tested with t3sm (tested: ${TESTED_LIST}). Proceeding; every change is journaled and can be undone with t3sm rollback.`]);
+  assert.deepEqual(notes, [`Warning: T3 Code 0.2.0 has not been tested with t3sm (tested: ${TESTED_LIST}). t3sm goes ahead, and anything it changes can be undone with t3sm rollback.`]);
   assert.equal(compatGate("0.2.0", { allowUntested: true, onNotice }), "untested");
   assert.equal(compatGate("0.1.8-nightly.20261201.1", { allowUntested: true, onNotice }), "same-minor");
   assert.equal(notes.length, 1);
   assert.equal(compatGate("0.2.0", { allowUntested: false }), "untested", "no onNotice is fine");
+});
+
+test("compatGate: the warning in Portuguese, worded for any command (one that only reads changes nothing)", () => {
+  const notes: string[] = [];
+  compatGate("0.2.0", { allowUntested: false, onNotice: (l) => notes.push(l), lang: "pt" });
+  assert.deepEqual(notes, [`Aviso: o T3 Code 0.2.0 não foi testado com o t3sm (testados: ${TESTED_LIST}). O t3sm continua, e o que mudar pode ser desfeito com t3sm rollback.`]);
 });
 
 test("compatGate: a same-minor nightly gets the same single warning (one wording everywhere), newlines in the version are flattened", () => {
@@ -45,4 +51,11 @@ test("compatGate: a same-minor nightly gets the same single warning (one wording
   assert.match(notes[0]!, /^Warning: T3 Code 0\.1\.8-nightly\.20261201\.1 has not been tested with t3sm \(tested: /);
   compatGate("0.2.0\nx", { allowUntested: false, onNotice: (l) => notes.push(l) });
   assert.ok(!notes[1]!.includes("\n"));
+});
+
+test("isUntestedNotice knows the warning in both languages (the guided set-up drops it: step 2 says it once)", async () => {
+  const { isUntestedNotice, untestedNotice } = await import("../../src/t3/compat.ts");
+  assert.ok(isUntestedNotice(untestedNotice("0.2.0", "en")));
+  assert.ok(isUntestedNotice(untestedNotice("0.2.0", "pt")));
+  assert.ok(!isUntestedNotice("Warning: something else happened"));
 });

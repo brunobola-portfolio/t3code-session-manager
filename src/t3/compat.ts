@@ -1,3 +1,6 @@
+import { cliT } from "../i18n/cli.ts";
+import type { Lang } from "../i18n/lang.ts";
+
 /** T3 Code server versions t3sm was verified against (spikes S1..S6; source or live). */
 export const TESTED_VERSIONS: readonly string[] = Object.freeze([
   "0.1.8-nightly.20261105.4218",
@@ -24,12 +27,27 @@ export function checkCompat(version: string): Compat {
   return "untested";
 }
 
-export interface CompatOptions { allowUntested: boolean; onNotice?: (line: string) => void }
+/** `lang`: the language of the warning (default English). */
+export interface CompatOptions { allowUntested: boolean; onNotice?: (line: string) => void; lang?: Lang }
 
-/** The one wording every command uses for a T3 Code version not in TESTED_VERSIONS. */
-export function untestedNotice(version: string): string {
+/**
+ * The one wording every command uses for a T3 Code version not in TESTED_VERSIONS. It holds for a command that only
+ * reads too: such a command changes nothing, so there is nothing to undo.
+ */
+export function untestedNotice(version: string, lang: Lang = "en"): string {
   const v = version.replace(/[\r\n]/g, " ");
-  return `Warning: T3 Code ${v} has not been tested with t3sm (tested: ${TESTED_VERSIONS.join(", ")}). Proceeding; every change is journaled and can be undone with t3sm rollback.`;
+  return cliT(lang, "compat.untested", { version: v, tested: TESTED_VERSIONS.join(", ") });
+}
+
+/**
+ * Whether `line` is the untested-version warning, in either language: the words between the version and the tested
+ * list in each catalogue's wording. For a caller that says it in its own way (the guided set-up).
+ */
+export function isUntestedNotice(line: string): boolean {
+  return (["en", "pt"] as const).some((lang) => {
+    const middle = /\{version\}(.*?)\{tested\}/.exec(cliT(lang, "compat.untested", { version: "{version}", tested: "{tested}" }))?.[1];
+    return middle !== undefined && middle !== "" && line.includes(middle);
+  });
 }
 
 /**
@@ -40,7 +58,7 @@ export function untestedNotice(version: string): string {
  */
 export function compatGate(version: string, opts: CompatOptions): Compat {
   const c = checkCompat(version);
-  if (c !== "tested" && !opts.allowUntested) opts.onNotice?.(untestedNotice(version));
+  if (c !== "tested" && !opts.allowUntested) opts.onNotice?.(untestedNotice(version, opts.lang));
   return c;
 }
 

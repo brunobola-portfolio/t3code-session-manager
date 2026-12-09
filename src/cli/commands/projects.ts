@@ -44,7 +44,7 @@ import type { Io } from "../main.ts";
 export interface ProjectsDeps {
   home?: string;
   now?: () => number;
-  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void }) => Promise<T3Api>;
+  connect?: (home: string, opts: { allowUntested: boolean; manageProviders: boolean; onNotice: (l: string) => void; lang?: Lang }) => Promise<T3Api>;
   adapters?: SourceAdapter[];
   existsDir?: (p: string) => Promise<boolean>;
   /** How folders compare (case, separators); default: this machine. */
@@ -93,7 +93,7 @@ async function listProjects(c: Ctx, json: boolean): Promise<number> {
   let offline = false;
   let api: T3Api | null = null;
   try {
-    api = await c.connect(c.home, { allowUntested: c.allowUntested, manageProviders: false, onNotice: (l) => c.io.stderr(`${l}\n`) });
+    api = await c.connect(c.home, { allowUntested: c.allowUntested, manageProviders: false, onNotice: (l) => c.io.stderr(`${l}\n`), lang: c.io.lang });
   } catch (e) {
     if (!(e instanceof T3NotRunning)) throw e;
   }
@@ -319,7 +319,7 @@ async function knownRoots(c: Ctx, api: T3Api | null): Promise<{ roots: string[];
 /** A T3 session, or null when T3 Code is not running (every other error is thrown: exit 4, 1, ...). */
 async function connectOrNull(c: Ctx): Promise<T3Api | null> {
   try {
-    return await c.connect(c.home, { allowUntested: c.allowUntested, manageProviders: false, onNotice: (l) => c.io.stderr(`${l}\n`) });
+    return await c.connect(c.home, { allowUntested: c.allowUntested, manageProviders: false, onNotice: (l) => c.io.stderr(`${l}\n`), lang: c.io.lang });
   } catch (e) {
     if (e instanceof T3NotRunning) return null;
     throw e;
@@ -380,7 +380,7 @@ async function renameProjects(c: Ctx, flags: Set<string>): Promise<number> {
   const j = new Journal(join(c.dir, "journal.jsonl"));
   const onNotice = noticeOnce(io);
   // Organize commands: any T3 Code version, one warning (ruling R18).
-  const connect = (): Promise<T3Api> => connectForOrganize(c.connect, c.home, c.allowUntested, onNotice);
+  const connect = (): Promise<T3Api> => connectForOrganize(c.connect, c.home, c.allowUntested, onNotice, false, c.io.lang);
 
   const ui = cliUi(io, { now: c.now });
   const say = (l: string[]): void => io.stdout(l.join("\n") + "\n");

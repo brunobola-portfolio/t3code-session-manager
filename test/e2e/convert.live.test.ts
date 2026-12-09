@@ -32,6 +32,12 @@ import { connectT3, instancesFromConfig, type T3Api } from "../../src/t3/api.ts"
 import { defaultRunner } from "../../src/t3/auth.ts";
 import { resolveT3Cli } from "../../src/t3/runtime.ts";
 
+/**
+ * The project folder T3 Code had open: on Windows it may hold it a few seconds after the run (EPERM, EBUSY). Node's own
+ * retries for those errors, about 18 s at most; only this clean-up waits, never an assertion.
+ */
+const CLEANUP_RM = { recursive: true, force: true, maxRetries: 8, retryDelay: 500 } as const;
+
 const DAY = 86_400_000;
 const noSignals: SignalSource = { on: () => {}, off: () => {} };
 
@@ -233,7 +239,7 @@ async function cleanupLive(o: LiveCleanup): Promise<void> {
   });
   await step(`remove ${encodedDir}`, () => { if (existsSync(encodedDir) && readdirSync(encodedDir).length === 0) rmdirSync(encodedDir); });
   if (existsSync(encodedDir)) console.log(`live cleanup: ${encodedDir} not empty, left in place`);
-  await step(`remove ${root}`, () => rmSync(root, { recursive: true, force: true }));
+  await step(`remove ${root}`, () => rmSync(root, CLEANUP_RM));
   for (const t of o.temps) await step(`remove ${t}`, () => rmSync(t, { recursive: true, force: true }));
   if (original !== null) throw original;
   if (cleanupErrors.length > 0) throw new AggregateError(cleanupErrors, `live cleanup failed (${cleanupErrors.length} step(s))`);

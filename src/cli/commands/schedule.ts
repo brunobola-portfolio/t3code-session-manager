@@ -97,6 +97,10 @@ function eventWords(ui: CliUi, kind: string, rest: string): string | null {
     return ui.t("schedule.st.event.startupError", { name: name ? ` (${shownText(name, 40)})` : "" });
   }
   if (kind === "socket-dir-unsafe") return ui.t("schedule.st.event.socketDirUnsafe");
+  if (kind === "t3-reset") {
+    const dropped = /\bdropped (\d+)/.exec(rest)?.[1];
+    return ui.t("schedule.st.event.t3Reset", { n: dropped === undefined ? "?" : Number(dropped) });
+  }
   return null;
 }
 
