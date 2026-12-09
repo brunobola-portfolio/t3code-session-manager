@@ -195,7 +195,7 @@ test("a converted session whose project folder is over 260: its transcript goes 
   assert.equal(rootOf(longItem), LONG);
   const target = (longItem.action as { targetFile: string }).targetFile;
   const folder = target.replace(/\\/g, "/").split("/").at(-2)!;
-  assert.equal(folder, encodeClaudeProjectDir(LONG, "win32"), "the folder Claude Code itself uses");
+  assert.equal(folder, encodeClaudeProjectDir(LONG, process.platform), "the folder Claude Code itself uses");
   assert.ok(folder.length <= 255, "one folder name the file system accepts");
   for (const i of p.items) if (i.action.kind === "convert-import") w.f.files.push({ path: i.action.targetFile, root: i.action.projectRoot, threadId: i.action.expectedThreadId });
 
