@@ -98,8 +98,8 @@ test("Portuguese plural forms agree in number", () => {
   assert.equal(fmt(pt["status.organizeFailed"], { n: 2, runId: "r", kinds: "2 title", error: "e" }), "2 alterações de organize não puderam ser feitas na última execução (r): 2 title; primeiro erro: e");
   assert.equal(fmt(pt["status.organize.undone"], { n: 1 }), ", 1 desfeita");
   assert.equal(fmt(pt["status.organize.undone"], { n: 3 }), ", 3 desfeitas");
-  assert.match(fmt(pt["status.nativeUnknown"], { n: 1, names: "x" }), /1 conversa iniciada no T3 Code: o t3sm não encontrou nenhuma conversa do T3 Code que a indique e deixa-a de fora; continua no Claude Code: x/);
-  assert.match(fmt(pt["status.nativeUnknown"], { n: 2, names: "x" }), /2 conversas iniciadas no T3 Code: o t3sm não encontrou nenhuma conversa do T3 Code que as indique e deixa-as de fora; continuam no Claude Code: x/);
+  assert.match(fmt(pt["status.nativeUnknown"], { n: 1, names: "x" }), /1 conversa iniciada no T3 Code fica de fora, sem nada a fazer: nenhuma conversa do T3 Code a indica; continua no Claude Code: x/);
+  assert.match(fmt(pt["status.nativeUnknown"], { n: 2, names: "x" }), /2 conversas iniciadas no T3 Code ficam de fora, sem nada a fazer: nenhuma conversa do T3 Code as indica; continuam no Claude Code: x/);
 });
 
 test("the parts of t3sm's state folder have one name each in status, doctor and tidy, in both languages", () => {

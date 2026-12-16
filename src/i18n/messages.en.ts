@@ -128,7 +128,7 @@ export const en = {
   "status.removedInT3": "{n} {n|conversation is|conversations are} no longer in T3 Code, and T3 Code refused to import {n|it|them} again: {names}; t3sm leaves {n|it|them} out, and {n|it is|they are} still in {n|its agent|their agents}",
   "status.orphaned": "{n} {n|conversation|conversations} started in T3 Code {n|was|were} deleted there and {n|stays|stay} out (organize.sessions.orphaned is \"skip\"; set it to \"copy\" to bring {n|it|them} back): {names}",
   "status.deletedInT3": "{n} {n|conversation was|conversations were} deleted in T3 Code; t3sm leaves {n|it|them} out: {names}; t3sm recover <id> brings one back",
-  "status.nativeUnknown": "{n} {n|conversation|conversations} started in T3 Code: t3sm found no thread that names {n|it|them} and leaves {n|it|them} out; the {n|conversation is|conversations are} still in Claude Code: {names}",
+  "status.nativeUnknown": "{n} {n|conversation|conversations} started in T3 Code {n|stays|stay} out, with nothing for you to do: no T3 Code thread names {n|it|them}; the {n|conversation is|conversations are} still in Claude Code: {names}",
   "status.t3Unread": "{n} T3 Code {n|conversation is|conversations are} still to read; the next runs read {n|it|them}",
   "status.t3Unreadable": "{n} T3 Code {n|conversation|conversations} could not be read; t3sm treats {n|its|their} sessions as unknown",
   "status.refusedCopies": "T3 Code did not take {n} {n|copy|copies} t3sm wrote: {names}. `t3sm apply` tries again; `t3sm doctor` says more.",

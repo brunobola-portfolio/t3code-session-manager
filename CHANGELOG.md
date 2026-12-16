@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+`t3sm status` says plainly when a line needs nothing from you.
+
+### Changed
+
+- **Conversations started in T3 Code that t3sm leaves out say there is nothing to do.** Before, the line in
+  `t3sm status` read like a problem.
+
 ## [0.8.4] - 2026-12-16
 
 Conversations from git worktrees now land in the project of their main folder, the way T3 Code itself imports them.

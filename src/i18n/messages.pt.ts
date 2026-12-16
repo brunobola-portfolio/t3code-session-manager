@@ -137,7 +137,7 @@ export const pt: Record<keyof typeof en, string> = {
   "status.removedInT3": "{n} {n|conversa já não está|conversas já não estão} no T3 Code, e o T3 Code recusou {n|importá-la|importá-las} outra vez: {names}; o t3sm deixa-{n|a|as} de fora, e {n|continua no seu agente|continuam nos seus agentes}",
   "status.orphaned": "{n} {n|conversa começada|conversas começadas} no T3 Code {n|foi apagada|foram apagadas} lá e {n|fica|ficam} de fora (organize.sessions.orphaned é \"skip\"; muda para \"copy\" para {n|a|as} trazer de volta): {names}",
   "status.deletedInT3": "{n} {n|conversa foi apagada|conversas foram apagadas} no T3 Code; o t3sm deixa-{n|a|as} de fora: {names}; t3sm recover <id> recupera uma",
-  "status.nativeUnknown": "{n} {n|conversa iniciada|conversas iniciadas} no T3 Code: o t3sm não encontrou nenhuma conversa do T3 Code que {n|a|as} indique e deixa-{n|a|as} de fora; {n|continua|continuam} no Claude Code: {names}",
+  "status.nativeUnknown": "{n} {n|conversa iniciada|conversas iniciadas} no T3 Code {n|fica|ficam} de fora, sem nada a fazer: nenhuma conversa do T3 Code {n|a|as} indica; {n|continua|continuam} no Claude Code: {names}",
   "status.t3Unread": "{n|Falta|Faltam} ler {n} {n|conversa|conversas} do T3 Code; {n|é lida|são lidas} nas próximas execuções",
   "status.t3Unreadable": "Não foi possível ler {n} {n|conversa|conversas} do T3 Code; o t3sm trata as sessões {n|dela|delas} como desconhecidas",
   "status.refusedCopies": "O T3 Code não aceitou {n} {n|cópia|cópias} que o t3sm escreveu: {names}. O `t3sm apply` tenta outra vez; o `t3sm doctor` explica mais.",

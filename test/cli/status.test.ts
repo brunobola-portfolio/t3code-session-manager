@@ -1148,7 +1148,7 @@ test("the unknown item no longer advises recover", async () => {
   const s = setup();
   s.status({ ...LIVE, look: look({ nativeUnknown: [seenAs("s-1", "demo")] }) });
   const line = (await report(s)).j.items.find((i) => i.key === "t3-native-unknown")!;
-  assert.equal(line.text, "1 conversation started in T3 Code: t3sm found no thread that names it and leaves it out; the conversation is still in Claude Code: demo (claude s-1)");
+  assert.equal(line.text, "1 conversation started in T3 Code stays out, with nothing for you to do: no T3 Code thread names it; the conversation is still in Claude Code: demo (claude s-1)");
   assert.doesNotMatch(line.text, /recover/);
   assert.equal(line.command, null);
   const pt = setup();
@@ -1156,7 +1156,7 @@ test("the unknown item no longer advises recover", async () => {
   pt.status({ ...LIVE, look: look({ nativeUnknown: [seenAs("s-1", "demo"), seenAs("s-2", "demo")] }) });
   await pt.run();
   const screen = flat(pt.out());
-  assert.match(screen, /2 conversas iniciadas no T3 Code: o t3sm não encontrou nenhuma conversa do T3 Code que as indique e deixa-as de fora; continuam no Claude Code: demo \(claude s-1\), demo \(claude s-2\)/);
+  assert.match(screen, /2 conversas iniciadas no T3 Code ficam de fora, sem nada a fazer: nenhuma conversa do T3 Code as indica; continuam no Claude Code: demo \(claude s-1\), demo \(claude s-2\)/);
   assert.doesNotMatch(screen, /recover/);
 });
 
