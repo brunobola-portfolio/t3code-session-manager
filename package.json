@@ -1,6 +1,6 @@
 {
   "name": "t3code-session-manager",
-  "version": "0.8.4",
+  "version": "0.9.0",
   "description": "Bring every Claude Code, Codex, Pi and OpenCode session into T3 Code: resumable, under the right Claude subscription, reviewed before it writes, reversible.",
   "type": "module",
   "license": "MIT",
