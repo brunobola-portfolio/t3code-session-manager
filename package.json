@@ -1,7 +1,7 @@
 {
   "name": "t3code-session-manager",
   "version": "0.8.4",
-  "description": "Bring every Claude Code, Codex, Pi and OpenCode session into T3 Code: resumable, under the right Claude subscription, each project showing its recent history, kept in sync by a background watcher that updates itself.",
+  "description": "Bring every Claude Code, Codex, Pi and OpenCode session into T3 Code: resumable, under the right Claude subscription, reviewed before it writes, reversible.",
   "type": "module",
   "license": "MIT",
   "author": "BolaLabs (https://github.com/brunobola-portfolio)",
@@ -25,6 +25,9 @@
     "session-import",
     "session-history",
     "multiple-accounts",
+    "git-worktree",
+    "migration",
+    "claude-code-plugin",
     "cli"
   ],
   "bin": {
