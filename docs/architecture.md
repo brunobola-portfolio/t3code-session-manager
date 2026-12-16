@@ -46,8 +46,9 @@ discover → plan → (review) → materialise → register → import in waves 
 
 From [spike S2](spikes/S2-import.md): `agentSessions.import` takes a project, and imports the transcripts whose
 recorded folder is that project's folder **and** whose file time is within the last 30 days, at most 100 per call. It
-uses the list from the last `agentSessions.scan`, so a scan must run after file times change. It never appends
-messages to a thread that already exists, and re-importing is idempotent.
+uses the list from the last `agentSessions.scan`, so a scan must run after file times change. Re-importing is
+idempotent. Up to 0.1.10 it never appended messages to a thread that already existed; since 0.1.14 it grows a thread
+whose transcript grew, unless the thread was continued in T3 Code ([spike S7](spikes/S7-followup-and-backdate.md)).
 
 So to import an old session, its file time must be inside the window for one scan and one import. And because the
 import takes every eligible transcript of the project, from every account, anything else in the window would be

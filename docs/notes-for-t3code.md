@@ -14,9 +14,10 @@ Code's database: t3sm uses only T3 Code's RPC, CLI and HTTP routes.
 2. **A project imports every account at once.** The import takes every eligible transcript of the folder, whichever
    Claude account wrote it, so a user cannot import one account's history without the other's. A filter by
    instance would let each thread land under the subscription it ran with.
-3. **A continued session does not update its thread.** Re-importing never appends messages to a thread that exists,
-   so a conversation continued in a terminal after the import stays at its old length in T3 Code. t3sm writes a new
-   revision and archives the old thread ([spike S7](spikes/S7-followup-and-backdate.md)).
+3. **A session continued in both places splits.** Since 0.1.14, a transcript that grew outside T3 Code grows its thread
+   on the next import; on 0.1.10 it did not. Once a turn has also run in T3 Code, the next import skips the session,
+   and the turns added outside never reach the thread ([spike S7](spikes/S7-followup-and-backdate.md)). For its own
+   copies, t3sm imports a new revision and archives the old thread.
 4. **Some folders can never be a project.** Downloads, `Documents/Codex`, T3 Code's own folders and the temp folder
    are refused, so sessions run there cannot be imported at all. t3sm offers a copy under the project the session
    worked in, inferred from its tool calls, or under one General folder.
