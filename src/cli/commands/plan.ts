@@ -14,13 +14,14 @@ import { Journal, newRunId } from "../../core/journal.ts";
 import { buildPlan } from "../../plan/planner.ts";
 import { renderPlanMarkdown, renderTerminalSummary } from "../../plan/report.ts";
 import { renderPlanHtml } from "../../plan/html.ts";
+import { DEMO_NAMES, demoPlan } from "../../plan/demo.ts";
 import { connectT3, instancesFromConfig, type T3Api, type T3Project } from "../../t3/api.ts";
 import { allAdapters } from "../../sources/registry.ts";
 import type { SourceAdapter } from "../../sources/types.ts";
 import { RUN_IN_PROGRESS_NOTE, discoverAll, makeEnv, runInProgress } from "./scan.ts";
 import { FLAG_SPECS } from "../flags.ts";
 import type { Io } from "../main.ts";
-import { cliT, cliUi, ioTerm, unknownOption } from "../ui.ts";
+import { cliT, cliUi, ioTerm, unknownOption, usageLine } from "../ui.ts";
 import { shownAccountName } from "../../plan/names.ts";
 import { heldThreads } from "../../ops/threadSessions.ts";
 import { copyFacts, findRefusedCopies, refusedRecord } from "../../ops/refusedCopies.ts";
@@ -211,6 +212,19 @@ export async function planCommand(args: string[], io: Io, deps: PlanDeps = {}): 
   if (bad !== undefined) {
     unknownOption(io, bad, "plan");
     return 2;
+  }
+  if (args.includes("--demo")) {
+    // Synthetic data only: no state folder, no T3 Code, no discovery, nothing written.
+    const other = args.find((a) => a === "--json" || a === "--html");
+    if (other !== undefined) {
+      usageLine(io, "usage.demoAlone", { option: other });
+      return 2;
+    }
+    const lang = io.lang ?? "en";
+    io.stdout(`${cliT(lang, "plan.demoIntro")}\n\n`);
+    io.stdout(renderTerminalSummary(demoPlan(), { planPath: "", demo: true, names: DEMO_NAMES, ui: cliUi(io, { now: deps.now ?? Date.now }) }));
+    io.stdout(`\n${cliT(lang, "plan.demoOutro", { command: "t3sm plan" })}\n`);
+    return 0;
   }
   const json = args.includes("--json");
   const home = deps.home ?? homedir();

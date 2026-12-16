@@ -49,6 +49,8 @@ The guided set-up takes it from there: check, plan, the questions only you can a
 pilot project, the full import, tidying the history and background sync. It explains each
 step and asks before every write. Stop at any question, then run `t3sm` again to continue.
 t3sm speaks English, and European Portuguese on a Portuguese system (`--lang en|pt` chooses).
+To see what a plan looks like first, `t3sm plan --demo` shows one on synthetic data: it reads
+and writes nothing on your computer and does not contact T3 Code.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/screen-start-narrow-dark.svg">

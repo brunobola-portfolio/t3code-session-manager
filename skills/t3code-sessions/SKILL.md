@@ -95,7 +95,8 @@ Two more write, and you never run them: `start` (the guided set-up; it is intera
   (`organize --undo <run> --yes`): take it from `t3sm runs` or the dry run, and say which
   run it is.
 
-Read-only, safe to run without asking: `doctor` (or `doctor --json`), `scan` (or `scan --json`), `stats` (or `stats --json`), `apply --dry-run`,
+Read-only, safe to run without asking: `plan --demo` (a plan on synthetic data: it reads and writes nothing),
+`doctor` (or `doctor --json`), `scan` (or `scan --json`), `stats` (or `stats --json`), `apply --dry-run`,
 `accounts` (no option; emails are masked, do not add `--show-emails` unless asked), `runs` (or `runs --json`), `status` (or `status --json`), `merge` (no option), `merge --dry-run`, `merge --session <id> --dry-run`, `merge --all --dry-run`, `recover --deleted` (or `recover --deleted --json`), `recover <session id> --dry-run`, `sync --dry-run`,
 `dedupe --dry-run`, `quarantine --dry-run`, `rollback --run <id> --dry-run`,
 `organize --dry-run` (also with `--ai-titles`: a dry run asks T3 Code for nothing), `organize --undo --dry-run`, `projects` (or `projects --json`),

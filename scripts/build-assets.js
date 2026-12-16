@@ -521,28 +521,11 @@ function icon() {
 const { renderTerminalSummary } = await import(new URL("../src/plan/report.ts", import.meta.url).href);
 const { importLabel, renderApplyResult } = await import(new URL("../src/cli/applyScreen.ts", import.meta.url).href);
 const { makeCliUi } = await import(new URL("../src/cli/ui.ts", import.meta.url).href);
-
-/** A synthetic plan with the counts the demo shows. Nothing here comes from a real machine. */
-function demoPlan() {
-  const items = [];
-  const add = (n, harness, action) => { for (let i = 0; i < n; i++) items.push({ session: { harness }, action, notes: [] }); };
-  add(251, "claude", { kind: "import", instanceId: "claude-work" });
-  add(155, "claude", { kind: "import", instanceId: "claudeAgent" });
-  add(6, "opencode", { kind: "convert-import", instanceId: "claudeAgent" });
-  add(41, "claude", { kind: "skip", reason: "backup-copy" });
-  add(9, "claude", { kind: "skip", reason: "cwd-missing" });
-  add(5, "claude", { kind: "skip", reason: "active" });
-  add(3, "claude", { kind: "skip", reason: "subagent" });
-  return {
-    version: 1, runId: "20261111-093012-a1b2", createdAt: "2026-11-11T09:30:12.000Z", t3Version: "0.1.9-nightly.20261110.4465",
-    instancesToCreate: [{ id: "claude-work", driver: "claudeAgent", displayName: "Claude · Work", accentColor: null, homePath: "~/.claude-work", environment: [] }],
-    projectsToCreate: Array.from({ length: 12 }, (_, i) => ({ root: `C:/work/p${i}`, title: `p${i}`, defaultInstanceId: null })),
-    projectAccounts: [], projectDefaults: [], mirrorCopies: [], items, warnings: [],
-  };
-}
+// The same synthetic plan `t3sm plan --demo` shows.
+const { demoPlan, DEMO_NAMES } = await import(new URL("../src/plan/demo.ts", import.meta.url).href);
 
 const PLAN_PATH = "~/.t3code-session-manager/runs/20261111-093012-a1b2/plan.md";
-const NAMES = { claudeAgent: "Claude · Personal", "claude-work": "Claude · Work" };
+const NAMES = DEMO_NAMES;
 /** The screens as an 80-column terminal draws them in English (colour comes from the line kinds below). */
 const UI = makeCliUi({ color: 0, unicode: true, isTTY: false, columns: 80 }, "en", () => Date.parse("2026-11-11T09:31:30Z"));
 const RUN = "20261111-093125-c3d4";

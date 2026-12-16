@@ -344,6 +344,8 @@ export const SKIP_WORDS: Record<SkipReason, CliKey> = {
 
 export interface TerminalSummaryOptions {
   planPath: string;
+  /** `t3sm plan --demo`: no plan.md exists and nothing can be applied, so the report and next-step lines are left out. */
+  demo?: boolean;
   /** plan.html, when `t3sm plan --html` wrote it: named under the full report. */
   htmlPath?: string;
   /** Projects held this run because a conversation of theirs is in use (`apply`'s confirmation): a row in the panel. */
@@ -415,6 +417,7 @@ export function renderTerminalSummary(plan: Plan, opts: TerminalSummaryOptions):
       { header: t("plan.col.count"), get: num, align: "right", priority: 9 },
     ], top, width));
   }
+  if (opts.demo === true) return out.join("\n") + "\n";
   // A path is never cut: when it does not fit beside its label it stands on its own line, whole; only a window too narrow
   // for it alone breaks it (without indentation, so the pieces still read as one path).
   const report = t("plan.fullReport", { path: s("path", opts.planPath) });

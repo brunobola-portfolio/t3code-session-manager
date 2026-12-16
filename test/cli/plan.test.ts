@@ -353,3 +353,36 @@ test("plan --html also writes plan.html next to plan.md and names it; without --
   assert.match(h.out(), /HTML report:/);
   assert.ok(!html.includes(h.home.replaceAll("\\", "/")), "home shown as ~");
 });
+
+test("plan --demo shows a synthetic plan and touches nothing: no state folder, no T3 Code, no discovery", async () => {
+  const s = setup();
+  let connected = 0;
+  let discovered = 0;
+  const deps: PlanDeps = {
+    home: s.home,
+    connect: async () => { connected++; throw new Error("must not connect"); },
+    adapters: [{ ...adapter([]), discover: async function* () { discovered++; } } as SourceAdapter],
+  };
+  assert.equal(await planCommand(["--demo"], s.io, deps), 0);
+  assert.equal(connected, 0);
+  assert.equal(discovered, 0);
+  assert.equal(existsSync(s.state), false, "the state folder is never created");
+  const out = s.out();
+  assert.match(out, /synthetic/i);
+  assert.match(out, /406/);
+  assert.match(out, /t3sm plan\b/);
+  assert.doesNotMatch(out, /Full report:/);
+  assert.doesNotMatch(out, /t3sm apply/);
+});
+
+test("plan --demo speaks Portuguese and refuses to mix with --json or --html", async () => {
+  const s = setup();
+  s.io.lang = "pt";
+  assert.equal(await planCommand(["--demo"], s.io, { home: s.home }), 0);
+  assert.match(s.out(), /fictícios/);
+  for (const other of ["--json", "--html"]) {
+    const t = setup();
+    assert.equal(await planCommand(["--demo", other], t.io, { home: t.home }), 2);
+    assert.match(t.err(), /--demo/);
+  }
+});

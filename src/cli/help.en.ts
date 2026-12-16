@@ -660,6 +660,7 @@ Options:
   --json    Print the summary as JSON (English keys, account names masked, no paths)
 `,
   plan: `Usage: t3sm plan [--json] [--html] [--allow-untested]
+       t3sm plan --demo
 
 Connect to the running T3 Code (read-only), find the sessions and write the import plan to
 <state>/runs/<runId>/plan.md and plan.json. It also updates t3sm's discovery cache, remembers which sessions the
@@ -672,6 +673,8 @@ Options:
   --html             Also write plan.html next to plan.md: one file to open in a browser, with filters by
                      project, account, action and skip reason and a search box (nothing in it loads from the network)
   --allow-untested   No warning on a T3 Code version t3sm was not tested with (it never blocks)
+  --demo             Show a plan on synthetic data instead: reads and writes nothing on this computer and does not
+                     contact T3 Code
 `,
   help: `Usage: t3sm help [<topic> | <command>]
 

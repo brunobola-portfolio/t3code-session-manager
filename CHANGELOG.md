@@ -6,7 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-`t3sm status` says plainly when a line needs nothing from you.
+`t3sm plan --demo` shows what a plan looks like before you point t3sm at your own sessions. `t3sm status` says
+plainly when a line needs nothing from you.
+
+### Added
+
+- **`t3sm plan --demo` shows a plan on synthetic data.** It reads and writes nothing on your computer and does not
+  contact T3 Code.
 
 ### Changed
 

@@ -49,6 +49,8 @@ O assistente guiado faz o resto: verificação, plano, as perguntas a que só tu
 importação completa, a arrumação do histórico e a sincronização em segundo plano. Explica cada passo e pergunta antes
 de qualquer escrita. Podes parar em qualquer pergunta e voltar a correr `t3sm` para continuar. Num sistema em português
 o t3sm já fala português sem o `--lang pt`; aceita guardar a língua e, daí em diante, basta `t3sm`.
+Para ver primeiro como é um plano, `t3sm plan --demo` mostra um com dados fictícios: não lê nem escreve nada no teu
+computador e não contacta o T3 Code.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/screen-start-narrow-dark.svg">

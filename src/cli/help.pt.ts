@@ -683,6 +683,7 @@ Opções:
   --json    Escreve o resumo em JSON (chaves em inglês, nomes das contas mascarados, sem caminhos)
 `,
   plan: `Uso: t3sm plan [--json] [--html] [--allow-untested]
+     t3sm plan --demo
 
 Liga-se ao T3 Code em execução (só leitura), encontra as sessões e escreve o plano de importação em
 <estado>/runs/<runId>/plan.md e plan.json. Também atualiza a cache de descoberta do t3sm, guarda que sessões têm as
@@ -695,6 +696,8 @@ Opções:
   --html             Escreve também plan.html ao lado de plan.md: um ficheiro para abrir no browser, com filtros
                      por projeto, conta, ação e motivo de ficar de fora e uma caixa de pesquisa (nada nele vem da rede)
   --allow-untested   Sem aviso numa versão do T3 Code que o t3sm não testou (nunca bloqueia)
+  --demo             Mostra antes um plano com dados fictícios: não lê nem escreve nada neste computador e não
+                     contacta o T3 Code
 `,
   help: `Uso: t3sm help [<tópico> | <comando>]
 
