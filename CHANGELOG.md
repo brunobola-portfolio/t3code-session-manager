@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-16
+
+Conversations from git worktrees now land in the project of their main folder, the way T3 Code itself imports them.
+T3 Code 0.1.17 is now a tested version.
+
+### Changed
+
+- **Conversations from a git worktree go to the project of its main folder.** With T3 Code 0.1.11 or later, T3 Code
+  shows each one there with its branch, and the plan says how many go where. A worktree that already has its own
+  project in T3 Code keeps it.
+- **T3 Code 0.1.17 is a tested version.** Every live test passed on `0.1.17-nightly.20261215.6275`, so it no longer
+  shows the untested-version warning.
+
 ## [0.8.3] - 2026-12-09
 
 ### Fixed

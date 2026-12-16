@@ -2,8 +2,9 @@
 // rollouts) into its account's projects folder, so T3 Code imports it like any other Claude transcript.
 //
 // Safety rules (global constraints): the only files t3sm writes outside its state dir are these converted transcripts,
-// at exactly `<account home>/projects/<encodeClaudeProjectDir(root)>/<uuid>.jsonl`, and nothing there is ever
-// overwritten unless t3sm itself wrote it and it is untouched since:
+// at exactly `<account home>/projects/<encodeClaudeProjectDir(root)>/<uuid>.jsonl` (root: the folder the copy is for,
+// its project's or the linked worktree's it came from), and nothing there is ever overwritten unless t3sm itself wrote
+// it and it is untouched since:
 // - a NEW file is written to a temp name in the same folder, given its mtime, then published with link + unlink
 //   (publishNoClobber): if anything appeared at the target meanwhile, link fails with EEXIST and nothing is replaced
 //   (`target-exists`). Never rename-over for a new file.
@@ -157,9 +158,11 @@ export async function materializeConversions(
     const fail = (reason: ConvertFailReason): void => void res.failed.push({ item, reason });
     const target = a.targetFile;
     const parent = p.dirname(target);
+    /** The folder the copy is for: its own (a linked worktree's, imported with its main checkout `projectRoot`). */
+    const writtenFor = a.worktree ?? a.projectRoot;
     const valid = !target.split(/[\\/]/).includes("..")
       && p.basename(target) === `${a.uuid}.jsonl`
-      && p.basename(parent) === encodeClaudeProjectDir(normalizeCwd(a.projectRoot, platform), platform)
+      && p.basename(parent) === encodeClaudeProjectDir(normalizeCwd(writtenFor, platform), platform)
       && projectsDirs.has(key(p.dirname(parent)));
     if (!valid) { fail("target-outside-accounts"); continue; }
     const faithful = a.copy === "faithful";
@@ -167,7 +170,7 @@ export async function materializeConversions(
     // A faithful copy needs no reader, but only a Claude transcript can be copied as it is.
     if (faithful ? s.harness !== "claude" : !adapter?.read) { fail("no-reader"); continue; }
 
-    const cwd = platform === "win32" ? path.win32.normalize(a.projectRoot) : a.projectRoot;
+    const cwd = platform === "win32" ? path.win32.normalize(writtenFor) : writtenFor;
     let text: string;
     let activity: Activity;
     let rehomeOf: RehomeOf | undefined;

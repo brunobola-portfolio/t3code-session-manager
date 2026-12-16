@@ -115,7 +115,8 @@ and the other agents' folders from the home folder, so `T3SM_HOME` alone still r
   tokens), `rpc.ts`, `api.ts`, `decode.ts` (strict response decoders), `compat.ts` (tested versions), `errors.ts`.
 - `test/`: mirrors `src/`; `test/failure/` injects failures (T3 Code closing, a kill, a full disk, damaged state) with
   `test/failure/helpers.ts` (see CONTRIBUTING.md). Fakes: `test/apply/fake-t3.ts`, `test/ops/helpers.ts`, `test/plan/helpers.ts`. Fixtures
-  are generated in code (`test/fixtures/*/generate.ts`, `opencode/build.ts`). `test/safety/`, `test/e2e/` (gated).
+  are generated in code (`test/fixtures/*/generate.ts`, `opencode/build.ts`). `test/safety/`, `test/e2e/` (gated; `cleanup.ts`
+  removes a project folder T3 Code still holds).
 - `scripts/release.js` (`--check`, version bump), `scripts/build-assets.js` (all README art, deterministic),
   `scripts/build.js` (`npm run build`: dist/ by stripping types with Node alone; no TypeScript needed, so a global
   install from git works), `scripts/bench.js` (`npm run bench`: the benchmark) with `scripts/benchCorpus.js` (its
@@ -227,8 +228,8 @@ Each names where it is enforced, then the test that pins it.
   write a real `~/.claude*`, `~/.codex`, Pi or OpenCode folder, or a real T3 Code, from a unit test.
 - Fixtures are synthetic: invented text, `C:/work/demo` or `~/code/app` paths, `a***@example.com`. Never paste real
   session content, paths, names or emails into code, fixtures, logs, issues, commits or pull requests.
-- Live tests (`test/e2e/live.test.ts`, read-only, and the five `test/e2e/*.live.test.ts`, which need Windows) skip
-  unless `T3_E2E=1`. The five write synthetic files into the real `~/.claude` and the running T3 Code and clean up in
+- Live tests (`test/e2e/live.test.ts`, read-only, and the six `test/e2e/*.live.test.ts`, which need Windows) skip
+  unless `T3_E2E=1`. The six write synthetic files into the real `~/.claude` and the running T3 Code and clean up in
   `finally`. Run them only when a
   human asks, one file at a time, with `CLAUDE_CONFIG_DIR` removed, never in CI, never against real sessions:
   Bash `T3_E2E=1 node --test --test-timeout=180000 test/e2e/apply.live.test.ts`, PowerShell

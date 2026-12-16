@@ -9,11 +9,11 @@ import { othersRefusal, projectsCommand, type ProjectsDeps } from "../../src/cli
 import { Journal } from "../../src/core/journal.ts";
 import { normalizeCwd } from "../../src/core/paths.ts";
 import { rollbackRun } from "../../src/ops/rollback.ts";
-import { normalizeFolder, otherFoldersChanged, setRoute, unsetRoute } from "../../src/ops/projects.ts";
+import { normalizeFolder, otherFoldersChanged, projectRows, setRoute, unsetRoute } from "../../src/ops/projects.ts";
 import { defaultConfig, routeAccount } from "../../src/core/config.ts";
 import { detectCaps } from "../../src/ui/caps.ts";
 import { T3NotRunning } from "../../src/t3/errors.ts";
-import type { DiscoveredSession } from "../../src/core/types.ts";
+import type { DiscoveredSession, Plan } from "../../src/core/types.ts";
 import type { SourceAdapter } from "../../src/sources/types.ts";
 import { fakeT3, inst, type FakeT3 } from "../apply/fake-t3.ts";
 import { sess } from "../plan/helpers.ts";
@@ -457,4 +457,13 @@ test("projects rename --suggest uses the platform it is given (deps.platform), n
   assert.equal(await projectsCommand(["rename", "--suggest", "--dry-run"], s.io, { ...s.deps(), platform: "linux" }), 0, s.err());
   // POSIX reads a backslash as part of a name: the whole root is one folder name.
   assert.ok(s.out().slice(mid).includes("'src' -> 'Z:\\Work\\Demo\\src'"), s.out().slice(mid));
+});
+
+test("projectRows: a session in use in a linked worktree holds its main checkout's project", () => {
+  const plan = {
+    items: [{ session: sess({ cwd: "C:/work/demo-wt", flags: ["active"] }), action: { kind: "skip", reason: "active", projectRoot: "C:/work/demo" }, notes: [] }],
+    projectAccounts: [{ root: "C:/work/demo", accountId: "claudeAgent", source: "default" }, { root: "C:/work/demo-wt", accountId: "claudeAgent", source: "default" }],
+  } as unknown as Plan;
+  const rows = projectRows(plan, {}, null, defaultConfig([]), "win32");
+  assert.deepEqual(rows.map((r) => [r.folder, r.held]), [["C:/work/demo", true], ["C:/work/demo-wt", false]]);
 });

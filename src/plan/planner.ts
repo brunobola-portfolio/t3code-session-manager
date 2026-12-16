@@ -23,9 +23,25 @@ import { pickWinners, type Loser } from "./dedupe.ts";
 import { hasConverter as registryHasConverter, isConvertHarness as registryIsConvert, isConvertSession, otherForms } from "../sources/registry.ts";
 export { sessionForms } from "../sources/registry.ts";
 import { isConvertedTranscript as realIsConverted } from "../apply/claudeWriter.ts";
+import { mainCheckoutOf } from "../core/worktree.ts";
 
 /** T3 driver for each natively imported non-Claude harness. */
 const NATIVE_DRIVER: Partial<Record<HarnessId, string>> = { codex: "codex", pi: "pi" };
+/**
+ * The first T3 Code that imports a linked git worktree's sessions with its main checkout (upstream 2026-11-13,
+ * AgentSessionScanner `belongsToRoot`), naming the worktree and its branch on the thread.
+ */
+const WORKTREES_WITH_MAIN_SINCE: readonly [number, number, number] = [0, 1, 11];
+
+/** Whether T3 Code `version` (a release or a nightly, `0.1.15-nightly.…`) imports worktree sessions with their main checkout. */
+export function importsWorktreesWithMain(version: string): boolean {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(version.trim());
+  if (!m) return false;
+  const v = [Number(m[1]), Number(m[2]), Number(m[3])];
+  for (let i = 0; i < 3; i++) if (v[i]! !== WORKTREES_WITH_MAIN_SINCE[i]) return v[i]! > WORKTREES_WITH_MAIN_SINCE[i]!;
+  return true;
+}
+
 /** T3's native importer only looks at transcripts modified in the last 30 days. */
 /** T3 scans at most this many transcripts per source. */
 const T3_SOURCE_CAP = 5000;
@@ -78,6 +94,8 @@ export interface PlanInput {
   inferProjectRoot?(file: string, knownRoots: string[], o: { platform: NodeJS.Platform; home: string }): Promise<RehomeGuess | null>;
   /** Backoff timer for compare retries (tests inject). */
   sleep?(ms: number): Promise<void>;
+  /** The main checkout of the linked git worktree at `dir`, or null (default: core/worktree mainCheckoutOf). */
+  worktreeMainOf?(dir: string): Promise<string | null>;
 }
 
 function memo<T>(fn: (k: string) => Promise<T>, key: (k: string) => string): (k: string) => Promise<T> {
@@ -229,7 +247,22 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
   for (const [k, code] of failedIds) warnings.push(`could not compare copies of ${k.slice(k.indexOf(":") + 1)} (${code}); skipped both, will retry next run`);
 
   const winnersByRoot = indexByRoot(winners);
-  const finalAccount = memo((root: string) => projectAccount(root, { sessions: winnersByRoot.get(rootKey(root)) ?? [], config, readVscodePin: readPin, platform, home }), rootKey);
+  // A main checkout's project also counts the sessions of its linked worktrees that go there (worktreeRootOf), each
+  // as if it ran in that root. Built once, on the first account asked for.
+  let accountIndex: Promise<Map<string, DiscoveredSession[]>> | null = null;
+  const accountIndexOnce = (): Promise<Map<string, DiscoveredSession[]>> => (accountIndex ??= (async () => {
+    const m = new Map<string, DiscoveredSession[]>([...winnersByRoot].map(([k, v]) => [k, [...v]]));
+    for (const s of winners) {
+      const c = eff.get(s)?.cwd ?? null;
+      if (c === null || s.harness !== "claude") continue;
+      const r = await worktreeRootOf(normalizeCwd(c, platform));
+      if (r === null) continue;
+      const k = rootKey(r);
+      (m.get(k) ?? m.set(k, []).get(k)!).push({ ...withEff(s), cwd: r });
+    }
+    return m;
+  })());
+  const finalAccount = memo(async (root: string) => projectAccount(root, { sessions: (await accountIndexOnce()).get(rootKey(root)) ?? [], config, readVscodePin: readPin, platform, home }), rootKey);
 
   const loserOf = new Map<DiscoveredSession, Loser>(losers.map((l) => [l.session, l]));
   const notes = new Map<DiscoveredSession, Set<PlanNote>>();
@@ -359,6 +392,24 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
     return [...vm].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))[0]![0];
   };
 
+  // ---------- linked git worktrees ----------
+  // T3 Code 0.1.11 and later import a linked worktree's sessions with its main checkout, naming the worktree and its
+  // branch on the thread: a natively imported session of one goes to the main checkout's project. It keeps its own
+  // folder when T3 Code is older (or its version unreadable), when T3 Code already has a project for the worktree
+  // folder (its history stays together), and when the main checkout is gone, excluded or not a project folder.
+  const readMain = input.worktreeMainOf ?? mainCheckoutOf;
+  const worktreesWithMain = importsWorktreesWithMain(t3.version);
+  const worktreeRootOf = memo(async (cwd: string): Promise<string | null> => {
+    if (!worktreesWithMain || projectByKey.has(rootKey(cwd)) || classifyFolder(cwd, folderEnv) !== "project") return null;
+    const raw = await readMain(cwd).catch(() => null);
+    if (raw === null) return null;
+    const main = normalizeCwd(raw, platform);
+    if (rootKey(main) === rootKey(cwd) || classifyFolder(main, folderEnv) !== "project") return null;
+    if (excludeRes.some((re) => re.test(main))) return null;
+    if (!(await existsDir(main))) return null;
+    return canonicalRoot(main);
+  }, rootKey);
+
   // ---------- categories (spec §4.1-§4.4) ----------
   // Known roots for rehome inference: live T3 projects and this plan's `project` folders, never the home folder, and
   // only folders that still exist (a missing folder is `missing`, not a project: never a rehome target).
@@ -449,7 +500,10 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
     const convert = convertSession(s);
     // A compressed rollout T3 cannot read and t3sm does not convert (codex.convertCompressed false): never opened.
     if (has("compressed") && !convert) return skip("compressed");
-    if (has("active")) return skip("active");
+    if (has("active")) {
+      const main = ncwd === null ? null : await worktreeRootOf(ncwd);
+      return main === null ? skip("active") : { kind: "skip", reason: "active", projectRoot: main };
+    }
     if (s.harness === "claude" && has("non-uuid-id")) return skip("non-uuid-id");
     if (has("no-session-id")) return skip("no-session-id");
     if (has("only-hidden")) return skip("only-hidden");
@@ -508,6 +562,9 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
     if (route.kind !== "rehome" && !(await existsDir(ncwd))) return skip("cwd-missing");
 
     const rehome = route.kind === "rehome";
+    // A session of a linked worktree (native, or a copy written for the worktree) goes to its main checkout's project;
+    // a rehome copy goes to its own target.
+    const mainRoot = rehome ? null : await worktreeRootOf(ncwd);
     const asCopy = convert || rehome || orphan;
     /** The id of the copy (convert-mode, rehomed or orphaned session). */
     const copyUuid = orphan ? orphanUuid(s.nativeId) : uuidV5(`${s.harness}:${s.nativeId}`);
@@ -528,7 +585,8 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
     const lazyTarget = rehome && s.harness === "claude";
     /** The project this item counts for (rootsUsed) when T3 already holds it: for a lazy target, where T3 holds its thread. */
     const useRootInT3 = async (id: string): Promise<void> => {
-      const r = lazyTarget ? t3RootOf(id) : (await resolveTarget()).root;
+      // A worktree session counts the project T3 Code holds it in (its main checkout's), never the worktree folder.
+      const r = lazyTarget || mainRoot !== null ? t3RootOf(id) : (await resolveTarget()).root;
       if (r !== null) rootsUsed.set(rootKey(r), r);
     };
     let instanceId: string | null;
@@ -538,7 +596,7 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
       convertAccount = s.accountId !== null ? accountById.get(s.accountId) ?? null : null;
       instanceId = convertAccount ? instanceOfAccount.get(convertAccount.id) ?? null : null;
     } else if (asCopy) {
-      const acct = accountById.get((await finalAccount((await resolveTarget()).root)).accountId);
+      const acct = accountById.get((await finalAccount(mainRoot ?? (await resolveTarget()).root)).accountId);
       convertAccount = acct ?? null;
       instanceId = acct ? instanceOfAccount.get(acct.id) ?? null : null;
     } else if (s.harness === "claude") {
@@ -630,18 +688,20 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
     // T3 Code imports nothing of it (a bare command no reply followed): planned, it would fail in every run. After the
     // already-in-t3 checks: a session an older T3 Code did import stays one.
     if (has("no-reply")) return skip("only-hidden");
-    const { root, share } = await resolveTarget();
+    const { root: ownRoot, share } = await resolveTarget();
+    const root = mainRoot ?? ownRoot;
     rootsUsed.set(rootKey(root), root);
     if (s.harness === "claude" && unmergedRevisions.has(pathKey(s.file.path))) return skip("revision");
     importRoots.add(rootKey(root));
     if (asCopy) {
-      const targetFile = pp.join(accountHome(convertAccount!), "projects", encodeClaudeProjectDir(root, platform), `${uuid}.jsonl`);
-      const action: Action = { kind: "convert-import", projectRoot: root, instanceId, expectedThreadId, uuid: uuid!, targetFile };
+      // Written for its own folder (a worktree's copy too: `claude --resume` there finds it, on its branch).
+      const targetFile = pp.join(accountHome(convertAccount!), "projects", encodeClaudeProjectDir(ownRoot, platform), `${uuid}.jsonl`);
+      const action: Action = { kind: "convert-import", projectRoot: root, instanceId, expectedThreadId, uuid: uuid!, targetFile, ...(mainRoot !== null ? { worktree: ownRoot } : {}) };
       if (rehome) Object.assign(action, s.harness === "claude" ? { copy: "faithful", rehomeFrom: ncwd } : { rehomeFrom: ncwd }, share ? { rehomeShare: share } : {});
       else if (orphan) Object.assign(action, { copy: "faithful" });
       return action;
     }
-    return { kind: "import", projectRoot: root, instanceId, expectedThreadId };
+    return { kind: "import", projectRoot: root, instanceId, expectedThreadId, ...(mainRoot !== null ? { worktree: ownRoot } : {}) };
   }
 
   for (const it of items) it.notes = [...(notes.get(it.session) ?? [])].sort();

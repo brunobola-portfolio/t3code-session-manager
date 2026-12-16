@@ -198,6 +198,7 @@ export const en = {
   "plan.label.mirrors": "Mirror copies",
   "plan.label.warnings": "Warnings",
   "plan.compressed": "{n} Codex {n|session was|sessions were} compressed by Codex; {n|it is|they are} converted and {n|continues|continue} as {n|a Claude thread|Claude threads}.",
+  "plan.worktree": "{n} {n|conversation from a git worktree goes to the project of its|conversations from git worktrees go to the project of their} main folder, {to}.",
   "plan.rehome": "{n} {n|conversation from a folder T3 Code refuses goes|conversations from folders T3 Code refuses go} to {to}.",
   "plan.decisions": "Decisions pending: {n} {n|session|sessions} ({parts})",
   "plan.pin": "Pin {instance} to {home} (T3 Code settings)",

@@ -98,3 +98,11 @@ Run on 2026-12-07 against T3 Code 0.1.15-nightly.20261207.5851 on Windows. Every
 (`importedCount: 0, skippedCount: 1`, the thread kept its 4 messages), S8 `honoured`, S8b `ignored`. `FOLLOW_MODE`
 stays `"revision"` and `SETTLE_BACKDATE` stays `true`. The S7b run and one `apply` run hit the same EPERM on their
 test folder during cleanup; both folders were deleted a moment later, and a second `apply` run passed clean.
+
+### All four again on 0.1.17 build 6275
+
+Run on 2026-12-16 against T3 Code 0.1.17-nightly.20261215.6275 on Windows. Every outcome matches build 5851: S7a
+`grew-same-thread`, S7b `nothing-happened` (`importedCount: 0, skippedCount: 1`, the thread kept its 4 messages), S8
+`honoured`, S8b `ignored`. `FOLLOW_MODE` stays `"revision"` and `SETTLE_BACKDATE` stays `true`. Clean-up left nothing
+behind. It had not waited before on Node 24.11: `rmSync` there ignores `retryDelay`, so the tests now use the async
+`rm`.

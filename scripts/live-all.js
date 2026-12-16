@@ -27,7 +27,7 @@ if (why !== null) {
 
 const files = liveFiles(readdirSync(join(ROOT, "test", "e2e")), process.argv.slice(2));
 if (files.length === 0) {
-  process.stderr.write("No live test file matches. Names: live, apply, cloud, convert, followup, merge, organize.\n");
+  process.stderr.write("No live test file matches. Names: live, apply, cloud, convert, followup, merge, organize, worktree.\n");
   process.exit(2);
 }
 

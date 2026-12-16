@@ -494,7 +494,7 @@ async function pullCommand(c: Ctx, p: Parsed, bin: string): Promise<number> {
 /** The plan reduced to the written sessions, the projects their folders need and the instances they need. */
 export function onlyThese(plan: Plan, ids: Set<string>, platform: NodeJS.Platform): Plan {
   const items = plan.items.filter((i) => ids.has(i.session.nativeId) && i.session.harness === "claude");
-  const roots = items.flatMap((i: PlanItem) => ("projectRoot" in i.action ? [i.action.projectRoot] : []));
+  const roots = items.flatMap((i: PlanItem) => (i.action.kind !== "skip" ? [i.action.projectRoot] : []));
   const need = (r: string): boolean => roots.some((x) => sameCwd(x, r, platform));
   const instances = new Set(items.flatMap((i) => ("instanceId" in i.action ? [i.action.instanceId] : [])));
   const projectsToCreate = plan.projectsToCreate.filter((p) => need(p.root));

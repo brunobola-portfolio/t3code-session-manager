@@ -1057,6 +1057,26 @@ test("runWaves: a worktree's own project never shares a wave with its main check
   assertRestored(o);
 });
 
+test("runWaves: a worktree session planned into its main checkout's project imports in the same wave, never parked", async () => {
+  const f = fakeT3();
+  const s = setup(f);
+  const { main, wt } = withWorktree(s.home);
+  f.projects[0]!.workspaceRoot = main;
+  const now = Date.now();
+  const a = transcript(f, s.dir, main, now - 60 * DAY);
+  const b = transcript(f, s.dir, main, now - 50 * DAY); // T3 imports it with the main checkout
+  b.session.cwd = wt;
+  if (b.action.kind === "import") b.action.worktree = wt;
+  const o = originals([a, b]);
+  const exposure = [{ path: b.session.file.path, cwd: wt, threadIds: [b.action.kind === "import" ? b.action.expectedThreadId : ""], refs: [] }];
+  const r = await runWaves(s.ctx({ exposure, platform, projectIds: new Map([[main, "p-1"]]) }), waves([a, b]));
+  assert.equal(r.imported.length, 2);
+  assert.equal(r.waves, 1);
+  assert.equal(r.parked, 0);
+  assert.equal(f.threads.get(`import:claudeAgent:${b.session.nativeId}`)!.projectId, "p-1");
+  assertRestored(o);
+});
+
 test("a journal write that fails before a wave's file times says only what stays true at every wave: this step moved nothing, and what an earlier wave left moved is journaled for recovery; the system error is kept as the cause", async () => {
   // A second wave's entry can fail after the first wave moved file times and put them back: "before any file time was
   // changed" would then be false, and so would "none is left moved" after a restore that failed (restoreErrors). The

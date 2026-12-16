@@ -2,6 +2,7 @@
 // as JSON that can never close its script element, home shown as ~, emails masked, nothing loaded from the network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { filterOnly } from "../../src/apply/checks.ts";
 import type { Plan, PlanItem } from "../../src/core/types.ts";
 import { renderPlanHtml, safeJsonForScript } from "../../src/plan/html.ts";
 import { HOME, sess, uuid } from "./helpers.ts";
@@ -97,4 +98,11 @@ test("plan.html stays small and quick to build for thousands of sessions", () =>
   assert.ok(performance.now() - t0 < 2000);
   assert.equal(dataOf(html).rows.length, 5000);
   assert.ok(html.length < 5000 * 400, `${html.length} bytes`);
+});
+
+test("a worktree session in use is listed under its main checkout's project, in plan.html and with --only", () => {
+  const p: Plan = { ...evilPlan(), items: [{ session: sess({ cwd: "C:/work/demo-wt", flags: ["active"] }), action: { kind: "skip", reason: "active", projectRoot: "C:/work/demo" }, notes: [] }] };
+  assert.deepEqual(dataOf(renderPlanHtml(p, { names: {}, home: HOME, platform: "win32" })).projects, ["demo"]);
+  assert.equal(filterOnly(p, "C:/work/demo", "win32").items.length, 1);
+  assert.equal(filterOnly(p, "C:/work/demo-wt", "win32").items.length, 0);
 });

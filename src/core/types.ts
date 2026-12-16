@@ -66,15 +66,23 @@ export type SkipReason = "already-in-t3" | "cwd-missing" | "duplicate" | "mirror
   // naming it is gone, every listed own thread read). Never copied, never asked about; `t3sm recover <id>` brings it back.
   | "deleted-in-t3";
 export type Action =
-  | { kind: "import"; projectRoot: string; instanceId: string; expectedThreadId: string }
+  | { kind: "import"; projectRoot: string; instanceId: string; expectedThreadId: string;
+    /** The linked git worktree the session ran in: T3 Code imports it with its main checkout, `projectRoot`. */
+    worktree?: string }
   | { kind: "convert-import"; projectRoot: string; instanceId: string; expectedThreadId: string; uuid: string; targetFile: string;
     /** "faithful": a Claude transcript copied record by record (only `cwd` and `sessionId` change), not converted. */
     copy?: "faithful";
     /** A rehomed session (spec §4.3): its own folder, which T3 Code refuses; `projectRoot` is where the copy goes. */
     rehomeFrom?: string;
     /** Set when `projectRoot` was inferred from the transcript (spec 4.3): hits of total absolute paths in that root. */
-    rehomeShare?: { hits: number; total: number } }
-  | { kind: "skip"; reason: SkipReason };
+    rehomeShare?: { hits: number; total: number };
+    /**
+     * The linked git worktree the copy is written for (its `cwd` and Claude project folder); T3 Code imports it with
+     * its main checkout, `projectRoot`.
+     */
+    worktree?: string }
+  /** `projectRoot`: a session in use in a linked worktree, the main checkout's project it will go to. */
+  | { kind: "skip"; reason: SkipReason; projectRoot?: string };
 export type PlanNote = "duplicate-in-window" | "diverged-fork" | "truncated-over-32mib" | "continued-outside-t3" | "remapped-cwd"
   // A conversation copied from a folder T3 Code refuses (spec §4.3) that changed after the copy was imported (its
   // original, or the copy resumed outside T3 Code): the copy in T3 stays as it is and `t3sm merge` does not apply (R11).

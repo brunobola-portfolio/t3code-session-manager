@@ -42,6 +42,7 @@ import type { SourceAdapter } from "../../src/sources/types.ts";
 import { connectT3, instancesFromConfig, type T3Api, type T3Thread } from "../../src/t3/api.ts";
 import { defaultRunner } from "../../src/t3/auth.ts";
 import { resolveT3Cli } from "../../src/t3/runtime.ts";
+import { removeHeldFolder } from "./cleanup.ts";
 
 const DAY = 86_400_000;
 const noSignals: SignalSource = { on: () => {}, off: () => {} };
@@ -391,7 +392,7 @@ async function cleanup(o: Cleanup): Promise<void> {
       }
     }
   });
-  for (const r of o.roots) await step(`remove ${r}`, () => rmSync(r, { recursive: true, force: true }));
+  for (const r of o.roots) await step(`remove ${r}`, () => removeHeldFolder(r));
   for (const t of o.temps) await step(`remove ${t}`, () => rmSync(t, { recursive: true, force: true }));
   for (const p of [...o.encoded, ...o.roots, ...o.temps]) if (existsSync(p)) left.push(`${p}: delete it by hand`);
   for (const l of left) log(`cleanup: LEFT BEHIND: ${l}`);

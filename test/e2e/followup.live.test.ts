@@ -24,12 +24,7 @@ import { connectT3, type T3Api } from "../../src/t3/api.ts";
 import { defaultRunner } from "../../src/t3/auth.ts";
 import { webSocketTransport, type Transport } from "../../src/t3/rpc.ts";
 import { resolveT3Cli } from "../../src/t3/runtime.ts";
-
-/**
- * The project folder T3 Code had open: on Windows it may hold it a few seconds after the run (EPERM, EBUSY). Node's own
- * retries for those errors, about 18 s at most; only this clean-up waits, never an assertion.
- */
-const CLEANUP_RM = { recursive: true, force: true, maxRetries: 8, retryDelay: 500 } as const;
+import { removeHeldFolder } from "./cleanup.ts";
 
 const DAY = 86_400_000;
 const live = process.env.T3_E2E === "1" && process.platform === "win32";
@@ -198,7 +193,7 @@ async function withSyntheticThread(name: string, body: (c: Ctx) => Promise<void>
         for (const n of readdirSync(d)) if (statSync(join(d, n)).mtimeMs >= startMs) log(`cleanup: NEW ${join(d, n)} (not removed; check by hand)`);
       }
     });
-    if (createdRoot) await step(`remove ${root}`, () => rmSync(root, CLEANUP_RM));
+    if (createdRoot) await step(`remove ${root}`, () => removeHeldFolder(root));
     for (const p of [createdEncoded ? encoded : null, createdRoot ? root : null]) if (p && existsSync(p)) log(`cleanup: LEFT BEHIND: ${p}: delete it by hand`);
     if (original !== null) throw original;
     if (errors.length > 0) throw new AggregateError(errors, "live cleanup incomplete");
@@ -245,7 +240,7 @@ test("live S7b: continue the thread in T3 (t3 thread send), append to the file, 
     // t3 thread send is the pattern of docs/spikes/S2-import.md: --wait --json, message on stdin ("-"). It spends one turn.
     const send = await runCli(c.cli, ["thread", "send", "--wait", "--json", c.threadId, "-"], "Which codeword did I ask you to remember? Reply with the codeword only.", c.childEnv);
     log(`S7b: t3 thread send -> code ${send.code}; ${JSON.stringify(send.stdout.trim().slice(0, 200))}`);
-    if (send.code !== 0) { record({ case: "S7b", outcome: "send-failed", code: send.code, stderr: send.stderr.trim().slice(0, 300) }); return; }
+    if (send.code !== 0) { record({ case: "S7b", outcome: "send-failed", code: send.code, stderr: send.stderr.trim().slice(0, 300) }); assert.fail("the turn did not run in T3 Code (see the record above), so S7b was not checked: run it again"); }
     const before = await observe(c, ["KIWI-41", "PEAR-88"]);
     appendRecords(c.file, { cwd: c.root, sid: c.sid, t0: Date.now(), recs: [{ type: "user", text: "Also remember PEAR-88." }, { type: "assistant", text: "Remembered: PEAR-88." }] });
     idle(c.file);

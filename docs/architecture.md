@@ -69,11 +69,11 @@ For each wave (at most `batch.projectsPerWave` projects, at most 90 sessions of 
    conversation; an older one moves to just below that 20-day floor, in the original order. A retry moves the file to
    just before now, where T3 Code's newest-first header budget always reaches it.
 4. **Park.** Every other transcript T3 Code could see for those projects (mirror and backup copies, excluded ones,
-   sessions of later waves, sessions of the project's linked git worktrees, files that appeared since planning) gets a
-   file time **7 days in the future**. T3 Code skips future times (S2 §3), which was verified live with a synthetic
-   file. T3 Code reads metadata newest first, so parked files are read before the bumped ones and spend the same 64 MiB
-   per source: a wave whose bumped and parked cost would pass 56 MiB takes fewer projects (one project over it on its
-   own goes alone, with a warning line).
+   sessions of later waves, sessions of the project's linked git worktrees planned into another project, files that
+   appeared since planning) gets a file time **7 days in the future**. T3 Code skips future times (S2 §3), which was
+   verified live with a synthetic file. T3 Code reads metadata newest first, so parked files are read before the
+   bumped ones and spend the same 64 MiB per source: a wave whose bumped and parked cost would pass 56 MiB takes fewer
+   projects (one project over it on its own goes alone, with a warning line).
 5. **Scan, import, restore.** One scan, one import per project, then every bumped and parked file gets its original
    times back (in `finally`, also on errors and on Ctrl+C), and the restore is journaled. A file written during the
    wave is never moved backwards.
@@ -251,6 +251,19 @@ warning. When an interactive `t3sm apply` finds a destination folder missing on 
 folder), it checks the folder's category, creates it before writing the copies and journals `folder-created`;
 `rollback` removes such folders, deepest first, only while they are empty. A folder it cannot use or create fails only
 its own sessions ("cannot create <folder>: <reason>"). `sync` never creates one (invariant 13).
+
+A session of a linked git worktree is imported into the project of its main checkout, as T3 Code 0.1.11 and later do
+on their own (AgentSessionScanner `belongsToRoot`: the thread records the worktree and its branch). The planner reads
+the worktree's `.git` file and the `commondir` git keeps (`src/core/worktree.ts`, never git itself) and plans the
+session with `projectRoot` set to the main checkout and `worktree` set to its own folder; the main checkout's project
+takes its account from those sessions too. A conversion or an orphan's copy is still written for the worktree (its
+`cwd` and Claude project folder, so `claude --resume` there finds it on its branch) and imported with the main
+checkout the same way; a rehome copy goes to its target. A session keeps its own folder as its project when T3 Code is
+older or its version cannot be read, when T3 Code already has a project for the worktree folder (its history stays in
+one place), and when the main checkout is gone, excluded or not a `project` folder. A session already in T3 Code counts
+the project T3 Code holds it in, never the worktree folder. In the importer a session planned into the main checkout's
+project is one of that project's own items; one planned into the worktree's own project waits for a later wave,
+because T3 Code would import it with the main checkout.
 
 ## Sessions started in T3 Code
 

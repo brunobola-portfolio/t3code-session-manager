@@ -150,6 +150,18 @@ export function rehomeLines(plan: Plan, folder: (root: string) => string = (r) =
 }
 
 /**
+ * One line per main checkout's project that receives conversations of its linked git worktrees (items with
+ * `worktree`, copies included): the project's title when this plan creates it, else its folder.
+ */
+export function worktreeLines(plan: Plan, folder: (root: string) => string = (r) => r, lang: Lang = "en", title: (t: string) => string = (t) => t): string[] {
+  const byRoot = new Map<string, number>();
+  for (const i of plan.items) if (i.action.kind !== "skip" && i.action.worktree !== undefined) byRoot.set(i.action.projectRoot, (byRoot.get(i.action.projectRoot) ?? 0) + 1);
+  const titleOf = new Map(plan.projectsToCreate.map((p) => [p.root, p.title]));
+  return [...byRoot].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([root, n]) =>
+    cliT(lang, "plan.worktree", { n, to: titleOf.has(root) ? title(titleOf.get(root)!) : folder(root) }));
+}
+
+/**
  * Why a held project waits (spec §4.6): `waiting: <project> — '<conversation>' written <N> min ago; retried after 10
  * min idle`. The conversation is its title, else its file name; under a minute (or ahead of `now`) is "just now".
  */
@@ -234,6 +246,8 @@ export function renderPlanMarkdown(plan: Plan, opts: RenderOptions = {}): string
   if (zst !== null) L.push(zst, "");
   const moved = rehomeLines({ ...plan, projectsToCreate: plan.projectsToCreate.map((p) => ({ ...p, title: esc(p.title) })) }, code);
   if (moved.length > 0) L.push(...moved.map((m) => `- ${m}`), "");
+  const joined = worktreeLines({ ...plan, projectsToCreate: plan.projectsToCreate.map((p) => ({ ...p, title: esc(p.title) })) }, code);
+  if (joined.length > 0) L.push(...joined.map((m) => `- ${m}`), "");
 
   const pending = plan.decisionsPending ?? [];
   if (pending.length > 0) {
@@ -374,6 +388,7 @@ export function renderTerminalSummary(plan: Plan, opts: TerminalSummaryOptions):
   const zst = compressedCodexLine(plan, ui.lang);
   if (zst !== null) notes.push(zst);
   notes.push(...rehomeLines(plan, (r) => shownText(r, 80), ui.lang, (x) => shownText(x, 80)));
+  notes.push(...worktreeLines(plan, (r) => shownText(r, 80), ui.lang, (x) => shownText(x, 80)));
   if (plan.pinDefault) notes.push(t("plan.pin", { instance: shownText(plan.pinDefault.instanceId, 40), home: shownText(plan.pinDefault.homePath, 120) }));
   if (notes.length > 0) out.push("");
   for (const n of notes) out.push(...fitLine(`${s("accent", s.sym.sep)} ${n}`, width, 2));

@@ -22,6 +22,10 @@ interface Over {
   folderEnv?: FolderEnv; lang?: "en" | "pt";
   /** Session ids proven deleted in T3 Code (heldThreads' `deleted`). */
   deleted?: ReadonlySet<string>;
+  /** T3 Code's version (default 0.1.9). */
+  t3Version?: string;
+  /** Linked git worktree folder -> its main checkout. */
+  worktrees?: Record<string, string>;
 }
 
 /** Deterministic folder classification for every planner test (never the machine's real tmpdir / env). */
@@ -35,7 +39,7 @@ function input(o: Over): PlanInput {
   return {
     sessions: o.sessions, config: cfg(o.config),
     t3: {
-      version: "0.1.9", projects: o.projects ?? [], threads: o.threads ?? [], instances: o.instances ?? [personal, org], providers: o.providers ?? providers,
+      version: o.t3Version ?? "0.1.9", projects: o.projects ?? [], threads: o.threads ?? [], instances: o.instances ?? [personal, org], providers: o.providers ?? providers,
       ...(o.deleted ? { deleted: o.deleted } : {}),
     },
     journal: o.journal ?? [], now: NOW, runId: "run-1",
@@ -49,6 +53,7 @@ function input(o: Over): PlanInput {
       return rev === "a-extends-b" ? "b-extends-a" : rev === "b-extends-a" ? "a-extends-b" : rev;
     },
     labelRecords: async (p) => new Set(o.labels?.[p] ?? []),
+    worktreeMainOf: async (d) => Object.entries(o.worktrees ?? {}).find(([w]) => w.toLowerCase() === d.toLowerCase())?.[1] ?? null,
     platform: "win32", home: HOME, folderEnv: o.folderEnv ?? FENV, ...(o.lang ? { lang: o.lang } : {}),
   };
 }
@@ -1357,4 +1362,99 @@ test("neither held nor proven: t3-native-unknown, as before", async () => {
   const p = await plan({ sessions: [s], threads: [thread(uuid(7140), { sessionIds: [uuid(7141)] })], deleted: new Set([uuid(7142)]) });
   assert.deepEqual([only(p).action, only(p).notes], [{ kind: "skip", reason: "t3-native-unknown" }, []]);
   assert.equal(p.decisionsPending, undefined);
+});
+
+// ---------- linked git worktrees: their sessions go to the main checkout's project (T3 Code 0.1.11 and later) ----------
+
+const WT = "C:/work/demo-wt";
+const MAIN = "C:/work/demo";
+const NEW_T3 = "0.1.15-nightly.20261207.5851";
+
+test("buildPlan: a session of a linked worktree is imported into its main checkout's project, naming the worktree", async () => {
+  const s = sess({ cwd: WT });
+  const p = await plan({ sessions: [s], t3Version: NEW_T3, worktrees: { [WT]: MAIN } });
+  assert.deepEqual(only(p).action, { kind: "import", projectRoot: MAIN, instanceId: "claudeAgent", expectedThreadId: `import:claudeAgent:${s.nativeId}`, worktree: WT });
+  assert.deepEqual(p.projectsToCreate.map((x) => x.root), [MAIN]);
+});
+
+test("buildPlan: a worktree session joins the main checkout's existing project, under T3 Code's spelling of it", async () => {
+  const s = sess({ cwd: WT });
+  const it = only(await plan({ sessions: [s], t3Version: NEW_T3, worktrees: { [WT]: "c:\\work\\Demo" }, projects: [project("p1", "C:/work/Demo")] }));
+  assert.equal(it.action.kind === "import" && it.action.projectRoot, "C:/work/Demo");
+});
+
+test("buildPlan: Codex and Pi sessions of a linked worktree go to the main checkout's project too", async () => {
+  const c = sess({ harness: "codex", nativeId: "codex-wt", cwd: WT });
+  const p = await plan({ sessions: [c], t3Version: NEW_T3, worktrees: { [WT]: MAIN } });
+  assert.deepEqual(only(p).action, { kind: "import", projectRoot: MAIN, instanceId: "codex", expectedThreadId: "import:codex:codex-wt", worktree: WT });
+});
+
+test("buildPlan: the main checkout's project takes the account of its worktrees' sessions", async () => {
+  const s = sess({ cwd: WT, accountId: "claude-org" });
+  const p = await plan({ sessions: [s], t3Version: NEW_T3, worktrees: { [WT]: MAIN } });
+  assert.deepEqual(p.projectsToCreate, [{ root: MAIN, title: "demo", defaultInstanceId: "claude-org" }]);
+});
+
+const worktreeStays: { name: string; over: Partial<Over>; s?: () => DiscoveredSession }[] = [
+  { name: "T3 Code older than 0.1.11 (it imports a worktree's sessions on their own)", over: { t3Version: "0.1.10-nightly.20261113.4630" } },
+  { name: "a T3 Code version that cannot be read", over: { t3Version: "dev" } },
+  { name: "T3 Code already has a project for the worktree folder", over: { projects: [project("pw", WT)] } },
+  { name: "the main checkout is gone", over: { missing: [MAIN] } },
+  { name: "the main checkout is excluded", over: { config: { exclude: [MAIN] } } },
+  { name: "the main checkout is a folder T3 Code refuses", over: { worktrees: { [WT]: HOME } } },
+];
+for (const c of worktreeStays) {
+  test(`buildPlan: a worktree session keeps its own folder when ${c.name}`, async () => {
+    const s = sess({ cwd: WT });
+    const it = only(await plan({ sessions: [s], t3Version: NEW_T3, worktrees: { [WT]: MAIN }, ...c.over }));
+    assert.deepEqual(it.action, { kind: "import", projectRoot: WT, instanceId: "claudeAgent", expectedThreadId: `import:claudeAgent:${s.nativeId}` });
+  });
+}
+
+test("buildPlan: a converted session of a linked worktree is written for the worktree and imported into the main checkout's project", async () => {
+  const s = sess({ harness: "opencode", nativeId: "ses_wt", accountId: null, cwd: WT });
+  const p = await plan({ sessions: [s], t3Version: NEW_T3, worktrees: { [WT]: MAIN }, pins: { [MAIN]: "~/.claude-org" } });
+  const a = only(p).action;
+  assert.equal(a.kind, "convert-import");
+  if (a.kind !== "convert-import") return;
+  assert.deepEqual([a.projectRoot, a.worktree, a.instanceId], [MAIN, WT, "claude-org"]);
+  assert.equal(a.targetFile.replace(/\\/g, "/"), `${HOME}/.claude-org/projects/C--work-demo-wt/${a.uuid}.jsonl`);
+  assert.deepEqual(p.projectsToCreate.map((x) => x.root), [MAIN]);
+});
+
+test("buildPlan: a copy and a native session of one worktree land in the same project, and the worktree gets none", async () => {
+  const oc = sess({ harness: "opencode", nativeId: "ses_wt2", accountId: null, cwd: WT });
+  const cl = sess({ cwd: WT });
+  const p = await plan({ sessions: [oc, cl], t3Version: NEW_T3, worktrees: { [WT]: MAIN } });
+  assert.deepEqual(p.items.map((i) => i.action.kind !== "skip" && i.action.projectRoot), [MAIN, MAIN]);
+  assert.deepEqual(p.projectsToCreate.map((x) => x.root), [MAIN]);
+});
+
+test("buildPlan: a rehome override sends a worktree session's copy to its target, not to the main checkout", async () => {
+  const s = sess({ harness: "opencode", nativeId: "ses_wt3", accountId: null, cwd: WT });
+  const p = await plan({ sessions: [s], t3Version: NEW_T3, worktrees: { [WT]: MAIN }, config: { organize: { overrides: [{ match: WT, action: "rehome:C:/work/target" }] } } });
+  const a = only(p).action;
+  assert.equal(a.kind === "convert-import" && a.projectRoot, "C:/work/target");
+  assert.equal(a.kind === "convert-import" && a.worktree, undefined);
+});
+
+test("buildPlan: a worktree session already in T3 Code counts no new project for the main checkout", async () => {
+  const s = sess({ cwd: WT });
+  const p = await plan({ sessions: [s], t3Version: NEW_T3, worktrees: { [WT]: MAIN }, threads: [thread(`import:claudeAgent:${s.nativeId}`)], projects: [project("p1", WT)] });
+  assert.deepEqual(only(p).action, { kind: "skip", reason: "already-in-t3" });
+  assert.deepEqual(p.projectsToCreate, []);
+});
+
+test("buildPlan: a worktree session T3 Code holds in the main checkout's project counts that project, never the worktree folder", async () => {
+  const s = sess({ cwd: WT });
+  const p = await plan({ sessions: [s], t3Version: NEW_T3, worktrees: { [WT]: MAIN }, threads: [thread(`import:claudeAgent:${s.nativeId}`)], projects: [project("p1", MAIN)] });
+  assert.deepEqual(only(p).action, { kind: "skip", reason: "already-in-t3" });
+  assert.deepEqual(p.projectAccounts.map((x) => x.root), [MAIN]);
+  assert.deepEqual(p.projectsToCreate, []);
+});
+
+test("buildPlan: a worktree session in use names the main checkout's project it will go to", async () => {
+  const s = sess({ cwd: WT, flags: ["active"] });
+  assert.deepEqual(only(await plan({ sessions: [s], t3Version: NEW_T3, worktrees: { [WT]: MAIN } })).action, { kind: "skip", reason: "active", projectRoot: MAIN });
+  assert.deepEqual(only(await plan({ sessions: [s], t3Version: "0.1.10-nightly.20261113.4630", worktrees: { [WT]: MAIN } })).action, { kind: "skip", reason: "active" });
 });

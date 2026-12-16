@@ -190,6 +190,22 @@ test("materializeConversions: never writes outside an account home's projects/<d
   assert.deepEqual(fileWritten(await e.journal.readAll()), []);
 });
 
+test("materializeConversions: a worktree's copy is written for the worktree (its cwd and folder), whatever the main checkout's project", async () => {
+  const e = setup();
+  const WT_ROOT = "C:/work/demo-wt";
+  const native = process.platform === "win32" ? "C:\\work\\demo-wt" : WT_ROOT;
+  const base = e.item("ses_wt");
+  const a = base.action as Extract<PlanItem["action"], { kind: "convert-import" }>;
+  const it: PlanItem = { ...base, action: { ...a, worktree: WT_ROOT, targetFile: join(e.home, "projects", encodeClaudeProjectDir(WT_ROOT), `${a.uuid}.jsonl`) } };
+  const r = await e.run([it]);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(r.written, [target(it)]);
+  assert.equal(readFileSync(target(it), "utf8"), toClaudeJsonl(e.transcripts.get("ses_wt") as CanonicalTranscript, { uuid: a.uuid, cwd: native }).text);
+  // In the main checkout's folder it would be where `claude --resume` in the worktree never looks: refused.
+  const wrong: PlanItem = { ...base, action: { ...a, worktree: WT_ROOT } };
+  assert.deepEqual((await e.run([wrong], "run-2")).failed.map((f) => f.reason), ["target-outside-accounts"]);
+});
+
 test("materializeConversions: a harness without a reader fails its items (no-reader)", async () => {
   const e = setup();
   const it = e.item("ses_a");

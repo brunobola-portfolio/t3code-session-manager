@@ -34,7 +34,7 @@ export function validateSnapshot(version: string, projects: unknown, threads: un
 
 export function filterOnly(plan: Plan, only: string, platform: NodeJS.Platform): Plan {
   const keep = (r: string | null): boolean => r !== null && sameCwd(r, only, platform);
-  const items = plan.items.filter((i) => keep(i.action.kind === "skip" ? i.session.cwd : i.action.projectRoot));
+  const items = plan.items.filter((i) => keep(i.action.projectRoot ?? i.session.cwd));
   const keptPaths = new Set(items.map((i) => i.session.file.path));
   const instancesUsed = new Set<string>([
     ...items.flatMap((i) => (i.action.kind === "skip" ? [] : [i.action.instanceId])),

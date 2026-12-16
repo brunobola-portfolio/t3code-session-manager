@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { Plan, PlanItem, PlanNote, SkipReason } from "../../src/core/types.ts";
 import { heldLine, planWarnings, renderPlanMarkdown, renderTerminalSummary, summarize, NOTE_EXPLANATION, SKIP_EXPLANATION, SKIP_WORDS } from "../../src/plan/report.ts";
 import { renderPlanHtml } from "../../src/plan/html.ts";
+import { makeCliUi } from "../../src/i18n/cli.ts";
 import { sess, uuid } from "./helpers.ts";
 
 const ALL_REASONS: SkipReason[] = [
@@ -276,6 +277,34 @@ test("rehomed conversations are counted under Convert + import, with one line pe
   assert.match(term, /Convert, then import\s+4/);
   assert.match(term, /2 conversations from folders T3 Code refuses go to General\./);
   assert.ok(!renderPlanMarkdown(fixedPlan()).includes("T3 Code refuses go"));
+});
+
+test("conversations from git worktrees get one line per main checkout's project, in plan.md and the terminal", () => {
+  const p = fixedPlan();
+  const fromWorktree = (n: number, root: string, wt: string) => p.items.push({
+    session: sess({ accountId: "claudeAgent", nativeId: uuid(n), cwd: wt }),
+    action: { kind: "import", projectRoot: root, instanceId: "claudeAgent", expectedThreadId: `import:claudeAgent:${uuid(n)}`, worktree: wt },
+    notes: [],
+  });
+  fromWorktree(9101, "C:/work/app", "C:/work/app-feature");
+  fromWorktree(9102, "C:/work/app", "C:/work/app-fix");
+  fromWorktree(9103, "C:/work/demo", "C:/work/demo-wt");
+  // A copy written for a worktree goes to the same project, so it counts too.
+  p.items.push({
+    session: sess({ harness: "opencode", accountId: null, nativeId: "ses_wt", cwd: "C:/work/app-fix" }),
+    action: { kind: "convert-import", projectRoot: "C:/work/app", instanceId: "claudeAgent", expectedThreadId: `import:claudeAgent:${uuid(9104)}`, uuid: uuid(9104), targetFile: `C:/x/${uuid(9104)}.jsonl`, worktree: "C:/work/app-fix" },
+    notes: [],
+  });
+  p.projectsToCreate.push({ root: "C:/work/app", title: "app", defaultInstanceId: "claudeAgent" });
+  const md = renderPlanMarkdown(p);
+  const summary = md.slice(md.indexOf("## Summary"), md.indexOf("## Accounts"));
+  assert.match(summary, /- 3 conversations from git worktrees go to the project of their main folder, app\./);
+  assert.match(summary, /- 1 conversation from a git worktree goes to the project of its main folder, demo\./);
+  const term = renderTerminalSummary(p, { color: false, planPath: "p" });
+  assert.match(term, /3 conversations from git worktrees go to the project of their main folder,\s+app\./);
+  const pt = renderTerminalSummary(p, { color: false, planPath: "p", ui: makeCliUi({ color: 0, unicode: true, isTTY: false, columns: 80 }, "pt") });
+  assert.match(pt, /3 conversas de worktrees do git vão para o projeto da pasta principal,\s+app\./);
+  assert.ok(!renderPlanMarkdown(fixedPlan()).includes("git worktree"));
 });
 
 test("the new skip reasons are explained", () => {

@@ -99,7 +99,8 @@ export function projectRows(plan: Plan, names: Record<string, string>, projects:
   const held = new Set<string>();
   for (const it of plan.items) {
     if (!it.session.flags.includes("active") || it.session.cwd === null) continue;
-    held.add(key(resolveRemap(it.session.cwd, config, platform).cwd));
+    const main = it.action.kind === "skip" ? it.action.projectRoot : undefined;
+    held.add(key(main ?? resolveRemap(it.session.cwd, config, platform).cwd));
   }
   return plan.projectAccounts.map((p) => {
     const t = projects?.find((x) => !x.deleted && sameCwd(x.workspaceRoot, p.root, platform));

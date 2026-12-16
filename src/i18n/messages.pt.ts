@@ -207,6 +207,7 @@ export const pt: Record<keyof typeof en, string> = {
   "plan.label.mirrors": "Cópias-espelho",
   "plan.label.warnings": "Avisos",
   "plan.compressed": "{n} {n|sessão|sessões} do Codex {n|foi comprimida|foram comprimidas} pelo Codex; {n|é convertida e continua|são convertidas e continuam} como {n|thread|threads} do Claude.",
+  "plan.worktree": "{n} {n|conversa de uma worktree do git vai|conversas de worktrees do git vão} para o projeto da pasta principal, {to}.",
   "plan.rehome": "{n} {n|conversa de uma pasta que o T3 Code recusa vai|conversas de pastas que o T3 Code recusa vão} para {to}.",
   "plan.decisions": "Decisões por tomar: {n} {n|sessão|sessões} ({parts})",
   "plan.pin": "Fixar {instance} em {home} (definições do T3 Code)",

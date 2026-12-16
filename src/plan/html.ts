@@ -85,7 +85,7 @@ export function renderPlanHtml(plan: Plan, o: HtmlOptions): string {
 
   const rows: Row[] = plan.items.map((it) => {
     const a = it.action;
-    const root = a.kind === "skip" ? it.session.cwd : a.projectRoot;
+    const root = a.projectRoot ?? it.session.cwd;
     return {
       p: projectOf(root), a: accountOf(a.kind === "skip" ? it.session.accountId : a.instanceId),
       h: it.session.harness, k: a.kind, r: a.kind === "skip" ? a.reason : "",
