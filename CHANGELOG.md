@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-20
+
 A conversation kept in two Claude accounts is no longer offered for merging when neither copy changed. T3 Code
 `0.1.17-nightly.20261216.6339` is now a tested version.
 
@@ -16,10 +18,9 @@ A conversation kept in two Claude accounts is no longer offered for merging when
 
 ### Fixed
 
-- **A conversation kept in two Claude accounts is compared with its own import.** When the same session was in
-  `~/.claude` and `~/.claude-org`, `t3sm merge` and the plan compared one account's copy with the other's import. They
-  reported messages continued outside T3 Code that were already there, and the merge then failed. Each copy is now
-  compared with its own import, and a merge waits for the thread of the account that owns the file.
+- **A conversation kept in two Claude accounts is compared with its own import.** Before, the plan and `t3sm merge`
+  compared one account's copy with the other's import, saw messages that were already in T3 Code as new, and the
+  merge failed.
 
 ## [0.9.0] - 2026-12-16
 
