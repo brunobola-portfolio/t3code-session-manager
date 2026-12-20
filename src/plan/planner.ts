@@ -651,7 +651,10 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
         }
         return skip("already-in-t3");
       }
-      const j = imported.get(`${s.harness}:${s.nativeId}`) ?? importedByPath.get(pathKey(s.file.path));
+      // By the file T3 Code read first: one session id can live in two accounts, each with its own import. The id alone
+      // stands only for an import under this instance (another account's import is never this copy's baseline).
+      const byId = imported.get(`${s.harness}:${s.nativeId}`);
+      const j = importedByPath.get(pathKey(s.file.path)) ?? (byId?.threadId.startsWith(`import:${instanceId}:`) ? byId : undefined);
       if (j && (j.source.size !== s.file.size || !near(s.file.mtimeMs, j.source.mtimeMs)) && !mergedRevs.has(revisionUuid(s.nativeId, s.file.size))) {
         // A rehomed copy resumed outside T3 Code: merge cannot handle it either (R11).
         note(s, isRehomeCopy(s) ? "continued-after-rehome" : "continued-outside-t3");

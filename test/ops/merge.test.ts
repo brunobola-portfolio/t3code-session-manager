@@ -1,7 +1,7 @@
 // Merge revisions (Task 23): synthetic transcripts in temp homes, a fake T3. Never touches a real home.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync, openSync, writeSync, closeSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync, openSync, writeSync, closeSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { executeMerges, findMergeCandidates, prepareRevision, readBranch, readMergePending, revisionUuid, sweepStaleTemps, type MergeDeps, type MergeResult } from "../../src/ops/merge.ts";
@@ -1161,4 +1161,62 @@ test("merge: a session T3 Code holds in a thread's detail counts as in T3 Code (
   assert.equal(r.merged.length, 1, JSON.stringify(r));
   assert.ok(existsSync(rev1File), "held by a thread T3 Code started: never removed");
   assert.deepEqual(e.f.detailCalls, [], "the memory only: merge read the details when it planned");
+});
+
+// ---------- one session id in two accounts (the same conversation copied into ~/.claude and ~/.claude-org) ----------
+
+/**
+ * Session `s` imported under both accounts: `import:claude-org:<s>` from ~/.claude-org (longer file), then
+ * `import:claudeAgent:<s>` from ~/.claude (shorter), in that journal order. `continueOrg` appends a terminal turn to
+ * the ~/.claude-org copy only.
+ */
+async function twoAccounts(e: Env, s: string, continueOrg: boolean): Promise<{ orgItem: PlanItem; mainItem: PlanItem; orgPath: string }> {
+  const orgHome = join(e.home, ".claude-org");
+  const orgDir = join(orgHome, "projects", "C--work-demo");
+  mkdirSync(orgDir, { recursive: true });
+  (e.f.api as unknown as { providerInstances: () => Promise<unknown[]> }).providerInstances = async () => [inst("claudeAgent", e.claudeHome), inst("claude-org", orgHome)];
+  const importedMtime = Date.now() - 3 * DAY;
+  const write = (p: string, rs: Rec[]): void => { writeFileSync(p, jsonl(rs)); utimesSync(p, importedMtime / 1000, importedMtime / 1000); };
+  const orgPath = join(orgDir, `${s}.jsonl`);
+  const mainPath = join(e.dir, `${s}.jsonl`);
+  write(orgPath, [rec(s, 0, null, "user", "P"), rec(s, 1, 0, "assistant", "A1"), rec(s, 2, 1, "user", "org only", { entrypoint: "cli" }), rec(s, 3, 2, "assistant", "org reply", { entrypoint: "cli" })]);
+  write(mainPath, [rec(s, 0, null, "user", "P"), rec(s, 1, 0, "assistant", "A1")]);
+  for (const [instance, p] of [["claude-org", orgPath], ["claudeAgent", mainPath]] as const) {
+    const threadId = `import:${instance}:${s}`;
+    await e.journal.append({ t: "imported", runId: "20261101-100000-aaaa", harness: "claude", nativeId: s, threadId, source: { path: p, size: statSync(p).size, mtimeMs: importedMtime } });
+    e.f.threads.set(threadId, { id: threadId, projectId: "p1", instanceId: instance, archived: false, title: `title ${instance}`, updatedAt: importedMtime });
+    e.f.files.push({ path: p, root: ROOT, threadId });
+  }
+  if (continueOrg) {
+    appendFileSync(orgPath, jsonl([rec(s, 4, 3, "user", "terminal turn", { entrypoint: "cli" }), rec(s, 5, 4, "assistant", "terminal reply", { entrypoint: "cli" }), { type: "last-prompt", leafUuid: u(5), sessionId: s }]));
+    const m = Date.now() - DAY;
+    utimesSync(orgPath, m / 1000, m / 1000);
+  }
+  const item = (p: string, accountId: string): PlanItem => {
+    const st = statSync(p);
+    return { session: sess({ cwd: ROOT, nativeId: s, path: p, size: st.size, mtimeMs: st.mtimeMs, accountId }), action: { kind: "skip", reason: "already-in-t3" }, notes: [] };
+  };
+  return { orgItem: item(orgPath, "claude-org"), mainItem: item(mainPath, "claudeAgent"), orgPath };
+}
+
+test("findMergeCandidates: one session id in two accounts, neither continued -> no candidate (each copy is compared with its own import)", async () => {
+  const e = env();
+  const s = sid(41);
+  const { orgItem, mainItem } = await twoAccounts(e, s, false);
+  const r = await findMergeCandidates([orgItem, mainItem], deps(e));
+  assert.deepEqual(r.candidates, [], "the longer ~/.claude-org copy is not 'continued' against the ~/.claude import");
+});
+
+test("findMergeCandidates: one session id in two accounts, only the ~/.claude-org copy continued -> a candidate under claude-org", async () => {
+  const e = env();
+  const s = sid(42);
+  const { orgItem, mainItem, orgPath } = await twoAccounts(e, s, true);
+  const r = await findMergeCandidates([mainItem, orgItem], deps(e));
+  assert.equal(r.candidates.length, 1);
+  const c = r.candidates[0]!;
+  assert.equal(c.sourcePath, orgPath);
+  assert.equal(c.instanceId, "claude-org");
+  assert.equal(c.oldThreadId, `import:claude-org:${s}`);
+  assert.equal(c.newThreadId, `import:claude-org:${c.revisionUuid}`);
+  assert.equal(c.addedMessages, 2);
 });

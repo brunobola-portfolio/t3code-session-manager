@@ -281,6 +281,21 @@ test("buildPlan: already-in-t3 and the file changed since import -> continued-ou
   assert.deepEqual(same.notes, []);
 });
 
+test("buildPlan: one session id in two accounts, each unchanged since its own import -> no continued-outside-t3 note", async () => {
+  const id = "22222222-2222-4222-8222-000000000001";
+  const main = sess({ nativeId: id, size: 1000 });
+  const org = sess({ nativeId: id, size: 3000, accountId: "claude-org" });
+  const imp = (x: typeof main, inst: string): JournalEntry => ({ t: "imported", runId: "r0", harness: "claude", nativeId: id, threadId: `import:${inst}:${id}`, source: { path: x.file.path, size: x.file.size, mtimeMs: x.file.mtimeMs } });
+  // The ~/.claude import is journaled last: it must not become the ~/.claude-org copy's baseline.
+  const journal = [imp(org, "claude-org"), imp(main, "claudeAgent")];
+  const items = (await plan({
+    sessions: [main, org], threads: [thread(`import:claudeAgent:${id}`), thread(`import:claude-org:${id}`, { instanceId: "claude-org" })], journal,
+    compare: { [`${main.file.path}|${org.file.path}`]: "diverged" },
+  })).items;
+  assert.equal(items.length, 2);
+  assert.deepEqual(items.map((i) => i.notes.filter((n) => n === "continued-outside-t3")), [[], []]);
+});
+
 test("buildPlan: a converted session (shared source db) is continued-outside-t3 only when its own activity moved past the conversion", async () => {
   const s = sess({ harness: "opencode", nativeId: "ses_1", accountId: null, size: 9_999_999 });
   const first = only(await plan({ sessions: [s] }));

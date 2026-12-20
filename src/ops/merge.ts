@@ -182,6 +182,16 @@ export async function findMergeCandidates(items: PlanItem[], deps: MergeDeps): P
   const key = (p: string): string => pathKey(p, platform);
   const entries = await deps.journal.readAll();
   const imported = importedIndex(entries);
+  // One session id can live in two accounts (the same conversation copied into ~/.claude and ~/.claude-org): each copy
+  // is compared with its own import, found by the file T3 Code read, never with the other account's.
+  const importedByPath = new Map<string, Extract<JournalEntry, { t: "imported" }>>();
+  const importInstances = new Map<string, Set<string>>();
+  for (const e of entries) {
+    if (e.t !== "imported" || e.harness !== "claude") continue;
+    if (typeof e.source?.path === "string") importedByPath.set(key(e.source.path), e);
+    const inst = IMPORT_THREAD.exec(e.threadId)?.[1];
+    if (inst !== undefined) (importInstances.get(e.nativeId) ?? importInstances.set(e.nativeId, new Set()).get(e.nativeId)!).add(inst);
+  }
   const ours = new Map<string, string>();
   for (const e of effectiveWrites(entries, key)) ours.set(key(e.path), e.sha256);
   const merges = standingMerges(entries);
@@ -205,8 +215,8 @@ export async function findMergeCandidates(items: PlanItem[], deps: MergeDeps): P
   for (const item of items) {
     const s = item.session;
     if (s.harness !== "claude" || item.action.kind !== "skip" || item.action.reason !== "already-in-t3") continue;
-    if (seen.has(s.nativeId)) continue;
-    seen.add(s.nativeId);
+    if (seen.has(key(s.file.path))) continue;
+    seen.add(key(s.file.path));
     const skip = (reason: MergeSkipReason): void => void skipped.push({ nativeId: s.nativeId, reason });
     // Its T3 thread is a faithful copy under another id (spec §4.3): a revision of this file could not reach it (R11).
     if (item.notes.includes("continued-after-rehome")) { skip("rehomed-copy"); continue; }
@@ -216,18 +226,21 @@ export async function findMergeCandidates(items: PlanItem[], deps: MergeDeps): P
     const revisionFile = path.join(path.dirname(s.file.path), `${rev}.jsonl`);
     const revSt = await statSafe(revisionFile).catch(() => null);
     if (mergedRevs.has(rev) && revSt !== null) { skip("already-merged"); continue; }
-    const own = byNative.get(s.nativeId) ?? [];
+    // Its own import: by path, or by id when the session was imported under one account only.
+    const single = (importInstances.get(s.nativeId)?.size ?? 0) <= 1;
+    const j = importedByPath.get(key(s.file.path)) ?? (single ? imported.get(`claude:${s.nativeId}`) : undefined);
+    const all = byNative.get(s.nativeId) ?? [];
+    const own = j !== undefined && !single ? all.filter((t) => t.id === j.threadId) : all;
     const thread = own.find((t) => !t.archived);
     if (!thread) { if (own.length > 0) skip("thread-archived"); continue; }
     const project = projectById.get(thread.projectId);
     if (!project) continue;
 
     // Baseline: what t3sm imported, or what it merged last (R1).
-    const j = imported.get(`claude:${s.nativeId}`);
     if (!j) { skip("not-continued"); continue; } // not imported by t3sm: no baseline, never a candidate
     let base = { size: j.source.size, mtimeMs: j.source.mtimeMs };
     for (const m of merges) {
-      if (m.nativeId === s.nativeId && typeof m.sourceSize === "number" && m.sourceSize > base.size && m.sourceSize <= st.size) {
+      if (m.nativeId === s.nativeId && (single || m.newThreadId.startsWith(`import:${thread.id.split(":")[1]}:`)) && typeof m.sourceSize === "number" && m.sourceSize > base.size && m.sourceSize <= st.size) {
         base = { size: m.sourceSize, mtimeMs: typeof m.sourceMtimeMs === "number" ? m.sourceMtimeMs : base.mtimeMs };
       }
     }
