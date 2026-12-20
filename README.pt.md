@@ -563,8 +563,8 @@ O que o t3sm lê e escreve, e onde: [SECURITY.md](SECURITY.md) (em inglês).
 
 Testado: T3 Code `0.1.8-nightly.20261105.4218` (a partir da leitura do código-fonte) e, ao vivo no Windows 11,
 `0.1.9-nightly.20261110.4465`, `0.1.10-nightly.20261113.4630`, `0.1.12-nightly.20261122.5111`,
-`0.1.14-nightly.20261203.5651`, `0.1.14-nightly.20261205.5766`, `0.1.15-nightly.20261207.5851` e
-`0.1.17-nightly.20261215.6275`; as versões estáveis ainda não foram testadas. Qualquer outra build
+`0.1.14-nightly.20261203.5651`, `0.1.14-nightly.20261205.5766`, `0.1.15-nightly.20261207.5851`,
+`0.1.17-nightly.20261215.6275` e `0.1.17-nightly.20261216.6339`; as versões estáveis ainda não foram testadas. Qualquer outra build
 corre com um aviso (`--allow-untested` esconde-o); uma resposta com formato alterado para com o código 4. O macOS e o Linux estão cobertos apenas pelos
 testes unitários da CI. Versões, formatos de armazenamento e ressalvas por agente:
 [docs/harnesses.md](docs/harnesses.md) (em inglês).

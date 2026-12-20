@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+A conversation kept in two Claude accounts is no longer offered for merging when neither copy changed. T3 Code
+`0.1.17-nightly.20261216.6339` is now a tested version.
+
+### Changed
+
+- **T3 Code `0.1.17-nightly.20261216.6339` is a tested version.** The read-only, apply, merge, organize, worktree and
+  follow-up live tests passed on it, so it no longer shows the untested-version warning.
+
+### Fixed
+
+- **A conversation kept in two Claude accounts is compared with its own import.** When the same session was in
+  `~/.claude` and `~/.claude-org`, `t3sm merge` and the plan compared one account's copy with the other's import. They
+  reported messages continued outside T3 Code that were already there, and the merge then failed. Each copy is now
+  compared with its own import, and a merge waits for the thread of the account that owns the file.
+
 ## [0.9.0] - 2026-12-16
 
 `t3sm plan --demo` shows what a plan looks like before you point t3sm at your own sessions. `t3sm status` says

@@ -11,6 +11,7 @@ export const TESTED_VERSIONS: readonly string[] = Object.freeze([
   "0.1.14-nightly.20261205.5766", // live tests (apply, convert, merge, organize, S7a, S7b, S8, S8b, cloud), 2026-12-07
   "0.1.15-nightly.20261207.5851", // live tests (apply, convert, merge, organize, S7a, S7b, S8, S8b, cloud), 2026-12-07
   "0.1.17-nightly.20261215.6275", // live tests (apply, convert, merge, organize, worktree, S7a, S7b, S8, S8b, cloud), 2026-12-16
+  "0.1.17-nightly.20261216.6339", // live tests (read-only, apply, merge, organize, worktree, follow-up), 2026-12-20
 ]);
 
 export type Compat = "tested" | "same-minor" | "untested";
