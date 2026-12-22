@@ -39,13 +39,12 @@ export function antigravityRoots(env: Env): string[] {
   const vars = env.env ?? process.env;
   const gemini = vars.GEMINI_HOME?.trim() ? vars.GEMINI_HOME.trim() : join(env.home, ".gemini");
   const extra = (vars.ANTIGRAVITY_DATA_DIR ?? "").split(",").map((p) => p.trim()).filter((p) => p !== "");
-  const t3 = pathKey(join(env.home, ".t3"), env.platform);
   const seen = new Set<string>();
   const out: string[] = [];
   for (const p of [...["antigravity", "antigravity-cli", "antigravity-ide"].map((n) => join(gemini, n)), ...extra]) {
     const k = pathKey(p, env.platform);
-    // T3 Code's own isolated Antigravity profile and backup folders are never sources.
-    if (seen.has(k) || k === t3 || k.startsWith(`${t3}/`) || /-backup$/i.test(k)) continue;
+    // T3 Code's own isolated Antigravity profile (under a `.t3` folder) and backup folders are never sources.
+    if (seen.has(k) || /(?:^|\/)\.t3(?:\/|$)/i.test(k) || /-backup$/i.test(k)) continue;
     seen.add(k);
     out.push(p);
   }
@@ -128,6 +127,15 @@ export function createAntigravityAdapter(opts: AntigravityAdapterOptions = {}): 
     process.once("exit", () => { try { rmSync(d, { recursive: true, force: true }); } catch { /* swept next time */ } });
     return d;
   };
+  /** Whether any conversation under the root has a transcript file. */
+  const hasTranscripts = async (root: string): Promise<boolean> => {
+    for (const e of await readdir(join(root, "brain"), { withFileTypes: true }).catch(() => [])) {
+      if (!e.isDirectory()) continue;
+      const f = await fileStats(root, e.name);
+      if (f.full || f.compact) return true;
+    }
+    return false;
+  };
   const hasBrain = async (root: string): Promise<boolean> => (await statSafe(join(root, "brain"))) !== null;
   /** The index of a root, or an error message (drift is a HarnessSchemaError, rethrown for availability). */
   const loadIndex = async (root: string, tmp: string): Promise<{ rows: Map<string, IndexRow> | null; error: string | null; drift: boolean }> => {
@@ -151,6 +159,7 @@ export function createAntigravityAdapter(opts: AntigravityAdapterOptions = {}): 
       const tmp = env.readOnly ? await readOnlyTmp() : tmpFor(env);
       try {
         for (const r of roots) {
+          if (!(await hasTranscripts(r))) continue; // an old install: nothing readable, so no index needed
           const ix = await loadIndex(r, tmp);
           if (ix.drift) return { drift: ix.error! };
           if (ix.error) return { unreadable: ix.error };
@@ -182,7 +191,6 @@ export function createAntigravityAdapter(opts: AntigravityAdapterOptions = {}): 
           if (!(await hasBrain(root))) continue;
           const ix = await loadIndex(root, tmp);
           pinned.set(pathKey(root, env.platform), ix.rows);
-          if (ix.error) errors.push({ path: join(root, INDEX), error: ix.error });
           const ids = new Set<string>();
           for (const e of await readdir(join(root, "brain"), { withFileTypes: true }).catch(() => [])) {
             if (!e.isDirectory()) continue;
@@ -218,6 +226,8 @@ export function createAntigravityAdapter(opts: AntigravityAdapterOptions = {}): 
               messageCount: x.rendered.messages.length, flags,
             });
           }
+          // The index matters only where there is something to convert (an old install has none).
+          if (ix.error && (ids.size > 0 || ix.drift)) errors.push({ path: join(root, INDEX), error: ix.error });
           for (const name of await readdir(join(root, "conversations")).catch(() => [] as string[])) {
             const m = /^(.+)\.(pb|db)$/.exec(name);
             if (!m || ids.has(m[1]!)) continue;

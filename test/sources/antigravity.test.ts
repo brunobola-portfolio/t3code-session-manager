@@ -219,3 +219,11 @@ test("watchRoots: the brain folder of each existing root", async () => {
   const c = setup([basic("conv-a")]);
   assert.deepEqual(await c.adapter.watchRoots!(c.env), [join(c.root, "brain")]);
 });
+
+test("an old install (brain folders without transcripts, only .pb files, no index) is not a problem: availability ok, only the .pb count", async () => {
+  const c = setup([{ id: "old-1", only: "pb" }], { index: "missing" });
+  mkdirSync(join(c.root, "brain", "old-1"), { recursive: true });
+  assert.equal(await c.adapter.availability(c.env), "ok");
+  assert.deepEqual(await collect(c), []);
+  assert.deepEqual(c.adapter.lastErrors.map((e) => e.error.replace(/\d+/, "N").slice(0, 30)), ["antigravity: N conversation(s)"]);
+});
