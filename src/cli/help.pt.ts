@@ -12,7 +12,7 @@ Opções globais (todos os comandos):
   --no-color     Sem cor (o NO_COLOR também é respeitado)
 `;
 
-export const USAGE = `O t3sm traz as tuas sessões do Claude Code, do Codex, do Pi e do OpenCode para o T3 Code.
+export const USAGE = `O t3sm traz as tuas sessões do Claude Code, do Codex, do Pi, do OpenCode e do Antigravity para o T3 Code.
 
 Uso: t3sm [comando] [opções]
 
@@ -69,9 +69,9 @@ estado (também em schedule/), linhas ilegíveis do diário, o que ocupam os fic
 \`t3sm tidy\` libertaria espaço; um t3-sessions.json acima de 5 MB é um aviso), o T3 Code (a correr, versão, CLI, uma
 sessão só de leitura), as instâncias do Claude e a conta com que cada uma tem sessão iniciada (emails mascarados),
 as cópias que o t3sm escreveu nos últimos 30 dias e que o T3 Code não aceitou, contas encontradas nesta máquina que
-faltam no config.json, pastas de cópia de segurança e de quarentena, os agentes (Claude Code, Codex, Pi, OpenCode), os
-comandos /t3sm e a sincronização em segundo plano. Só leitura: abre uma sessão só de leitura no T3 Code e revoga-a
-antes de sair. Sai com 1 quando uma verificação falha.
+faltam no config.json, pastas de cópia de segurança e de quarentena, os agentes (Claude Code, Codex, Pi, OpenCode,
+Antigravity), os comandos /t3sm e a sincronização em segundo plano. Só leitura: abre uma sessão só de leitura no
+T3 Code e revoga-a antes de sair. Sai com 1 quando uma verificação falha.
 
 Opções:
   --json     Escreve as verificações em JSON (sempre em inglês)
@@ -408,8 +408,8 @@ t3sm projects set "<pasta>" <conta>
   fica mesmo antes da primeira regra com asterisco que apanhe a pasta, por isso só ganha para essa pasta: a conta de
   nenhuma outra pasta muda. Quando a pasta já é um projeto do T3 Code e o T3 Code está a correr, também define lá a
   conta por omissão do projeto (fica no diário: \`t3sm rollback --run <id>\` desfaz). A regra decide onde começam as
-  threads novas e para que conta vão as sessões do OpenCode e as do Codex comprimidas ainda por importar; as sessões
-  do Claude Code ficam na conta em que foram gravadas, e as threads que já estão no T3 Code ficam com a sua. ~ é a
+  threads novas e para que conta vão as sessões do OpenCode, do Antigravity e as do Codex comprimidas ainda por
+  importar; as sessões do Claude Code ficam na conta em que foram gravadas, e as threads que já estão no T3 Code ficam com a sua. ~ é a
   tua pasta pessoal; uma regra cobre essa pasta exata, não as subpastas. Pergunta primeiro.
 
 t3sm projects unset "<pasta>"

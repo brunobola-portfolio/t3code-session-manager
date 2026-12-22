@@ -1,9 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allAdapters } from "../../src/sources/registry.ts";
+import { allAdapters, sessionForms } from "../../src/sources/registry.ts";
+import { uuidV5 } from "../../src/core/uuid.ts";
 
-test("allAdapters lists claude, codex, pi, opencode in order; only opencode converts", () => {
-  assert.deepEqual(allAdapters().map((a) => a.id), ["claude", "codex", "pi", "opencode"]);
-  assert.deepEqual(allAdapters().filter((a) => a.mode === "convert").map((a) => a.id), ["opencode"]);
+test("allAdapters lists claude, codex, pi, opencode, antigravity in order; only opencode and antigravity convert", () => {
+  assert.deepEqual(allAdapters().map((a) => a.id), ["claude", "codex", "pi", "opencode", "antigravity"]);
+  assert.deepEqual(allAdapters().filter((a) => a.mode === "convert").map((a) => a.id), ["opencode", "antigravity"]);
   assert.equal(typeof allAdapters().find((a) => a.id === "opencode")!.read, "function");
+  assert.equal(typeof allAdapters().find((a) => a.id === "antigravity")!.read, "function");
+});
+
+test("an Antigravity conversation has one form in T3 Code: the uuid of its converted transcript", () => {
+  assert.deepEqual(sessionForms("antigravity", "conv-1"), [uuidV5("antigravity:conv-1")]);
 });

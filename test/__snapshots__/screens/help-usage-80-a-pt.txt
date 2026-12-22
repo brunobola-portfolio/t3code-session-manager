@@ -1,5 +1,5 @@
-O t3sm traz as tuas sessões do Claude Code, do Codex, do Pi e do OpenCode para o
-T3 Code.
+O t3sm traz as tuas sessões do Claude Code, do Codex, do Pi, do OpenCode e do
+Antigravity para o T3 Code.
 
 Uso: t3sm [comando] [opções]
 

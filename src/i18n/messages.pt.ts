@@ -1140,7 +1140,7 @@ export const pt: Record<keyof typeof en, string> = {
   "projects.t3.set": "Pôr o projeto '{title}' do T3 Code a abrir as threads novas com {name} (era {was}).",
   "projects.t3.wouldSet": "Poria o projeto '{title}' do T3 Code a abrir as threads novas com {name} (era {was}).",
   "projects.t3.done": "O projeto '{title}' do T3 Code passa a abrir as threads novas com {name}. Execução {runId}; desfaz a parte do T3 Code com `t3sm rollback --run {runId}`.",
-  "projects.keep": "As threads que já estão no T3 Code ficam com a sua conta. As threads novas daqui começam em {name}, e as sessões do OpenCode e do Codex comprimidas ainda por importar vão para ela; as sessões do Claude Code ficam na conta em que foram gravadas.",
+  "projects.keep": "As threads que já estão no T3 Code ficam com a sua conta. As threads novas daqui começam em {name}, e as sessões do OpenCode, do Antigravity e do Codex comprimidas ainda por importar vão para ela; as sessões do Claude Code ficam na conta em que foram gravadas.",
   "projects.stillNot": "Recuso: com estas regras {folder} continuaria a não usar {name}. Edita as regras do config.json à mão.",
   "projects.others": "Recuso: esta regra mudaria também a conta de {folders}. Edita as regras do config.json à mão.",
   "projects.unknownFolder": "Nota: {folder} não é uma pasta de projeto que o t3sm conheça (não está no T3 Code nem no último plano). Uma regra aplica-se só a essa pasta exata, não às subpastas.",

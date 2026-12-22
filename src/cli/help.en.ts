@@ -17,7 +17,7 @@ Global options (every command):
   --no-color     No colour (NO_COLOR is honoured too)
 `;
 
-export const USAGE = `t3sm brings your Claude Code, Codex, Pi and OpenCode sessions into T3 Code.
+export const USAGE = `t3sm brings your Claude Code, Codex, Pi, OpenCode and Antigravity sessions into T3 Code.
 
 Usage: t3sm [command] [options]
 
@@ -74,7 +74,7 @@ of the journal, what t3sm's own files take (information when \`t3sm tidy\` would
 is a warning), T3 Code (running, version, CLI, a read-only session), its Claude instances and the account each one is
 signed in to (emails masked), the copies t3sm wrote in the last 30 days that T3 Code did not take, accounts found on
 this machine but missing from config.json, backup and quarantine folders, the agents (Claude Code, Codex, Pi,
-OpenCode), the /t3sm commands and the background sync.
+OpenCode, Antigravity), the /t3sm commands and the background sync.
 Read-only: it opens one read-only T3 Code session and revokes it before exiting. Exit 1 when a check fails.
 
 Options:
@@ -397,8 +397,8 @@ t3sm projects set "<folder>" <account>
   the first wildcard route matching the folder, so it wins for that folder only: no other folder's account changes.
   When the folder is already a T3 Code project and T3 Code is running, it also sets the project's default account
   there (journaled: \`t3sm rollback --run <id>\` undoes it). The route decides where new threads start and which
-  account the folder's OpenCode and compressed Codex sessions not imported yet go to; Claude Code sessions keep the
-  account they were recorded in, and threads already in T3 Code keep theirs. ~ is your home folder; a route covers
+  account the folder's OpenCode, Antigravity and compressed Codex sessions not imported yet go to; Claude Code
+  sessions keep the account they were recorded in, and threads already in T3 Code keep theirs. ~ is your home folder; a route covers
   that exact folder, not its sub-folders. Asks first.
 
 t3sm projects unset "<folder>"

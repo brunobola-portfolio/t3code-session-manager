@@ -1131,7 +1131,7 @@ export const en = {
   "projects.t3.set": "Set T3 Code project '{title}' to open new threads with {name} (was {was}).",
   "projects.t3.wouldSet": "Would set T3 Code project '{title}' to open new threads with {name} (was {was}).",
   "projects.t3.done": "T3 Code project '{title}' now opens new threads with {name}. Run {runId}; undo the T3 Code part with `t3sm rollback --run {runId}`.",
-  "projects.keep": "Threads already in T3 Code keep their account. New threads here start on {name}, and OpenCode / compressed Codex sessions not imported yet go to it; Claude Code sessions keep the account they were recorded in.",
+  "projects.keep": "Threads already in T3 Code keep their account. New threads here start on {name}, and OpenCode, Antigravity and compressed Codex sessions not imported yet go to it; Claude Code sessions keep the account they were recorded in.",
   "projects.stillNot": "Refusing: {folder} would still not use {name} with these routes. Edit routes in config.json by hand.",
   "projects.others": "Refusing: this route would also change the account of {folders}. Edit routes in config.json by hand.",
   "projects.unknownFolder": "Note: {folder} is not a project folder t3sm knows (not in T3 Code or in the latest plan). A route applies to that exact folder only, not to its sub-folders.",

@@ -1,5 +1,6 @@
 import type { DiscoveredSession, HarnessId } from "../core/types.ts";
 import { uuidV5 } from "../core/uuid.ts";
+import { antigravityAdapter } from "./antigravity.ts";
 import { claudeAdapter } from "./claude.ts";
 import { codexAdapter } from "./codex.ts";
 import { opencodeAdapter } from "./opencode.ts";
@@ -8,7 +9,7 @@ import type { SourceAdapter } from "./types.ts";
 
 /** Every source adapter, in report order: the native ones, then the converted ones. */
 export function allAdapters(): SourceAdapter[] {
-  return [claudeAdapter, codexAdapter, piAdapter, opencodeAdapter];
+  return [claudeAdapter, codexAdapter, piAdapter, opencodeAdapter, antigravityAdapter];
 }
 
 /**
@@ -63,7 +64,7 @@ export function otherForms(s: Pick<DiscoveredSession, "harness" | "nativeId">, o
 }
 
 /**
- * The harness has sessions t3sm converts (its adapter can `read` them): OpenCode, and Codex for compressed rollouts.
+ * The harness has sessions t3sm converts (its adapter can `read` them): OpenCode, Antigravity, and Codex for compressed rollouts.
  * Provenance checks use this: a converted transcript or journaled conversion of such a harness is t3sm's own.
  */
 export function hasConverter(id: HarnessId): boolean {

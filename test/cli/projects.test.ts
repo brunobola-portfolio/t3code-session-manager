@@ -188,7 +188,7 @@ test("projects set: ~ is the home folder; a folder t3sm does not know as a proje
   project(s.t3, s.demo, "claudeAgent");
   assert.equal(await projectsCommand(["set", "~/work/demo", "claude-work", "--yes"], s.io, s.deps(down)), 0, s.err());
   assert.deepEqual(JSON.parse(s.config()).routes, [{ match: s.demo, account: "claude-work" }]);
-  assert.match(s.out().replace(/\n +/g, " "), /New threads here start on Claude · Work, and OpenCode \/ compressed Codex sessions not imported yet go to it; Claude Code sessions keep the account they were recorded in\./);
+  assert.match(s.out().replace(/\n +/g, " "), /New threads here start on Claude · Work, and OpenCode, Antigravity and compressed Codex sessions not imported yet go to it; Claude Code sessions keep the account they were recorded in\./);
   const known = setup();
   project(known.t3, known.demo, "claudeAgent");
   assert.equal(await projectsCommand(["set", known.demo, "claude-work", "--yes"], known.io, known.deps()), 0, known.err());

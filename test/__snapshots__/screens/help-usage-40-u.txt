@@ -1,5 +1,6 @@
-t3sm brings your Claude Code, Codex, Pi
-and OpenCode sessions into T3 Code.
+t3sm brings your Claude Code, Codex, Pi,
+OpenCode and Antigravity sessions into
+T3 Code.
 
 Usage: t3sm [command] [options]
 
