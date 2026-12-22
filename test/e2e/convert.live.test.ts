@@ -8,6 +8,9 @@
 // id, its encoded dir (only if empty) and the temp dirs. The real OpenCode database is never touched.
 // A second test does the same with a synthetic COMPRESSED Codex rollout (`.jsonl.zst`) in a temp CODEX_HOME, read by
 // the real Codex adapter (discovery + read): project dir `.spike/convert-codex-e2e`; the real ~/.codex is never read.
+// A third test does the same with a synthetic Antigravity root (ANTIGRAVITY_DATA_DIR, a temp home), read by the real
+// Antigravity adapter: project dir `.spike/convert-antigravity-e2e`; the real ~/.gemini is never read, and no
+// `claude --resume` turn is run (no tokens spent).
 // Run it with CLAUDE_CONFIG_DIR unset; it refuses otherwise.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -19,6 +22,8 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { createCodexAdapter } from "../../src/sources/codex.ts";
+import { createAntigravityAdapter } from "../../src/sources/antigravity.ts";
+import { buildAntigravityRoot, modelStep, resultStep, userStep } from "../fixtures/antigravity/build.ts";
 import { uuidV5 } from "../../src/core/uuid.ts";
 import { applyPlan, type SignalSource } from "../../src/apply/apply.ts";
 import { Journal } from "../../src/core/journal.ts";
@@ -181,6 +186,106 @@ test("live convert: a synthetic OpenCode session is converted into ~/.claude, im
     original = e;
   }
   await cleanupLive({ cli, childEnv, home, claudeHome, root, encodedDir, target, resumedUuid, mayRemoveProject, temps: [state], original });
+});
+
+test("live convert: a synthetic Antigravity conversation (temp root) is discovered, converted into ~/.claude, imported as import:claudeAgent:<uuidV5(antigravity:<id>)>, re-apply is a no-op (T3_E2E=1)", {
+  skip: process.env.T3_E2E !== "1" || process.platform !== "win32", timeout: 300_000,
+}, async () => {
+  assert.equal(process.env.CLAUDE_CONFIG_DIR, undefined, "run with CLAUDE_CONFIG_DIR unset");
+  const home = homedir();
+  const claudeHome = join(home, ".claude");
+  const root = resolve(import.meta.dirname, "..", "..", ".spike", "convert-antigravity-e2e");
+  const encodedDir = join(claudeHome, "projects", encodeClaudeProjectDir(root));
+  const cli = resolveT3Cli(home, process.platform, process.env.PATH ?? "");
+  assert.ok(cli, "t3 cli found");
+  const childEnv: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k.toUpperCase() !== "CLAUDE_CONFIG_DIR") childEnv[k] = v;
+
+  const pre = await connectT3(home, { allowUntested: false, onNotice: (l) => console.log(`live notice: ${l}`) });
+  let snapshot: { version: string; projects: Awaited<ReturnType<T3Api["listProjects"]>>; threads: Awaited<ReturnType<T3Api["listThreads"]>>; providers: Awaited<ReturnType<T3Api["providerInstances"]>>; instances: ReturnType<typeof instancesFromConfig> };
+  try {
+    const providers = await pre.providerInstances();
+    const ca = providers.find((p) => p.instanceId === "claudeAgent");
+    assert.ok(ca && ca.homePath !== null && sameCwd(ca.homePath, claudeHome), `claudeAgent must read ${claudeHome} (got ${ca?.homePath})`);
+    const projects = await pre.listProjects();
+    assert.ok(!projects.some((p) => sameCwd(p.workspaceRoot, root)), `a T3 project for ${root} already exists (leftover?); remove it by hand first`);
+    snapshot = { version: pre.version, projects, threads: await pre.listThreads(), providers, instances: instancesFromConfig(await pre.getConfig()) };
+  } finally { await pre.close(); }
+  assert.ok(!existsSync(encodedDir), `${encodedDir} already exists; refusing to write next to unknown files`);
+  assert.ok(!existsSync(root), `${root} already exists (leftover?)`);
+
+  const state = mkdtempSync(join(tmpdir(), "t3sm-convert-ag-e2e-"));
+  const fakeHome = mkdtempSync(join(tmpdir(), "t3sm-convert-ag-home-"));
+  const agRoot = join(fakeHome, "agy-data");
+  let target: string | null = null;
+  let original: unknown = null;
+  let mayRemoveProject = false;
+  try {
+    mkdirSync(root, { recursive: true });
+    mayRemoveProject = true;
+    const id = `t3sm-e2e-${randomUUID()}`;
+    const t0 = Date.now() - 2 * DAY;
+    const at = (s: number): string => new Date(t0 + s * 1000).toISOString();
+    const step = (o: Record<string, unknown>, s: number): Record<string, unknown> => ({ ...o, created_at: at(s) });
+    buildAntigravityRoot(agRoot, [{
+      id, cwd: root.replaceAll("\\", "/"), title: "t3sm Antigravity e2e", mtimeMs: t0 + 60_000,
+      full: [
+        step(userStep(0, "t3sm Antigravity e2e: list the files and remember the codeword KIWI-42."), 0),
+        step(modelStep(1, "Vou ver a pasta.", [{ name: "list_dir", args: { DirectoryPath: "C:/work/demo" } }]), 10),
+        step(resultStep(2, "notas.txt", "LIST_DIRECTORY"), 20),
+        step(modelStep(3, "Há um ficheiro: notas.txt. Codeword anotada — ação concluída ✅"), 30),
+      ],
+    }]);
+    const adapter = createAntigravityAdapter({ tmpDir: join(state, "ag-tmp") });
+    const env = { home: fakeHome, platform: process.platform, now: () => Date.now(), config: defaultConfig([]), stateDir: state, env: { ANTIGRAVITY_DATA_DIR: agRoot } };
+    const sessions: DiscoveredSession[] = [];
+    for await (const s of adapter.discover(env)) sessions.push(s);
+    console.log(`live: discovered ${JSON.stringify(sessions.map((s) => ({ id: s.nativeId, cwd: s.cwd, flags: s.flags, messages: s.messageCount })))}; notes=${JSON.stringify(adapter.lastErrors)}`);
+    assert.equal(sessions.length, 1);
+    assert.deepEqual(sessions[0]!.flags, []);
+
+    const config = defaultConfig([{ id: "claudeAgent", home: "~/.claude", displayName: "Claude", accentColor: null }]);
+    const plan = await buildPlan({
+      sessions, config, journal: [], now: Date.now(), runId: "e2e-convert-ag", home,
+      t3: { version: snapshot.version, projects: snapshot.projects, threads: snapshot.threads, instances: snapshot.instances, providers: snapshot.providers },
+      existsDir: async (d) => { try { return (await stat(d)).isDirectory(); } catch { return false; } },
+    });
+    const action = plan.items[0]!.action;
+    assert.equal(action.kind, "convert-import");
+    if (action.kind !== "convert-import") return;
+    target = action.targetFile;
+    assert.equal(action.uuid, uuidV5(`antigravity:${id}`));
+    assert.equal(action.expectedThreadId, `import:claudeAgent:${action.uuid}`);
+
+    const deps = {
+      stateDir: state, home, only: root, connect: connectT3, signals: noSignals, adapters: [adapter], accountHomes: () => ({ claudeAgent: claudeHome }),
+      onProgress: (l: string) => console.log(`live: ${l}`), onNotice: (l: string) => console.log(`live notice: ${l}`),
+    };
+    const r1 = await applyPlan(plan, deps);
+    console.log(`live: apply #1: ${JSON.stringify({ status: r1.status, converted: r1.converted, imported: r1.imported, failures: r1.failures, deferred: r1.deferred })}`);
+    assert.equal(r1.status, "ok");
+    assert.equal(r1.converted, 1);
+    assert.equal(r1.imported, 1);
+    const text = readFileSync(target, "utf8");
+    assert.ok(text.includes("[tool list_dir] C:/work/demo → notas.txt"), "the tool call and its result are in the converted file");
+    assert.ok(text.includes("ação concluída ✅"), "accents and emoji kept");
+    assert.ok(!text.includes("hidden reasoning") && !text.includes("ADDITIONAL_METADATA"), "reasoning and injected metadata dropped");
+    const check = await connectT3(home, { allowUntested: false });
+    try {
+      const t = (await check.listThreads()).find((x) => x.id === action.expectedThreadId);
+      assert.ok(t, `thread ${action.expectedThreadId} exists in T3`);
+      console.log(`live: thread ${t.id} title=${JSON.stringify(t.title)}`);
+    } finally { await check.close(); }
+
+    const r2 = await applyPlan(plan, deps);
+    console.log(`live: apply #2: ${JSON.stringify({ status: r2.status, converted: r2.converted, alreadyInT3: r2.alreadyInT3 })}`);
+    assert.equal(r2.status, "ok");
+    assert.equal(r2.converted, 0);
+    assert.equal(r2.alreadyInT3, 1);
+  } catch (e) {
+    original = e;
+  }
+  await cleanupLive({ cli, childEnv, home, claudeHome, root, encodedDir, target, resumedUuid: null, mayRemoveProject, temps: [state, fakeHome], original });
 });
 
 interface LiveCleanup {
