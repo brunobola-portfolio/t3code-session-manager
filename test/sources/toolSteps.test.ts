@@ -110,8 +110,15 @@ test("media: a local image or video is shown, another local file is a link, the 
 test("media on another machine is only named: showing it would contact that machine", () => {
   for (const u of ["file://host/share/x.png", "file:////host/share/x.png", "file:\\\\host\\share\\x.png", "file:///%5C%5Chost/share/x.png", "file:///%2Fhost/share/x.png", "file:///%3F%3F/UNC/host/x.png", "file:///C:/b/%zz/x.png"]) assert.equal(mediaMarkdown(u), "[attachment: x.png]", u);
   assert.equal(mediaMarkdown("file://localhost/C:/b/x.png"), "![x.png](<file:///C:/b/x.png>)");
-  const page = describeTool("write_file", { TargetFile: "file://host/share/x.html", ArtifactMetadata: { UserFacing: true } });
-  assert.equal(artifactLinks([withResult(page, "", false)], ""), "");
+  for (const TargetFile of ["file://host/share/x.html", "/.//host/share/x.html", "/a/..//host/share/x.html", "\\.\\\\host\\share\\x.html", "\\a\\..\\\\host\\share\\x.html"]) {
+    const page = describeTool("write_file", { TargetFile, ArtifactMetadata: { UserFacing: true } });
+    assert.equal(artifactLinks([withResult(page, "", false)], ""), "", TargetFile);
+  }
+});
+
+test("the name of refused media cannot write Markdown of its own", () => {
+  const out = mediaMarkdown("file://h/s/a%5D%0A%0A!%5Bx%5D(%3Cfile:%2F%2Fhost%2Fs%2Fx.png%3E)");
+  assert.ok(!out.includes("\n") && !/(?<!\\)[[\]<>]/.test(out.slice(1, -1)), out);
 });
 
 test("an error is a warning note", () => {

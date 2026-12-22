@@ -53,6 +53,9 @@ function fence(lang: string, text: string): string {
 
 const isPowerShell = (s: string): boolean => /(?:^|[\s;({|])\$[A-Za-z_]\w*\s*=|\b(?:Get|Set|New|Remove|Select|Where|ForEach|Write|Test|Start|Stop|Out|ConvertTo|ConvertFrom|Import|Invoke)-[A-Z]\w+/.test(s);
 
+/** The URL as written out, dots resolved, when it names this machine; null for any other. */
+const localHref = (u: URL): string | null => (u.host === "" && /^\/(?![/\\?])/.test(decodeURIComponent(u.pathname)) ? u.href : null);
+
 /**
  * A file URL for an absolute path (either system's) or a `file:` URL, safe between `<` and `>`; null for anything else.
  * A network path (`\\host\share`) is refused in every spelling: T3 Code loads images by itself, and on Windows that
@@ -60,14 +63,11 @@ const isPowerShell = (s: string): boolean => /(?:^|[\s;({|])\$[A-Za-z_]\w*\s*=|\
  */
 function fileUrl(pathOrUri: string): string | null {
   try {
-    if (/^file:/i.test(pathOrUri)) {
-      const u = new URL(pathOrUri);
-      return u.host === "" && /^\/(?![/\\?])/.test(decodeURIComponent(u.pathname)) ? u.href : null;
-    }
+    if (/^file:/i.test(pathOrUri)) return localHref(new URL(pathOrUri));
     const p = pathOrUri.replace(/\\/g, "/");
     if (!/^(?:[A-Za-z]:)?\/(?![/?])/.test(p)) return null;
-    return new URL(`file://${p.startsWith("/") ? "" : "/"}${p.split("/").map((x, i) => (i === 0 && /^[A-Za-z]:$/.test(x) ? x : encodeURIComponent(x))).join("/")}`).href
-      .replace(/%28/g, "(").replace(/%29/g, ")");
+    return localHref(new URL(`file://${p.startsWith("/") ? "" : "/"}${p.split("/").map((x, i) => (i === 0 && /^[A-Za-z]:$/.test(x) ? x : encodeURIComponent(x))).join("/")}`))
+      ?.replace(/%28/g, "(").replace(/%29/g, ")") ?? null;
   } catch {
     return null;
   }
@@ -85,11 +85,14 @@ function lastName(s: string): string {
 
 const SHOWN_MEDIA = /\.(?:png|jpe?g|gif|webp|avif|bmp|svg|mp4|webm|mov)$/i;
 
+/** An attachment that is only named. The name comes from the conversation, so it cannot write Markdown of its own. */
+export const attachmentNote = (name: string): string => `[attachment: ${plain(name)}]`;
+
 /** A media entry: a local image or video is shown, another local file is a link, anything else is only named. */
 export function mediaMarkdown(uri: string): string {
   const name = lastName(uri);
   const url = /^file:/i.test(uri) ? fileUrl(uri) : null;
-  if (url === null) return `[attachment: ${name}]`;
+  if (url === null) return attachmentNote(name);
   return `${SHOWN_MEDIA.test(name) ? "!" : ""}[${plain(name)}](<${url}>)`;
 }
 

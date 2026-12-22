@@ -45,7 +45,7 @@ import {
   HarnessSchemaError, SessionActiveError, SourceBusyError, type Availability, type Env, type SourceAdapter,
 } from "./types.ts";
 import { TOOL_TEXT_MAX, clip, toolInput, toolLine } from "./flatten.ts";
-import { describeTool, mediaMarkdown, withResult } from "./toolSteps.ts";
+import { attachmentNote, describeTool, mediaMarkdown, withResult } from "./toolSteps.ts";
 
 /** Tables and columns read here (OpenCode 1.19.5). Anything missing is schema drift; nothing else is ever copied. */
 export const OPENCODE_REQUIRED: Readonly<Record<"session" | "message" | "part", readonly string[]>> = {
@@ -251,7 +251,7 @@ function renderPart(p: Part): string | { text: string; tool: ToolStep } | null {
     case "file": {
       const url = str(p.url);
       const name = str(p.filename) ?? (url && !url.startsWith("data:") ? basename(url) : null) ?? str(p.mime) ?? "file";
-      return url !== null && /^file:/i.test(url) ? mediaMarkdown(url) : `[attachment: ${name}]`;
+      return url !== null && /^file:/i.test(url) ? mediaMarkdown(url) : attachmentNote(name);
     }
     case "subtask":
       return `[subtask ${str(p.agent) ?? "agent"}] ${clip(str(p.description) ?? str(p.prompt) ?? "", TOOL_TEXT_MAX)}`;
