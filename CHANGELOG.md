@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-22
+
 Antigravity conversations can now be brought into T3 Code, and every converted conversation reads like a real thread:
 the answer first, the agent's steps in a section you open. `plan` also names the projects whose account would change.
 
