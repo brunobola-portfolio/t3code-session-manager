@@ -146,3 +146,29 @@ test("cwd: the first file: URI, percent-decoded, drive letter without the leadin
   assert.equal(workspaceCwd(null), null);
   assert.equal(workspaceCwd(""), null);
 });
+
+test("merge: steps without an index come from the full file when it exists (never twice), else from the compact one", () => {
+  const plain = result(0, "unindexed");
+  delete plain.step_index;
+  assert.equal(mergeTranscripts(lines(plain), lines(plain)).steps.length, 1);
+  assert.equal(mergeTranscripts(null, lines(plain)).steps.length, 1);
+});
+
+test("merge: a complete last line without a trailing newline is kept; a half one is not", () => {
+  assert.deepEqual(mergeTranscripts(`${line(user(0, "a"))}\n${line(model(1, "b"))}`, null).steps.map((s) => s.index), [0, 1]);
+  assert.deepEqual(mergeTranscripts(`${line(user(0, "a"))}\n{"step_index":1,"type":"PLAN`, null).steps.map((s) => s.index), [0]);
+});
+
+test("render: with no created_at anywhere, the given fallback time is used instead of 1970", () => {
+  const s = steps({ ...user(0, "hi"), created_at: null }, { ...model(1, "yo"), created_at: "not a date" });
+  assert.deepEqual(renderSteps(s, "2026-06-09T20:00:00.000Z").messages.map((m) => m.timestamp), ["2026-06-09T20:00:00.000Z", "2026-06-09T20:00:00.000Z"]);
+});
+
+test("render: a source or status written with a prefix (CORTEX_STEP_SOURCE_MODEL, CORTEX_STEP_STATUS_ERROR) is read as MODEL / ERROR", () => {
+  const out = texts(steps(
+    user(0, "go"),
+    { ...model(1, "Working.", [{ name: "run_command", args: { CommandLine: "make" } }]), source: "CORTEX_STEP_SOURCE_MODEL" },
+    { ...result(2, "x"), status: "CORTEX_STEP_STATUS_ERROR", error: "failed" },
+  ));
+  assert.deepEqual(out, ["user: go", "assistant: Working.", "assistant: [tool run_command] make → failed"]);
+});

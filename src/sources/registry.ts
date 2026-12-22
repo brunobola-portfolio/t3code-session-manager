@@ -13,6 +13,14 @@ export function allAdapters(): SourceAdapter[] {
 }
 
 /**
+ * The agents whose new files T3 Code's importer could see during an import wave (`rediscover`): the native ones other
+ * than Claude (Claude's transcripts are listed from the instance homes). Converted agents are never exposed to it.
+ */
+export function rediscoverAdapters(list: readonly SourceAdapter[] = allAdapters()): SourceAdapter[] {
+  return list.filter((a) => a.mode === "native" && a.id !== "claude");
+}
+
+/**
  * The harness's sessions are converted into Claude transcripts by t3sm (its adapter's `mode` is "convert"); T3 Code
  * never reads them itself. The single source of truth for planner and apply.
  */

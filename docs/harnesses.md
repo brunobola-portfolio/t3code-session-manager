@@ -11,7 +11,7 @@ then imported as Claude threads.
 | :-: | :-- | :-- | :-- | :-- | :-- |
 | ✅ | **Claude Code** | native | 2.1.322 | **Live**, Windows 11: two accounts (`~/.claude` and a second folder) discovered, planned and checked by `doctor` on a real machine (about 5,300 sessions); import, merge and rollback run against the real T3 Code on synthetic sessions (`test/e2e/*.live.test.ts`) | One T3 Code instance per account |
 | ✅ | **OpenCode** | convert | 1.19.5 | **Live**: conversion, import into T3 Code and `claude --resume` of the converted session, on a synthetic session; discovery of a real database read-only (15 sessions, all readable) | Read from a stripped private copy, never the live database |
-| 🟡 | **Antigravity** | convert | transcripts of `agy` 1.0.4+ (format from public readers, verified there against `agy` 1.5.14) | **Fixtures** for every case; not run live yet | Desktop app, `agy` and IDE folders. Encrypted `.pb` conversations (before agy 1.0.4) cannot be read and are counted |
+| 🟡 | **Antigravity** | convert | transcripts of `agy` 1.0.4+ (format from public readers, verified there against `agy` 1.5.14) | **Fixtures** for every case; no real transcript read yet (the only real data available had encrypted `.pb` files only, which are counted); not run live yet | Desktop app, `agy` and IDE folders. Encrypted `.pb` conversations (before agy 1.0.4) cannot be read and are counted |
 | 🟡 | **Codex CLI** | native, and convert for compressed sessions | rollout files of a Codex build from 2026-11 (compressed by Codex CLI 0.167+) | **Fixtures** for every case; read-only discovery on real files (4 uncompressed sessions earlier; 108 compressed files, 107 sessions, all readable); **live** conversion and import of one synthetic compressed session; no live native import | Codex CLI 0.167 and later compress older sessions to `rollout-*.jsonl.zst`, which T3 Code cannot read: t3sm converts them into Claude threads in the project's account, like OpenCode |
 | 🟡 | **Pi** | native | session files of a Pi build from 2026-11 | **Fixtures** for discovery (both folder layouts, where the folder is looked up, the flags, a corrupt line, the cache); discovery on real files (8 sessions); no live import | Imported only when T3 Code has an enabled Pi instance; otherwise skipped as `harness-unavailable` and `doctor` warns |
 | ⏳ | Gemini CLI, Cursor, Copilot CLI, Cline, Crush, goose, Amp, Grok Build, Qwen Code, Kilo | convert | | **Planned** | [Adding a harness](adding-a-harness.md) |
@@ -222,7 +222,7 @@ since; `t3sm rollback` deletes converted files only while their sha256 is unchan
 - Both transcript files are read as text, never opened for writing. Only complete lines count: a line still being
   written at the end of a file is ignored. Steps are merged by `step_index`: `transcript_full.jsonl` wins over
   `transcript.jsonl`, and inside one file the last line of an index wins. Steps without an index follow, in file
-  order. A conversation whose text came from `transcript.jsonl` and was cut is noted in the plan.
+  order. Conversations whose text came from `transcript.jsonl` and was cut are counted by `t3sm scan`.
 - `<root>/conversation_summaries.db` (SQLite, written in WAL mode by Antigravity) gives the folder and the title. It is
   never opened in place: the database and its `-wal` are copied owner-only into t3sm's temp folder, the copy is read,
   and it is deleted at once. Nothing from it is kept on disk.
@@ -256,8 +256,9 @@ A user prompt, a checkpoint or an error ends the wait: calls still without a res
 - One `DiscoveredSession` per `brain/<id>` with a transcript file and at least one step. `file` is
   `transcript_full.jsonl` when it exists, else `transcript.jsonl`. `messageCount` is the number of messages `read()`
   writes; `updatedAt` the newest of the last step's `created_at` and both files' times.
-- Flags: `subagent`, `no-cwd`, `only-hidden` (no user prompt), `active` (updated within 10 minutes), `too-large`
-  (a transcript over 512 MiB, not read).
+- Flags: `corrupt-lines` (some lines were not steps; the others convert), `subagent`, `no-cwd`, `only-hidden` (no user
+  prompt), `active` (updated within 10 minutes), `too-large` (a transcript over 512 MiB, not read). A transcript where
+  no line is a step is reported as schema drift, never skipped in silence.
 - The same id under two roots is one session, the most recent; the other is reported.
 
 ### Conversion target

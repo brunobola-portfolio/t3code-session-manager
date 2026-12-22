@@ -20,7 +20,7 @@ import { expandHome, sameCwd, stateDir, tildePath } from "../../core/paths.ts";
 import { defaultConfig, loadConfig } from "../../core/config.ts";
 import { applyPlan, type ApplyResult, type SignalSource } from "../../apply/apply.ts";
 import { connectT3, type T3Api } from "../../t3/api.ts";
-import { allAdapters } from "../../sources/registry.ts";
+import { allAdapters, rediscoverAdapters } from "../../sources/registry.ts";
 import type { SourceAdapter } from "../../sources/types.ts";
 import type { FolderEnv } from "../../plan/folders.ts";
 import { orphanUuid } from "../../plan/planner.ts";
@@ -217,7 +217,7 @@ export async function recoverCommand(args: string[], io: Io, deps: RecoverDeps =
       exposure: () => full, // every discovered session is still on disk and visible to T3 Code's importer
       rehomeFolders: { env: deps.folderEnv ?? defaultFolderEnv(home, io.env, platform) },
       accountHomes: () => Object.fromEntries((config?.accounts ?? []).map((a) => [a.id, expandHome(a.home, home)])),
-      rediscover: async () => (await discoverAll((deps.adapters ?? allAdapters()).filter((a) => a.id !== "claude"), makeEnv(io, home, config ?? defaultConfig([]), now))).sessions,
+      rediscover: async () => (await discoverAll(rediscoverAdapters(deps.adapters ?? allAdapters()), makeEnv(io, home, config ?? defaultConfig([]), now))).sessions,
       failureTitles: FAILURES_SHOWN,
       onImportStart: (n) => bar.onImportStart(n), onWave: (p) => bar.onWave(p), onProgress: (l) => bar.onProgress(l),
       onNotice: (l) => { if (!bar.note(l)) onNotice(l); }, lang: ui.lang,

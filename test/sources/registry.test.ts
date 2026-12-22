@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allAdapters, sessionForms } from "../../src/sources/registry.ts";
+import { allAdapters, rediscoverAdapters, sessionForms } from "../../src/sources/registry.ts";
 import { uuidV5 } from "../../src/core/uuid.ts";
 
 test("allAdapters lists claude, codex, pi, opencode, antigravity in order; only opencode and antigravity convert", () => {
@@ -12,4 +12,8 @@ test("allAdapters lists claude, codex, pi, opencode, antigravity in order; only 
 
 test("an Antigravity conversation has one form in T3 Code: the uuid of its converted transcript", () => {
   assert.deepEqual(sessionForms("antigravity", "conv-1"), [uuidV5("antigravity:conv-1")]);
+});
+
+test("rediscoverAdapters: only the native agents other than Claude (converted ones are never exposed to T3 Code's importer)", () => {
+  assert.deepEqual(rediscoverAdapters().map((a) => a.id), ["codex", "pi"]);
 });

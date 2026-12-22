@@ -7,7 +7,7 @@ import { expandHome, normalizeCwd, stateDir, tildePath } from "../../core/paths.
 import type { FolderEnv } from "../../plan/folders.ts";
 import { shownAccountName, shownText } from "../../plan/names.ts";
 import { ConfigError, NoPlanError, defaultConfig, loadConfig } from "../../core/config.ts";
-import { allAdapters } from "../../sources/registry.ts";
+import { allAdapters, rediscoverAdapters } from "../../sources/registry.ts";
 import { discoverAll, makeEnv } from "./scan.ts";
 import { readingLine } from "./plan.ts";
 import { renderTerminalSummary } from "../../plan/report.ts";
@@ -157,7 +157,7 @@ export async function applyCommand(args: string[], io: Io, deps: ApplyCommandDep
     onProgress: (l) => bar.onProgress(l),
     // Codex / Pi transcripts created after planning (Claude's are listed directly from the instance homes). A dry run
     // reads them with the read-only env (no discovery cache written).
-    rediscover: async () => (await discoverAll(allAdapters().filter((a) => a.id !== "claude"), { ...makeEnv(io, home, config ?? defaultConfig([]), now), readOnly: dryRun })).sessions,
+    rediscover: async () => (await discoverAll(rediscoverAdapters(), { ...makeEnv(io, home, config ?? defaultConfig([]), now), readOnly: dryRun })).sessions,
     onNotice: (l) => { if (!bar.note(l)) io.stderr(`${l}\n`); }, lang: ui.lang,
     accountHomes: () => Object.fromEntries((config?.accounts ?? []).map((a) => [a.id, expandHome(a.home, home)])),
     confirm: yes || dryRun ? undefined : async (plan, held, extra) => {

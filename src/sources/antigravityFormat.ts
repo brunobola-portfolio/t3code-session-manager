@@ -45,9 +45,9 @@ function toStep(v: unknown): AgStep | null {
   const media = Array.isArray(o.media) ? o.media : [];
   return {
     index: Number.isSafeInteger(o.step_index) && (o.step_index as number) >= 0 ? (o.step_index as number) : -1,
-    source: str(o.source) ?? "",
+    source: (str(o.source) ?? "").replace(/^CORTEX_STEP_SOURCE_/, ""),
     type: type.replace(/^CORTEX_STEP_TYPE_/, ""),
-    status: str(o.status),
+    status: str(o.status)?.replace(/^CORTEX_STEP_STATUS_/, "") ?? null,
     createdAt: str(o.created_at),
     content: str(o.content),
     toolCalls: calls.flatMap((c) => {
@@ -62,12 +62,24 @@ function toStep(v: unknown): AgStep | null {
   };
 }
 
-/** The complete lines of a file being written: everything before the last newline; a CR before it is dropped. */
+/**
+ * The complete lines of a file that may be being written: every line before the last newline (a CR before it is
+ * dropped), plus the text after it when that is a whole step (a file whose last line has no newline). A half-written
+ * last line is ignored, never counted bad.
+ */
 function parseFile(text: string, onBad: () => void): AgStep[] {
   const end = text.lastIndexOf("\n");
-  if (end < 0) return [];
   const out: AgStep[] = [];
-  for (const raw of text.slice(0, end).split("\n")) {
+  const tail = text.slice(end + 1).trim();
+  if (tail !== "") {
+    try {
+      const s = toStep(JSON.parse(tail));
+      if (s) text = `${text.slice(0, end + 1)}${tail}\n`;
+    } catch { /* still being written */ }
+  }
+  const last = text.lastIndexOf("\n");
+  if (last < 0) return out;
+  for (const raw of text.slice(0, last).split("\n")) {
     const l = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
     if (l.trim() === "") continue;
     let v: unknown;
@@ -93,7 +105,8 @@ export function mergeTranscripts(full: string | null, compact: string | null): {
   for (const [text, fromCompact] of [[compact, true], [full, false]] as const) {
     if (text === null) continue;
     for (const step of parseFile(text, bad)) {
-      if (step.index < 0) unindexed.push({ step, fromCompact });
+      // Steps without an index cannot be matched across the files: taken from one file only (the full one if any).
+      if (step.index < 0) { if (!fromCompact || full === null) unindexed.push({ step, fromCompact }); }
       else byIndex.set(step.index, { step, fromCompact }); // the full log comes second, so it wins
     }
   }
@@ -167,9 +180,12 @@ export interface Rendered {
   orphanResults: number;
 }
 
-/** The steps as thread messages (rendering table: docs/harnesses.md). */
-export function renderSteps(steps: readonly AgStep[]): Rendered {
-  const firstTime = steps.map((s) => isoOrNull(s.createdAt)).find((t) => t !== null) ?? new Date(0).toISOString();
+/**
+ * The steps as thread messages (rendering table: docs/harnesses.md). A step without a usable `created_at` takes the
+ * previous message's time; before the first one, the first time found, else `fallbackTime` (the file's time).
+ */
+export function renderSteps(steps: readonly AgStep[], fallbackTime: string = new Date(0).toISOString()): Rendered {
+  const firstTime = steps.map((s) => isoOrNull(s.createdAt)).find((t) => t !== null) ?? fallbackTime;
   let last = firstTime;
   const messages: CanonicalMessage[] = [];
   const unknownTypes = new Map<string, number>();

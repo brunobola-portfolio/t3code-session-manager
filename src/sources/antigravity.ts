@@ -67,7 +67,7 @@ const fileStats = async (root: string, id: string): Promise<Files> => ({
 const sameFiles = (a: Files, b: Files): boolean =>
   [[a.full, b.full], [a.compact, b.compact]].every(([x, y]) => (x === null) === (y === null) && (x === null || (x.size === y!.size && x.mtimeMs === y!.mtimeMs)));
 
-interface Examined { steps: AgStep[]; rendered: Rendered; truncated: boolean; startedMs: number; updatedMs: number }
+interface Examined { steps: AgStep[]; rendered: Rendered; truncated: boolean; badLines: number; startedMs: number; updatedMs: number }
 
 /** Both transcripts of a conversation, read and rendered; Busy when they changed while read. */
 async function examine(root: string, id: string, files: Files, afterRead?: () => void | Promise<void>): Promise<Examined> {
@@ -78,12 +78,12 @@ async function examine(root: string, id: string, files: Files, afterRead?: () =>
   if (!sameFiles(files, await fileStats(root, id))) {
     throw new SourceBusyError(`antigravity conversation ${id} changed while it was read; deferred to the next run`);
   }
-  const { steps, truncated } = mergeTranscripts(full, compact);
-  const rendered = renderSteps(steps);
-  const times = steps.map((s) => (s.createdAt ? Date.parse(s.createdAt) : NaN)).filter(Number.isFinite);
+  const { steps, truncated, badLines } = mergeTranscripts(full, compact);
   const fileMs = [files.full, files.compact].flatMap((f) => (f ? [f.mtimeMs] : []));
+  const rendered = renderSteps(steps, new Date(Math.min(...fileMs)).toISOString());
+  const times = steps.map((s) => (s.createdAt ? Date.parse(s.createdAt) : NaN)).filter(Number.isFinite);
   return {
-    steps, rendered, truncated,
+    steps, rendered, truncated, badLines,
     startedMs: times[0] ?? Math.min(...fileMs),
     updatedMs: Math.max(...fileMs, ...(times.length > 0 ? [times[times.length - 1]!] : [])),
   };
@@ -173,7 +173,10 @@ export function createAntigravityAdapter(opts: AntigravityAdapterOptions = {}): 
       }
     },
     async isAvailable(env: Env): Promise<boolean> {
-      return (await adapter.availability(env)) === "ok";
+      // An unreadable index is not a reason to hide the conversations: discovery lists them (no folder) and reports
+      // why. Only drift (and no data at all) makes the agent unavailable; doctor reads availability() itself.
+      const v = await adapter.availability(env);
+      return v === "ok" || (typeof v === "object" && "unreadable" in v);
     },
     async watchRoots(env: Env): Promise<string[]> {
       const out: string[] = [];
@@ -219,17 +222,22 @@ export function createAntigravityAdapter(opts: AntigravityAdapterOptions = {}): 
               errors.push({ path: file.path, error: err instanceof Error ? `${err.name}: ${err.message}` : String(err) });
               continue;
             }
-            if (x.steps.length === 0) continue; // opened and left: nothing to convert
+            if (x.steps.length === 0) {
+              // No line has the shape of a step: Antigravity changed its format (never a silently missing conversation).
+              if (x.badLines > 0) errors.push({ path: file.path, error: `HarnessSchemaError: antigravity: no step of conversation ${e.name} could be read (Antigravity changed its transcript format)` });
+              continue; // else opened and left: nothing to convert
+            }
             for (const [t, n] of x.rendered.unknownTypes) unknown.set(t, (unknown.get(t) ?? 0) + n);
             if (x.truncated) cut++;
             const subagent = row?.parent != null || (!x.steps.some((s) => s.type === "USER_INPUT") && x.steps[0]!.type === "SYSTEM_MESSAGE");
+            if (x.badLines > 0) flags.push("corrupt-lines");
             if (subagent) flags.push("subagent");
             if (!base.cwd) flags.push("no-cwd");
             if (x.rendered.userPrompts === 0) flags.push("only-hidden");
             if (isActive(x.updatedMs, env.now())) flags.push("active");
             keepOne({
               ...base, startedAt: new Date(x.startedMs).toISOString(), updatedAt: new Date(x.updatedMs).toISOString(),
-              messageCount: x.rendered.messages.length, flags,
+              messageCount: x.rendered.messages.length, flags, corruptLines: x.badLines,
             });
           }
           // The index matters only where there is something to convert (an old install has none).
@@ -266,7 +274,10 @@ export function createAntigravityAdapter(opts: AntigravityAdapterOptions = {}): 
       const key = pathKey(root);
       if (!pinned.has(key)) {
         const dir = opts.tmpDir ?? join(stateDir(process.env, homedir()), "cache", "antigravity", "tmp");
-        pinned.set(key, await readIndex(join(root, INDEX), dir).catch(() => null));
+        pinned.set(key, await readIndex(join(root, INDEX), dir).catch((e: unknown) => {
+          if (e instanceof HarnessSchemaError) throw e; // drift fails the session; a missing or busy index only costs the title
+          return null;
+        }));
       }
       const row = pinned.get(key)?.get(id) ?? null;
       return {

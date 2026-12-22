@@ -39,7 +39,7 @@ import { resolveLang, type Lang } from "../assistant/i18n.ts";
 import type { Config, JournalEntry, Plan, PlanItem } from "../core/types.ts";
 import { defaultConfig, loadConfig } from "../core/config.ts";
 import { expandHome } from "../core/paths.ts";
-import { allAdapters, isConvertSession } from "../sources/registry.ts";
+import { allAdapters, isConvertSession, rediscoverAdapters } from "../sources/registry.ts";
 import { discoverAll } from "../cli/commands/scan.ts";
 import { atomicWrite, statSafe } from "../core/fsutil.ts";
 import { Journal, newRunId, recoverPendingMtimes } from "../core/journal.ts";
@@ -729,8 +729,8 @@ async function cycle(deps: SyncCycleDeps, recovered: { restored: number; failed:
       pinDefaultInstance: false, // unattended: never changes T3's provider settings (a drifted default instance stops it in freshPlan)
       exposure: () => fullItems, // held items are still on disk and still exposed to T3's importer
       accountHomes: () => Object.fromEntries((planConfig ?? config)?.accounts.map((a) => [a.id, expandHome(a.home, deps.home)]) ?? []),
-      // Codex / Pi transcripts created after planning (cached discovery; Claude's are listed from the instance homes).
-      rediscover: async () => (await discoverAll((deps.adapters ?? allAdapters()).filter((a) => a.id !== "claude"), {
+      // Codex / Pi transcripts created after planning (rediscoverAdapters; cached discovery; Claude's are listed from the instance homes).
+      rediscover: async () => (await discoverAll(rediscoverAdapters(deps.adapters ?? allAdapters()), {
         home: deps.home, platform, now, config: planConfig ?? config ?? defaultConfig([]), stateDir: deps.stateDir, env,
       })).sessions,
       beforeWrites: async (plan) => {

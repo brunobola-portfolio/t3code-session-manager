@@ -8,6 +8,8 @@ import { TRANSCRIPT_MAX_BYTES, antigravityRoots, createAntigravityAdapter, type 
 import { ACTIVE_WINDOW_MS, HarnessSchemaError, SessionActiveError, SourceBusyError, type Env } from "../../src/sources/types.ts";
 import { defaultConfig } from "../../src/core/config.ts";
 import type { DiscoveredSession } from "../../src/core/types.ts";
+import { discoverAll } from "../../src/cli/commands/scan.ts";
+import { writeFileSync } from "node:fs";
 import {
   SECRET_MARKER, T0, buildAntigravityRoot, modelStep, resultStep, transcriptDir, userStep, type FixtureConv,
 } from "../fixtures/antigravity/build.ts";
@@ -225,4 +227,41 @@ test("an old install (brain folders without transcripts, only .pb files, no inde
   assert.deepEqual(await collect(c), []);
   assert.deepEqual(c.adapter.lastErrors, []);
   assert.deepEqual(c.adapter.lastNotes, [{ key: "encrypted", n: 1 }]);
+});
+
+test("discover: a transcript of only unreadable lines is a HarnessSchemaError in lastErrors; a few bad lines flag corrupt-lines", async () => {
+  const c = setup([basic("conv-a"), basic("conv-drift"), basic("conv-some")]);
+  writeFileSync(join(transcriptDir(c.root, "conv-drift"), "transcript_full.jsonl"), '{"step_type":"USER_INPUT"}\n{"step_type":"PLANNER_RESPONSE"}\n');
+  const some = join(transcriptDir(c.root, "conv-some"), "transcript_full.jsonl");
+  writeFileSync(some, `${readFileSync(some, "utf8")}not json\n`);
+  utimesSync(some, new Date(T0), new Date(T0));
+  utimesSync(join(transcriptDir(c.root, "conv-drift"), "transcript_full.jsonl"), new Date(T0), new Date(T0));
+  const s = await collect(c);
+  assert.deepEqual(s.map((x) => [x.nativeId, x.flags, x.corruptLines]), [["conv-a", [], 0], ["conv-some", ["corrupt-lines"], 1]]);
+  assert.ok(c.adapter.lastErrors.some((e) => e.error.startsWith("HarnessSchemaError: ") && /conv-drift/.test(e.error)), JSON.stringify(c.adapter.lastErrors));
+});
+
+test("a missing index does not hide Antigravity: isAvailable stays true and scan's discovery lists the sessions, counting the index error", async () => {
+  const c = setup([basic("conv-a")], { index: "missing" });
+  assert.equal(await c.adapter.isAvailable(c.env), true);
+  const d = await discoverAll([c.adapter], c.env);
+  assert.deepEqual(d.unavailable, []);
+  assert.deepEqual(d.sessions.map((x) => [x.nativeId, x.flags]), [["conv-a", ["no-cwd"]]]);
+  assert.equal(d.errors, 1);
+  const drift = setup([basic("conv-a")], { index: "drift" });
+  assert.equal(await drift.adapter.isAvailable(drift.env), false);
+});
+
+test("read on a fresh adapter (apply reads plan.json, no discovery in this process): title from the index, no copy left; index drift throws", async () => {
+  const c = setup([basic("conv-a")]);
+  const [s] = await collect(c);
+  const tmp = join(c.home, "fresh-tmp");
+  const fresh = createAntigravityAdapter({ now: () => NOW, tmpDir: tmp });
+  const t = await fresh.read(s!);
+  assert.equal(t.title, "Title conv-a");
+  assert.equal(t.cwd, "C:/work/demo");
+  assert.deepEqual(filesUnder(tmp), []);
+  const d = setup([basic("conv-a")], { index: "drift" });
+  const [ds] = await collect(d);
+  await assert.rejects(createAntigravityAdapter({ now: () => NOW, tmpDir: join(d.home, "t") }).read(ds!), HarnessSchemaError);
 });
