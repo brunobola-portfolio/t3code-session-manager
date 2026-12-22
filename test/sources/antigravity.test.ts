@@ -99,25 +99,23 @@ test("discover: one session per conversation, folder and title from the index; f
   assert.deepEqual(c.adapter.lastErrors, []);
 });
 
-test("discover: .pb-only and .db-only conversations are counted in one line each, never yielded", async () => {
+test("discover: .pb-only and .db-only conversations are counted as notes (not errors), never yielded", async () => {
   const c = setup([basic("conv-a"), { id: "old-1", only: "pb" }, { id: "old-2", only: "pb" }, { id: "proto-1", only: "db" }]);
   const s = await collect(c);
   assert.deepEqual(s.map((x) => x.nativeId), ["conv-a"]);
-  const errs = c.adapter.lastErrors.map((e) => e.error);
-  assert.equal(errs.length, 2);
-  assert.match(errs.find((e) => /\.pb/.test(e)) ?? "", /^antigravity: 2 conversation\(s\) .*encrypted/);
-  assert.match(errs.find((e) => /\.db/.test(e)) ?? "", /^antigravity: 1 conversation\(s\) /);
+  assert.deepEqual(c.adapter.lastNotes, [{ key: "encrypted", n: 2 }, { key: "noTranscript", n: 1 }]);
+  assert.deepEqual(c.adapter.lastErrors, []);
 });
 
-test("discover: the same id under two roots is one session, the most recent; the other is reported once", async () => {
+test("discover: the same id under two roots is one session, the most recent; the other is counted once", async () => {
   const c = setup([basic("conv-a")]);
   const cli = join(c.home, ".gemini", "antigravity-cli");
   buildAntigravityRoot(cli, [basic("conv-a", { mtimeMs: T0 + 7_200_000, title: "Newer copy" })]);
   const s = await collect(c);
   assert.equal(s.length, 1);
   assert.equal(s[0]!.file.path, join(transcriptDir(cli, "conv-a"), "transcript_full.jsonl"));
-  assert.equal(c.adapter.lastErrors.length, 1);
-  assert.match(c.adapter.lastErrors[0]!.error, /conv-a/);
+  assert.deepEqual(c.adapter.lastNotes, [{ key: "duplicate", n: 1 }]);
+  assert.deepEqual(c.adapter.lastErrors, []);
   assert.equal((await c.adapter.read(s[0]!)).title, "Newer copy");
 });
 
@@ -177,7 +175,7 @@ test("read: the thread text, tool lines and accents exactly; activity matches di
   );
   assert.ok(!JSON.stringify(t).includes("hidden reasoning"));
   assert.equal(s[1]!.file.path, join(transcriptDir(c.root, "conv-cut"), "transcript.jsonl"));
-  assert.ok(c.adapter.lastErrors.some((e) => /1 conversation\(s\) .*transcript\.jsonl.*cut/.test(e.error)));
+  assert.deepEqual(c.adapter.lastNotes, [{ key: "cut", n: 1 }]);
 });
 
 test("read: a transcript that changes during the read -> SourceBusyError; no step at all -> HarnessSchemaError", async () => {
@@ -225,5 +223,6 @@ test("an old install (brain folders without transcripts, only .pb files, no inde
   mkdirSync(join(c.root, "brain", "old-1"), { recursive: true });
   assert.equal(await c.adapter.availability(c.env), "ok");
   assert.deepEqual(await collect(c), []);
-  assert.deepEqual(c.adapter.lastErrors.map((e) => e.error.replace(/\d+/, "N").slice(0, 30)), ["antigravity: N conversation(s)"]);
+  assert.deepEqual(c.adapter.lastErrors, []);
+  assert.deepEqual(c.adapter.lastNotes, [{ key: "encrypted", n: 1 }]);
 });

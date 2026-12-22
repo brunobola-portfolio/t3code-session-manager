@@ -61,11 +61,20 @@ export interface SourceAdapter {
    * is opened, nothing written; a file that cannot be stat'ed is skipped). Streams, so a caller can stop it early.
    */
   fileTimes?(env: Env): AsyncIterable<FileTime>;
+  /** Notes from the last `discover` (counts of what it could not bring); not errors. */
+  lastNotes?: SourceNote[];
   /** Native adapters: the file times the discovery cache recorded at its last full pass (empty when cold). Read-only. */
   cachedFileTimes?(env: Env): Promise<FileTime[]>;
 }
 
 export interface FileTime { path: string; mtimeMs: number }
+
+/**
+ * Something a discovery could not bring, counted (`t3sm scan` words it through the catalogues; it is not a read
+ * error): conversations kept only in an encrypted file, conversations with no transcript, conversations read from a
+ * shortened transcript, and conversations found in two folders.
+ */
+export interface SourceNote { key: "encrypted" | "noTranscript" | "cut" | "duplicate"; n: number }
 
 /** A harness's storage no longer has what the adapter reads (a newer or older version of the agent). */
 export class HarnessSchemaError extends Error {

@@ -23,7 +23,7 @@ import { readIndex, type IndexRow } from "./antigravityIndex.ts";
 import { sweep } from "./sqliteCopy.ts";
 import { clip } from "./flatten.ts";
 import {
-  HarnessSchemaError, SessionActiveError, SourceBusyError, type Availability, type Env, type SourceAdapter,
+  HarnessSchemaError, SessionActiveError, SourceBusyError, type Availability, type Env, type SourceAdapter, type SourceNote,
 } from "./types.ts";
 
 /** A transcript larger than this is listed as `too-large` and never read. */
@@ -98,8 +98,10 @@ const indexMissing = (root: string): string =>
   `antigravity: ${join(root, INDEX)} could not be found; conversations there have no folder and are not imported`;
 
 export interface AntigravityAdapter extends SourceAdapter {
-  /** Problems and notes from the last `discover` (index drift, unreadable files, counts of unreadable kinds); never thrown. */
+  /** Problems met during the last `discover` (index drift, an unreadable file, unknown step types); never thrown. */
   lastErrors: { path: string; error: string }[];
+  /** What the last `discover` could not bring, counted (encrypted, without transcript, cut, in two folders). */
+  lastNotes: SourceNote[];
   availability(env: Env): Promise<Availability>;
   read(s: DiscoveredSession): Promise<CanonicalTranscript>;
 }
@@ -152,6 +154,7 @@ export function createAntigravityAdapter(opts: AntigravityAdapterOptions = {}): 
     id: "antigravity",
     mode: "convert",
     lastErrors: [],
+    lastNotes: [],
     async availability(env: Env): Promise<Availability> {
       const roots = [];
       for (const r of antigravityRoots(env)) if (await hasBrain(r)) roots.push(r);
@@ -179,7 +182,10 @@ export function createAntigravityAdapter(opts: AntigravityAdapterOptions = {}): 
     },
     async *discover(env: Env): AsyncGenerator<DiscoveredSession> {
       adapter.lastErrors = [];
+      adapter.lastNotes = [];
       const errors = adapter.lastErrors;
+      let duplicates = 0;
+      const keepOne = (s: DiscoveredSession): void => { if (keep(found, s)) duplicates++; };
       const tmp = env.readOnly ? await readOnlyTmp() : tmpFor(env);
       const found = new Map<string, DiscoveredSession>();
       const unknown = new Map<string, number>();
@@ -203,7 +209,7 @@ export function createAntigravityAdapter(opts: AntigravityAdapterOptions = {}): 
             const base = { harness: "antigravity" as const, accountId: null, nativeId: e.name, cwd: row?.cwd ?? null, corruptLines: 0, file: { ...file }, cwdOffsetBytes: 0 };
             if ((files.full?.size ?? 0) > TRANSCRIPT_MAX_BYTES || (files.compact?.size ?? 0) > TRANSCRIPT_MAX_BYTES) {
               const at = new Date(Math.max(files.full?.mtimeMs ?? 0, files.compact?.mtimeMs ?? 0)).toISOString();
-              keep(found, errors, { ...base, startedAt: null, updatedAt: at, messageCount: 0, flags: ["too-large"] });
+              keepOne({ ...base, startedAt: null, updatedAt: at, messageCount: 0, flags: ["too-large"] });
               continue;
             }
             let x: Examined;
@@ -221,7 +227,7 @@ export function createAntigravityAdapter(opts: AntigravityAdapterOptions = {}): 
             if (!base.cwd) flags.push("no-cwd");
             if (x.rendered.userPrompts === 0) flags.push("only-hidden");
             if (isActive(x.updatedMs, env.now())) flags.push("active");
-            keep(found, errors, {
+            keepOne({
               ...base, startedAt: new Date(x.startedMs).toISOString(), updatedAt: new Date(x.updatedMs).toISOString(),
               messageCount: x.rendered.messages.length, flags,
             });
@@ -238,9 +244,8 @@ export function createAntigravityAdapter(opts: AntigravityAdapterOptions = {}): 
       } finally {
         if (env.readOnly) await rm(tmp, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
       }
-      if (pbOnly > 0) errors.push({ path: "antigravity", error: `antigravity: ${pbOnly} conversation(s) are kept only in an encrypted .pb file (Antigravity before agy 1.0.4) and cannot be read; they are left out` });
-      if (dbOnly > 0) errors.push({ path: "antigravity", error: `antigravity: ${dbOnly} conversation(s) have no transcript file (only conversations/<id>.db) and are left out` });
-      if (cut > 0) errors.push({ path: "antigravity", error: `antigravity: ${cut} conversation(s) were read from transcript.jsonl, where Antigravity cut long fields; they stay cut in T3 Code` });
+      const notes: [SourceNote["key"], number][] = [["encrypted", pbOnly], ["noTranscript", dbOnly], ["cut", cut], ["duplicate", duplicates]];
+      for (const [key, n] of notes) if (n > 0) adapter.lastNotes.push({ key, n });
       if (unknown.size > 0) {
         const n = [...unknown.values()].reduce((a, b) => a + b, 0);
         errors.push({ path: "antigravity", error: `antigravity: ${n} step(s) of unknown type (${[...unknown.keys()].sort().join(", ")}) are kept only as tool results or left out` });
@@ -274,16 +279,12 @@ export function createAntigravityAdapter(opts: AntigravityAdapterOptions = {}): 
   return adapter;
 }
 
-/** One session per id: the most recently updated copy wins; the other is reported once. */
-function keep(found: Map<string, DiscoveredSession>, errors: { path: string; error: string }[], s: DiscoveredSession): void {
+/** One session per id: the most recently updated copy wins. True when `s` was a second copy. */
+function keep(found: Map<string, DiscoveredSession>, s: DiscoveredSession): boolean {
   const old = found.get(s.nativeId);
-  if (!old) {
-    found.set(s.nativeId, s);
-    return;
-  }
-  const [win, lose] = Date.parse(s.updatedAt) > Date.parse(old.updatedAt) ? [s, old] : [old, s];
-  found.set(s.nativeId, win);
-  errors.push({ path: lose.file.path, error: `antigravity: conversation ${s.nativeId} is also in ${dirname(dirname(dirname(dirname(dirname(win.file.path)))))}; the most recent copy is used` });
+  if (old && Date.parse(old.updatedAt) >= Date.parse(s.updatedAt)) return true;
+  found.set(s.nativeId, s);
+  return old !== undefined;
 }
 
 export const antigravityAdapter: AntigravityAdapter = createAntigravityAdapter();

@@ -741,6 +741,10 @@ export const en = {
   "scan.col.flagged": "Flagged",
   "scan.none": "No sessions found on this machine.",
   "scan.total": "Total: {count} {n|session|sessions}, {f} flagged, {e} read {e|error|errors}.",
+  "scan.note.encrypted": "{agent}: {n} {n|conversation is|conversations are} kept only in an encrypted file (before agy 1.0.4) and cannot be read.",
+  "scan.note.noTranscript": "{agent}: {n} {n|conversation has|conversations have} no transcript file and {n|is|are} left out.",
+  "scan.note.cut": "{agent}: {n} {n|conversation was|conversations were} read from a shortened transcript; {n|its|their} long parts stay cut in T3 Code.",
+  "scan.note.duplicate": "{agent}: {n} {n|conversation is|conversations are} in two folders; the most recent copy is used.",
   "scan.notInstalled": "Not installed: {list}.",
   "scan.runInProgress": "Note: a t3sm run is in progress or was interrupted; results may show sessions as active — run `t3sm doctor`.",
 

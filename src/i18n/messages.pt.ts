@@ -750,6 +750,10 @@ export const pt: Record<keyof typeof en, string> = {
   "scan.col.flagged": "Assinaladas",
   "scan.none": "Nenhuma sessão encontrada nesta máquina.",
   "scan.total": "Total: {count} {n|sessão|sessões}, {f} {f|assinalada|assinaladas}, {e} {e|erro|erros} de leitura.",
+  "scan.note.encrypted": "{agent}: {n} {n|conversa só existe|conversas só existem} num ficheiro cifrado (de antes do agy 1.0.4) e não se {n|consegue|conseguem} ler.",
+  "scan.note.noTranscript": "{agent}: {n} {n|conversa não tem|conversas não têm} ficheiro de transcrição e {n|fica|ficam} de fora.",
+  "scan.note.cut": "{agent}: {n} {n|conversa foi lida|conversas foram lidas} de uma transcrição encurtada; as partes longas continuam cortadas no T3 Code.",
+  "scan.note.duplicate": "{agent}: {n} {n|conversa está|conversas estão} em duas pastas; usa-se a cópia mais recente.",
   "scan.notInstalled": "Não instalados: {list}.",
   "scan.runInProgress": "Nota: uma execução do t3sm está a decorrer ou foi interrompida; algumas sessões podem aparecer como ativas — corre `t3sm doctor`.",
 

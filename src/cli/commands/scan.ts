@@ -2,12 +2,12 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Journal, pendingMtimePaths } from "../../core/journal.ts";
 import { lockInfo } from "../../core/lock.ts";
-import type { Config, DiscoveredSession } from "../../core/types.ts";
+import type { Config, DiscoveredSession, HarnessId } from "../../core/types.ts";
 import { stateDir } from "../../core/paths.ts";
 import { loadConfig, defaultConfig } from "../../core/config.ts";
 import { resolveAccounts } from "../../ops/discoverAccounts.ts";
 import { allAdapters } from "../../sources/registry.ts";
-import type { Env, SourceAdapter } from "../../sources/types.ts";
+import type { Env, SourceAdapter, SourceNote } from "../../sources/types.ts";
 import type { Io } from "../main.ts";
 import { cliUi, type CliUi, unknownOption } from "../ui.ts";
 import { table } from "../../ui/components.ts";
@@ -21,7 +21,11 @@ export interface ScanDeps {
   now?: () => number;
 }
 
-export interface Discovery { sessions: DiscoveredSession[]; errors: number; unavailable: string[] }
+export interface Discovery {
+  sessions: DiscoveredSession[]; errors: number; unavailable: string[];
+  /** What adapters could not bring, counted (shown by scan; not errors). */
+  notes?: { harness: HarnessId; key: SourceNote["key"]; n: number }[];
+}
 
 /** One line for scan / plan when a run holds the lock or left file times bumped: bumped files read as recent. */
 export const RUN_IN_PROGRESS_NOTE = "Note: a t3sm run is in progress or was interrupted; results may show sessions as active — run `t3sm doctor`.";
@@ -42,6 +46,7 @@ export async function discoverAll(adapters: SourceAdapter[], env: Env): Promise<
   const sessions: DiscoveredSession[] = [];
   const unavailable: string[] = [];
   let errors = 0;
+  const notes: NonNullable<Discovery["notes"]> = [];
   for (const a of adapters) {
     if (!(await a.isAvailable(env))) {
       unavailable.push(a.id);
@@ -49,8 +54,9 @@ export async function discoverAll(adapters: SourceAdapter[], env: Env): Promise<
     }
     for await (const s of a.discover(env)) sessions.push(s);
     errors += (a as { lastErrors?: unknown[] }).lastErrors?.length ?? 0;
+    for (const n of a.lastNotes ?? []) notes.push({ harness: a.id, key: n.key, n: n.n });
   }
-  return { sessions, errors, unavailable };
+  return { sessions, errors, unavailable, notes };
 }
 
 const AGENT_NAME: Record<string, string> = { claude: "Claude Code", codex: "Codex", pi: "Pi", opencode: "OpenCode", antigravity: "Antigravity" };
@@ -89,6 +95,7 @@ export function renderScan(ui: CliUi, d: Discovery, width: number = ui.width, na
     { header: t("scan.col.flagged"), get: (r) => f.n((r as ScanRow).flagged), align: "right", priority: 5 },
   ], rows, width);
   out.push("", ...textLines(s, t("scan.total", { n: d.sessions.length, count: f.n(d.sessions.length), f: rows.reduce((n, r) => n + r.flagged, 0), e: d.errors }), width));
+  for (const n of d.notes ?? []) out.push(...textLines(s, t(`scan.note.${n.key}`, { agent: AGENT_NAME[n.harness] ?? n.harness, n: n.n }), width));
   if (d.unavailable.length > 0) out.push(...textLines(s, t("scan.notInstalled", { list: d.unavailable.map((u) => AGENT_NAME[u] ?? u).join(", ") }), width));
   return out;
 }
