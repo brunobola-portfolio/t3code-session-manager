@@ -201,6 +201,68 @@ project's account. The file's mtime is set to the session's `updatedAt`, then it
 any Claude transcript. t3sm never overwrites a file there that it did not write, nor one it wrote that was resumed
 since; `t3sm rollback` deletes converted files only while their sha256 is unchanged.
 
+## Antigravity (convert mode)
+
+- **Tested with:** fixtures only, built from the format the public readers record (wilbeibi/catchup `internal/agy`,
+  verified there against `agy` 1.5.14; skillsynchq/txcript `docs/formats/antigravity.md`, `agy` 1.0.16), read
+  2026-12-21. No live run on a real conversation yet.
+- **Where:** each folder below is a *root*, read when it holds `brain/`: `~/.gemini/antigravity` (desktop app),
+  `~/.gemini/antigravity-cli` (`agy`) and `~/.gemini/antigravity-ide`. `GEMINI_HOME` replaces `~/.gemini`;
+  `ANTIGRAVITY_DATA_DIR` adds roots (comma-separated). T3 Code's own Antigravity profile (`~/.t3/...`) and folders
+  ending in `-backup` are never read.
+- **Per conversation:** `<root>/brain/<id>/.system_generated/logs/transcript_full.jsonl` (every field whole) and
+  `transcript.jsonl` (long fields cut to `<truncated N bytes>`). Either may miss steps, repeat a range after a
+  compaction, or list steps out of order.
+- **Not read:** `conversations/<id>.pb` (encrypted, written before agy 1.0.4), `conversations/<id>.db` (protobuf steps),
+  the search index. A conversation with only these is counted and reported, never converted.
+
+### How t3sm reads it
+
+- Both transcript files are read as text, never opened for writing. Only complete lines count: a line still being
+  written at the end of a file is ignored. Steps are merged by `step_index`: `transcript_full.jsonl` wins over
+  `transcript.jsonl`, and inside one file the last line of an index wins. Steps without an index follow, in file
+  order. A conversation whose text came from `transcript.jsonl` and was cut is noted in the plan.
+- `<root>/conversation_summaries.db` (SQLite, written in WAL mode by Antigravity) gives the folder and the title. It is
+  never opened in place: the database and its `-wal` are copied owner-only into t3sm's temp folder, the copy is read,
+  and it is deleted at once. Nothing from it is kept on disk.
+
+| `conversation_summaries` column | used for |
+|---|---|
+| `conversation_id` | joins the row to `brain/<id>` |
+| `title` | the thread title (else the first prompt, cut to 80 characters) |
+| `workspace_uris` | JSON array of URIs: the first `file:` one, percent-decoded (`file:///C:/x` → `C:/x`), is the `cwd` |
+| `parent_conversation_id` | not empty: a subagent's conversation (`subagent`, skipped) |
+
+A missing column is schema drift (`HarnessSchemaError`, `doctor` warns). A missing or unreadable database is not:
+conversations are still listed, without a folder (`no-cwd`, so the planner skips them), and the reason is reported.
+
+### Step rendering (`read()`)
+
+| step `type` | becomes |
+|---|---|
+| `USER_INPUT` | a user message: the text inside `<USER_REQUEST>…</USER_REQUEST>` (the whole content when the tag is missing), without the `<ADDITIONAL_METADATA>` and `<USER_SETTINGS_CHANGE>` blocks |
+| `PLANNER_RESPONSE` (from `MODEL`) | an assistant message: its `content`; `thinking` dropped; each of its `tool_calls` (`[{name, args}]`, no ids) waits for its result |
+| `RUN_COMMAND`, `VIEW_FILE`, `LIST_DIRECTORY`, `GREP_SEARCH`, `SEARCH_WEB`, `CODE_ACTION`, `GENERATE_IMAGE`, `INVOKE_SUBAGENT`, `ASK_QUESTION`, `GENERIC` | the result of the oldest waiting call: `[tool <name>] <args> → <content>` (clipped to 500), `<error>` when `status` is `ERROR`; `Created At:` / `Completed At:` lines removed. With no waiting call: `[tool <type in lower case>] → <content>` |
+| `ERROR_MESSAGE` | an assistant line `[error] <error or content>` |
+| `media` on any step | `[attachment: <file name>]` |
+| `CHECKPOINT`, `EPHEMERAL_MESSAGE`, `SYSTEM_MESSAGE`, `CONVERSATION_HISTORY` | dropped |
+| any other type | taken as the result of a waiting call, else dropped; counted and reported once |
+
+A user prompt, a checkpoint or an error ends the wait: calls still without a result are written without `→`.
+
+### Discovery
+
+- One `DiscoveredSession` per `brain/<id>` with a transcript file and at least one step. `file` is
+  `transcript_full.jsonl` when it exists, else `transcript.jsonl`. `messageCount` is the number of messages `read()`
+  writes; `updatedAt` the newest of the last step's `created_at` and both files' times.
+- Flags: `subagent`, `no-cwd`, `only-hidden` (no user prompt), `active` (updated within 10 minutes), `too-large`
+  (a transcript over 512 MiB, not read).
+- The same id under two roots is one session, the most recent; the other is reported.
+
+### Conversion target
+
+As for OpenCode: `uuid = uuidV5("antigravity:<conversation id>")` in the project's account, then the usual import waves.
+
 ## Adding a convert harness
 
 The full guide, with the `SourceAdapter` interface, fixture rules and a worked example, is
