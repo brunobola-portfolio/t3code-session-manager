@@ -30,9 +30,8 @@
 // SourceBusyError when the db kept changing while copied; SessionActiveError when a session read was updated within
 // ACTIVE_WINDOW_MS. The last two are deferrals, not failures (see SourceAdapter.read).
 
-import { createReadStream, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { chmod, link, mkdir, open, readdir, rm, stat, unlink, utimes } from "node:fs/promises";
-import { pipeline } from "node:stream/promises";
 import { createHash, randomBytes } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -41,7 +40,7 @@ import type { CanonicalMessage, CanonicalTranscript, DiscoveredSession, SessionF
 import { publishNoClobber, statSafe } from "../core/fsutil.ts";
 import { stateDir } from "../core/paths.ts";
 import { isActive } from "../core/activity.ts";
-import { pidAlive } from "../core/pid.ts";
+import { STALE_TMP_MS, copyPrivate, loadSqlite, signature, sweep } from "./sqliteCopy.ts";
 import {
   HarnessSchemaError, SessionActiveError, SourceBusyError, type Availability, type Env, type SourceAdapter,
 } from "./types.ts";
@@ -61,8 +60,7 @@ export const KNOWN_PART_TYPES: ReadonlySet<string> = new Set([
 
 export { TOOL_TEXT_MAX } from "./flatten.ts";
 const COPY_ATTEMPTS = 3;
-/** Leftovers in a snapshot tmp dir (or a read-only temp dir) older than this are removed even if their process lives. */
-export const STALE_TMP_MS = 5 * 60_000;
+export { STALE_TMP_MS } from "./sqliteCopy.ts";
 const TEMP_PREFIX = "t3sm-opencode-";
 /** Kept snapshot names: `opencode-s2-<16 hex>.db` (s2 = stripped + indexed). */
 const SNAPSHOT_PREFIX = "opencode-s2-";
@@ -101,39 +99,6 @@ export interface SnapshotHooks {
 }
 
 export type Snapshotter = (db: string, cacheDir: string) => Promise<Snapshot>;
-
-async function signature(db: string): Promise<string | null> {
-  const main = await statSafe(db);
-  if (!main) return null;
-  const wal = await statSafe(`${db}-wal`);
-  return `${db}|${main.size}|${main.mtimeMs}|${wal?.size ?? -1}|${wal?.mtimeMs ?? -1}`;
-}
-
-let sqlite: Promise<typeof import("node:sqlite")> | null = null;
-/** node:sqlite is loaded only when an OpenCode db exists (it prints an ExperimentalWarning on Node 22/24). */
-function loadSqlite(): Promise<typeof import("node:sqlite")> {
-  sqlite ??= import("node:sqlite");
-  return sqlite;
-}
-
-/** Removes entries named `<prefix><pid>-…` whose process is gone, and any older than STALE_TMP_MS. Never throws. */
-async function sweep(dir: string, prefix: RegExp): Promise<void> {
-  for (const name of await readdir(dir).catch(() => [] as string[])) {
-    const m = prefix.exec(name);
-    if (!m) continue;
-    const p = join(dir, name);
-    const st = await stat(p).catch(() => null);
-    if (!st) continue;
-    if (!pidAlive(Number(m[1])) || Date.now() - st.mtimeMs > STALE_TMP_MS) await rm(p, { recursive: true, force: true }).catch(() => {});
-  }
-}
-
-/** Copies `src` into a NEW file `dst` (exclusive create, owner-only from the first byte). */
-async function copyPrivate(src: string, dst: string): Promise<void> {
-  const fh = await open(dst, "wx", 0o600);
-  // The write stream owns the handle from here (closed on finish and on error).
-  await pipeline(createReadStream(src), fh.createWriteStream());
-}
 
 /** The raw copy -> a fresh db holding only OPENCODE_REQUIRED (schema checked on the raw copy first). */
 async function buildStripped(raw: string, out: string): Promise<void> {

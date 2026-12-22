@@ -31,9 +31,9 @@ test("no source file refers to T3 Code's database (statev2.sqlite or any T3 sqli
   }
 });
 
-test("node:sqlite is used only by the OpenCode adapter (on a private copy, see test/sources/opencode.test.ts)", () => {
-  const users = sources().filter((f) => /node:sqlite/.test(code(f.text))).map((f) => f.rel);
-  assert.deepEqual(users, ["sources/opencode.ts"]);
+test("node:sqlite is loaded only by sqliteCopy.ts and the OpenCode adapter, always on a private copy (opencode, antigravityIndex tests)", () => {
+  const users = sources().filter((f) => /node:sqlite/.test(code(f.text))).map((f) => f.rel).sort();
+  assert.deepEqual(users, ["sources/opencode.ts", "sources/sqliteCopy.ts"]);
 });
 
 test("the only T3 Code data file t3sm opens is userdata/server-runtime.json, read-only; its CLI is found in .t3/bin", () => {
