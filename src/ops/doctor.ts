@@ -61,7 +61,7 @@ export const CHECK_TIMEOUTS_MS: Readonly<Record<string, number>> = { "future-mti
 export const DOCTOR_DETAIL_LIMIT = 40;
 /** The only checks whose throw or timeout is a FAIL: without them t3sm cannot run (or would import wrongly). */
 const CRITICAL_CHECKS = new Set(["node-version", "state-dir", "config", "t3-runtime", "t3-reachable", "t3-version", "t3-cli", "t3-token", "instances", "instance-home-drift"]);
-const HARNESS_BIN: Record<HarnessId, string> = { claude: "claude", codex: "codex", pi: "pi", opencode: "opencode" };
+const HARNESS_BIN: Record<HarnessId, string> = { claude: "claude", codex: "codex", pi: "pi", opencode: "opencode", antigravity: "agy" };
 const HARNESS_DRIVER: Partial<Record<HarnessId, string>> = { codex: "codex", pi: "pi" };
 
 export { maskEmail };

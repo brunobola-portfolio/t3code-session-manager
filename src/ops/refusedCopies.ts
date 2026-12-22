@@ -42,7 +42,7 @@ export interface CopyFacts {
   rolledBack: ReadonlySet<string>;
 }
 
-const HARNESSES: ReadonlySet<string> = new Set<HarnessId>(["claude", "codex", "pi", "opencode"]);
+const HARNESSES: ReadonlySet<string> = new Set<HarnessId>(["claude", "codex", "pi", "opencode", "antigravity"]);
 const str = (v: unknown): v is string => typeof v === "string";
 const objectOf = (v: unknown): Record<string, unknown> | null => (v !== null && typeof v === "object" ? (v as Record<string, unknown>) : null);
 

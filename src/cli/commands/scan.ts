@@ -53,7 +53,7 @@ export async function discoverAll(adapters: SourceAdapter[], env: Env): Promise<
   return { sessions, errors, unavailable };
 }
 
-const AGENT_NAME: Record<string, string> = { claude: "Claude Code", codex: "Codex", pi: "Pi", opencode: "OpenCode" };
+const AGENT_NAME: Record<string, string> = { claude: "Claude Code", codex: "Codex", pi: "Pi", opencode: "OpenCode", antigravity: "Antigravity" };
 
 interface ScanRow { agent: string; account: string; n: number; flagged: number }
 

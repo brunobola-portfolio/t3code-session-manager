@@ -34,7 +34,7 @@ const CHECK_NAME: Record<string, CliKey> = {
   "merge-pending": "doctor.check.mergePending", "tmp-leftovers": "doctor.check.tmpLeftovers", "journal-damaged-lines": "doctor.check.journalDamaged",
   "state-size": "doctor.check.stateSize", "t3-sessions-size": "doctor.check.t3SessionsSize",
 };
-const HARNESS_NAME: Record<string, string> = { claude: "Claude Code", codex: "Codex", pi: "Pi", opencode: "OpenCode" };
+const HARNESS_NAME: Record<string, string> = { claude: "Claude Code", codex: "Codex", pi: "Pi", opencode: "OpenCode", antigravity: "Antigravity" };
 
 /** A check's name in the user's language: `harness:codex` -> "Codex sessions"; an unknown id stays as it is. */
 export function checkName(ui: CliUi, id: string): string {

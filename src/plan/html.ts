@@ -37,7 +37,7 @@ export function safeJsonForScript(v: unknown): string {
     .replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 }
 
-const HARNESS_NAME: Record<HarnessId, string> = { claude: "Claude Code", codex: "Codex", pi: "Pi", opencode: "OpenCode" };
+const HARNESS_NAME: Record<HarnessId, string> = { claude: "Claude Code", codex: "Codex", pi: "Pi", opencode: "OpenCode", antigravity: "Antigravity" };
 const ACTION_LABEL: Record<string, string> = { import: "Import", "convert-import": "Convert, then import", skip: "Skip" };
 
 /** One session in the page's data: short keys keep a plan of thousands of sessions small. */

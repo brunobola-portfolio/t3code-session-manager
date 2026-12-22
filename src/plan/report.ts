@@ -7,7 +7,7 @@ import type { Lang } from "../assistant/i18n.ts";
 import { callout, kv, panel, table as uiTable } from "../ui/components.ts";
 import { displayWidth, padStart, wrapText } from "../ui/text.ts";
 
-const HARNESSES: readonly HarnessId[] = ["claude", "codex", "pi", "opencode"];
+const HARNESSES: readonly HarnessId[] = ["claude", "codex", "pi", "opencode", "antigravity"];
 
 /** Human wording for every skip reason (what happened, and whether it is the user's to fix). */
 export const SKIP_EXPLANATION: Record<SkipReason, string> = {
@@ -71,7 +71,7 @@ export const NOTE_EXPLANATION: Record<PlanNote, string> = {
 export const SKIP_DETAIL: Partial<Record<SkipReason, Partial<Record<HarnessId, string>>>> = {
   "duplicate": { codex: "a second rollout file for the same Codex session (for example a sub-agent copy); the other file is the one planned" },
 };
-const HARNESS_NAME: Record<HarnessId, string> = { claude: "Claude Code", codex: "Codex", pi: "Pi", opencode: "OpenCode" };
+const HARNESS_NAME: Record<HarnessId, string> = { claude: "Claude Code", codex: "Codex", pi: "Pi", opencode: "OpenCode", antigravity: "Antigravity" };
 
 export const SKIP_REASONS = Object.keys(SKIP_EXPLANATION) as SkipReason[];
 const NOTES = Object.keys(NOTE_EXPLANATION) as PlanNote[];

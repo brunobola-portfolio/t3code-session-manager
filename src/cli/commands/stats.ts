@@ -28,7 +28,7 @@ export interface StatsDeps {
   now?: () => number;
 }
 
-const AGENT_NAME: Record<string, string> = { claude: "Claude Code", codex: "Codex", pi: "Pi", opencode: "OpenCode" };
+const AGENT_NAME: Record<string, string> = { claude: "Claude Code", codex: "Codex", pi: "Pi", opencode: "OpenCode", antigravity: "Antigravity" };
 /** Months shown on screen (--json has them all). */
 const MONTHS_SHOWN = 12;
 const BAR_MAX = 20;

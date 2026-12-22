@@ -520,7 +520,7 @@ export const accounts: Step = async (ctx) => {
 
 // ---------------- 4 plan ----------------
 
-const AGENT_NAME: Record<string, string> = { claude: "Claude Code", codex: "Codex", pi: "Pi", opencode: "OpenCode" };
+const AGENT_NAME: Record<string, string> = { claude: "Claude Code", codex: "Codex", pi: "Pi", opencode: "OpenCode", antigravity: "Antigravity" };
 
 /**
  * The agents whose sessions this plan skips because T3 Code has no instance for them (skip reason

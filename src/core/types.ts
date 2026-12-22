@@ -3,7 +3,7 @@
 // A type-only import, erased at run time: no import cycle with src/ops/refusedCopies.ts.
 import type { RefusedRecord } from "../ops/refusedCopies.ts";
 
-export type HarnessId = "claude" | "codex" | "pi" | "opencode";
+export type HarnessId = "claude" | "codex" | "pi" | "opencode" | "antigravity";
 export type SessionFlag = "corrupt-lines" | "no-cwd" | "cwd-unreadable" | "non-uuid-id" | "only-hidden"
   | "over-32mib" | "over-4gib" | "backup-copy" | "active" | "subagent" | "no-session-id"
   // A Codex rollout compressed by Codex CLI (rollout-*.jsonl.zst). T3 Code cannot read it: t3sm converts it (session
