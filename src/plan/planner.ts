@@ -509,7 +509,10 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
     if (has("only-hidden")) return skip("only-hidden");
     if (has("over-4gib")) return skip("over-4gib");
     if (has("too-large")) return skip("too-large");
-    if (ncwd === null || has("no-cwd")) return skip("no-cwd");
+    // A converted session with no folder (an Antigravity chat without a workspace) is a chat from no project: it
+    // follows the home folder's decision (General folder, or skipped), never a silent skip. A native one has no project.
+    if ((ncwd === null || has("no-cwd")) && !convert) return skip("no-cwd");
+    const where = ncwd === null || has("no-cwd") ? normalizeCwd(home, platform) : ncwd;
     if (has("cwd-unreadable")) return skip("cwd-unreadable");
     // A session T3 Code started (before the folder category). Its thread still there (active or archived, any
     // instance): already in T3. No thread id: t3sm cannot tell, and never copies it. Its thread deleted: T3 Code will
@@ -543,13 +546,13 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
     /** Started in T3 Code and its thread is gone (every other case returned above). */
     const orphan = fromT3;
     // A category skip applies last (below): only to sessions that would otherwise be imported.
-    const category = routeOf(s, ncwd, rules, s.harness === "claude" || convert || converts(s.harness));
+    const category = routeOf(s, where, rules, s.harness === "claude" || convert || converts(s.harness));
     // An orphan ignores the folder category, never an `organize.overrides` rule: a `rehome:<folder>` one (a route
     // with a target) sends its copy there; a `skip` one (`excluded`, or a bad rehome target) keeps it out.
     const overrideSkip = category.kind === "skip" && (category.reason === "excluded" || category.badTarget !== undefined);
     const route: Route = !orphan ? category
       : category.kind === "rehome" && category.target !== null ? category
-      : !isT3Refused(ncwd, folderEnv) ? { kind: "native" }
+      : !isT3Refused(where, folderEnv) ? { kind: "native" }
       : category.kind === "rehome" ? category : { kind: "rehome", target: null };
     /** Why an orphaned session waits or stays out (applied where a category skip would be). */
     const orphanHold: Extract<Route, { kind: "skip" }> | null = !orphan ? null
@@ -559,12 +562,12 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
       : rules.organize.sessions.orphaned === "skip" ? { kind: "skip", reason: "orphaned-in-t3" } : null;
     // A rehomed session's own folder does not matter (and its target may not exist yet: created on apply). R9: a
     // session from a deleted refused folder is still rehomed.
-    if (route.kind !== "rehome" && !(await existsDir(ncwd))) return skip("cwd-missing");
+    if (route.kind !== "rehome" && !(await existsDir(where))) return skip("cwd-missing");
 
     const rehome = route.kind === "rehome";
     // A session of a linked worktree (native, or a copy written for the worktree) goes to its main checkout's project;
     // a rehome copy goes to its own target.
-    const mainRoot = rehome ? null : await worktreeRootOf(ncwd);
+    const mainRoot = rehome ? null : await worktreeRootOf(where);
     const asCopy = convert || rehome || orphan;
     /** The id of the copy (convert-mode, rehomed or orphaned session). */
     const copyUuid = orphan ? orphanUuid(s.nativeId) : uuidV5(`${s.harness}:${s.nativeId}`);
@@ -574,7 +577,7 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
     let target: { root: string; share: { hits: number; total: number } | null } | null = null;
     const resolveTarget = async (): Promise<{ root: string; share: { hits: number; total: number } | null }> => {
       if (target === null) {
-        if (route.kind !== "rehome") target = { root: canonicalRoot(ncwd), share: null };
+        if (route.kind !== "rehome") target = { root: canonicalRoot(where), share: null };
         else {
           const r = canonicalRoot(await rehomeTarget(s, route));
           target = { root: r, share: lastShare };
@@ -684,7 +687,7 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
       if (hold.pending) {
         const p = pending.get(hold.pending) ?? pending.set(hold.pending, { sessions: 0, folders: new Set() }).get(hold.pending)!;
         p.sessions++;
-        p.folders.add(rootKey(ncwd));
+        p.folders.add(rootKey(where));
       }
       return skip(hold.reason);
     }
@@ -700,7 +703,7 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
       // Written for its own folder (a worktree's copy too: `claude --resume` there finds it, on its branch).
       const targetFile = pp.join(accountHome(convertAccount!), "projects", encodeClaudeProjectDir(ownRoot, platform), `${uuid}.jsonl`);
       const action: Action = { kind: "convert-import", projectRoot: root, instanceId, expectedThreadId, uuid: uuid!, targetFile, ...(mainRoot !== null ? { worktree: ownRoot } : {}) };
-      if (rehome) Object.assign(action, s.harness === "claude" ? { copy: "faithful", rehomeFrom: ncwd } : { rehomeFrom: ncwd }, share ? { rehomeShare: share } : {});
+      if (rehome) Object.assign(action, s.harness === "claude" ? { copy: "faithful", rehomeFrom: where } : { rehomeFrom: where }, share ? { rehomeShare: share } : {});
       else if (orphan) Object.assign(action, { copy: "faithful" });
       return action;
     }

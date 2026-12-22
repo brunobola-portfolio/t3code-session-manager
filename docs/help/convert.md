@@ -19,8 +19,8 @@ original files are never changed.
 
 - Conversations from before agy 1.0.4 (June 2026) are kept only in an encrypted `.pb` file. Nobody outside Google can
   read them, so t3sm counts them and leaves them out (`t3sm scan` shows the count).
-- A conversation with no folder (Antigravity's index is missing or has none for it) is skipped as `no-cwd`. Open it
-  once in a current Antigravity with a folder, then plan again.
+- A conversation with no folder (no workspace in Antigravity, or its index is missing) goes where your home-folder
+  sessions go: the General folder, or nowhere if you chose to skip those.
 
 ## What to do
 

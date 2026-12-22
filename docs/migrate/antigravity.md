@@ -23,7 +23,9 @@ T3 Code, or with `claude --resume <id>`), not in Antigravity. `t3sm` is the comm
 - **Conversations from before agy 1.0.4 (June 2026).** Antigravity kept them only in an encrypted `.pb` file that
   nobody outside Google can read. t3sm counts them (`t3sm scan` shows how many) and leaves them out.
 - The model's reasoning, status lines, and the context Antigravity adds to each request.
-- Sub-agent conversations, conversations without a folder, conversations updated in the last 10 minutes (next run).
+- Sub-agent conversations, and conversations updated in the last 10 minutes (next run).
+- A conversation without a workspace goes where your home-folder sessions go: the General folder (`~/T3 General`),
+  or nowhere if you chose to skip those.
 - T3 Code's own Antigravity threads: they are already in T3 Code.
 - Antigravity's folders are never written. Its index (`conversation_summaries.db`) is read from a private copy that is
   deleted at once.

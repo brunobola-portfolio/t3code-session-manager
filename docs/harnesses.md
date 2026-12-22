@@ -235,7 +235,9 @@ since; `t3sm rollback` deletes converted files only while their sha256 is unchan
 | `parent_conversation_id` | not empty: a subagent's conversation (`subagent`, skipped) |
 
 A missing column is schema drift (`HarnessSchemaError`, `doctor` warns). A missing or unreadable database is not:
-conversations are still listed, without a folder (`no-cwd`, so the planner skips them), and the reason is reported.
+conversations are still listed, without a folder (`no-cwd`), and the reason is reported. The planner sends a converted
+session with no folder where the home folder's decision says (`organize.folders.home`: the General folder, or skip);
+a native session with no folder is skipped as `no-cwd`.
 
 ### Step rendering (`read()`)
 

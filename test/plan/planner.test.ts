@@ -894,6 +894,21 @@ test("categories: an override import beats the temp category; skip and rehome:<r
   assert.deepEqual(only(await plan({ sessions: [sess({ cwd: "C:/work/demo" })], config: over("import") })).action, { kind: "skip", reason: "excluded" });
 });
 
+test("categories: a converted session with no folder (an Antigravity chat without a workspace) follows the home-folder decision", async () => {
+  const s = () => sess({ harness: "antigravity", nativeId: "ag-1", accountId: null, cwd: null, flags: ["no-cwd"] });
+  const it = only(await plan({ sessions: [s()], config: DECIDED }));
+  if (it.action.kind !== "convert-import") throw new Error(`expected convert-import, got ${JSON.stringify(it.action)}`);
+  assert.equal(it.action.projectRoot, GENERAL_EN);
+  // Undecided: the home question, never a silent skip.
+  const undecided = await plan({ sessions: [s()] });
+  assert.deepEqual(undecided.decisionsPending, [{ key: "home", sessions: 1, folders: 1 }]);
+  // Home folder sessions skipped: so is this one.
+  const off = only(await plan({ sessions: [s()], config: { organize: { decided: ["home"], folders: folders({ home: "skip" }) } } }));
+  assert.equal(off.action.kind, "skip");
+  // A native session with no folder still has no project.
+  assert.deepEqual(only(await plan({ sessions: [sess({ harness: "codex", accountId: null, cwd: null, flags: ["no-cwd"] })], config: DECIDED })).action, { kind: "skip", reason: "no-cwd" });
+});
+
 test("categories: no native import item ever has a home or refused cwd", async () => {
   const { isT3Refused } = await import("../../src/plan/folders.ts");
   const cwds = [HOME, `${HOME}/Downloads/a`, `${HOME}/Documents/Codex/x/new-chat`, TMP, `${HOME}/.t3/worktrees/w`];

@@ -11,9 +11,9 @@ Conversations Antigravity kept encrypted are counted and explained instead of si
 
 ### Added
 
-- **Antigravity conversations in T3 Code.** t3sm finds the conversations of the Antigravity desktop app, `agy` and
-  the IDE, and converts each one with its requests, answers and tool results. Antigravity's folders are never
-  written. Guide: `docs/migrate/antigravity.md`.
+- **Antigravity conversations in T3 Code.** t3sm converts the conversations of the Antigravity app, `agy` and the
+  IDE, with their requests, answers and tool results. One without a workspace goes to the General folder.
+  Antigravity's folders are never written. Guide: `docs/migrate/antigravity.md`.
 - **`t3sm scan` says what it could not bring.** For example, how many Antigravity conversations are kept only in an
   encrypted file from before agy 1.0.4. These are notes, not read errors.
 

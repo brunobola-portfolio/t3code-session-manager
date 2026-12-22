@@ -23,7 +23,9 @@ Claude (no T3 Code, ou com `claude --resume <id>`), não no Antigravity. O `t3sm
 - **As conversas de antes do agy 1.0.4 (junho de 2026).** O Antigravity guardava-as só num ficheiro `.pb` cifrado,
   que ninguém fora da Google consegue ler. O t3sm conta-as (o `t3sm scan` mostra quantas são) e deixa-as de fora.
 - O raciocínio do modelo, as linhas de estado e o contexto que o Antigravity junta a cada pedido.
-- As conversas de subagentes, as conversas sem pasta e as atualizadas nos últimos 10 minutos (ficam para a próxima).
+- As conversas de subagentes e as atualizadas nos últimos 10 minutos (ficam para a próxima).
+- Uma conversa sem área de trabalho vai para onde vão as sessões da pasta pessoal: a pasta Geral (`~/T3 Geral`), ou
+  para lado nenhum, se escolheste deixá-las de fora.
 - As threads de Antigravity do próprio T3 Code: já lá estão.
 - As pastas do Antigravity nunca são escritas. O índice (`conversation_summaries.db`) é lido de uma cópia privada que
   é apagada logo a seguir.

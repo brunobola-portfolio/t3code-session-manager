@@ -20,8 +20,8 @@ Os teus ficheiros originais nunca mudam.
 
 - As conversas de antes do agy 1.0.4 (junho de 2026) só existem num ficheiro `.pb` cifrado. Ninguém fora da Google as
   consegue ler, por isso o t3sm conta-as e deixa-as de fora (o `t3sm scan` mostra quantas são).
-- Uma conversa sem pasta (o índice do Antigravity falta ou não tem pasta para ela) fica de fora como `no-cwd`. Abre-a
-  uma vez num Antigravity atual, com uma pasta, e faz o plano outra vez.
+- Uma conversa sem pasta (sem área de trabalho no Antigravity, ou sem o índice) vai para onde vão as sessões da pasta
+  pessoal: a pasta Geral, ou para lado nenhum, se escolheste deixá-las de fora.
 
 ## O que fazer
 
