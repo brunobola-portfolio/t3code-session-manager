@@ -247,7 +247,7 @@ a native session with no folder is skipped as `no-cwd`.
 | `PLANNER_RESPONSE` (from `MODEL`) | an assistant message: its `content`; `thinking` dropped; each of its `tool_calls` (`[{name, args}]`, no ids) waits for its result |
 | `RUN_COMMAND`, `VIEW_FILE`, `LIST_DIRECTORY`, `GREP_SEARCH`, `SEARCH_WEB`, `CODE_ACTION`, `GENERATE_IMAGE`, `INVOKE_SUBAGENT`, `ASK_QUESTION`, `GENERIC` | the result of the oldest waiting call, together a [tool step](#tool-steps); `<error>` when `status` is `ERROR` (a failed step); `Created At:` / `Completed At:` lines removed. With no waiting call: a step named after the type |
 | `ERROR_MESSAGE` | a warning note with the error (or the content) |
-| `media` on any step | a local picture or video is shown and another local file linked, outside the section; anything else is `[attachment: <file name>]` |
+| `media` on any step | a local picture or video is shown and another local file linked, outside the section; anything else, a network path (`\\host\share`) included, is `[attachment: <file name>]` |
 | `CHECKPOINT`, `EPHEMERAL_MESSAGE`, `SYSTEM_MESSAGE`, `CONVERSATION_HISTORY` | dropped |
 | any other type | taken as the result of a waiting call, else dropped; counted and reported once |
 

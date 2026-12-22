@@ -53,12 +53,19 @@ function fence(lang: string, text: string): string {
 
 const isPowerShell = (s: string): boolean => /(?:^|[\s;({|])\$[A-Za-z_]\w*\s*=|\b(?:Get|Set|New|Remove|Select|Where|ForEach|Write|Test|Start|Stop|Out|ConvertTo|ConvertFrom|Import|Invoke)-[A-Z]\w+/.test(s);
 
-/** A file URL for an absolute path (either system's) or a `file:` URL, safe between `<` and `>`; null for anything else. */
+/**
+ * A file URL for an absolute path (either system's) or a `file:` URL, safe between `<` and `>`; null for anything else.
+ * A network path (`\\host\share`) is refused in every spelling: T3 Code loads images by itself, and on Windows that
+ * would send the user's sign-in to that host.
+ */
 function fileUrl(pathOrUri: string): string | null {
   try {
-    if (/^file:/i.test(pathOrUri)) return new URL(pathOrUri).href;
+    if (/^file:/i.test(pathOrUri)) {
+      const u = new URL(pathOrUri);
+      return u.host === "" && /^\/(?![/\\?])/.test(decodeURIComponent(u.pathname)) ? u.href : null;
+    }
     const p = pathOrUri.replace(/\\/g, "/");
-    if (!/^(?:[A-Za-z]:)?\/(?!\/)/.test(p)) return null;
+    if (!/^(?:[A-Za-z]:)?\/(?![/?])/.test(p)) return null;
     return new URL(`file://${p.startsWith("/") ? "" : "/"}${p.split("/").map((x, i) => (i === 0 && /^[A-Za-z]:$/.test(x) ? x : encodeURIComponent(x))).join("/")}`).href
       .replace(/%28/g, "(").replace(/%29/g, ")");
   } catch {

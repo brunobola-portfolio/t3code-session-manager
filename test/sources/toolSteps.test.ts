@@ -107,6 +107,13 @@ test("media: a local image or video is shown, another local file is a link, the 
   assert.equal(mediaMarkdown("https://example.com/x.png"), "[attachment: x.png]");
 });
 
+test("media on another machine is only named: showing it would contact that machine", () => {
+  for (const u of ["file://host/share/x.png", "file:////host/share/x.png", "file:\\\\host\\share\\x.png", "file:///%5C%5Chost/share/x.png", "file:///%2Fhost/share/x.png", "file:///%3F%3F/UNC/host/x.png", "file:///C:/b/%zz/x.png"]) assert.equal(mediaMarkdown(u), "[attachment: x.png]", u);
+  assert.equal(mediaMarkdown("file://localhost/C:/b/x.png"), "![x.png](<file:///C:/b/x.png>)");
+  const page = describeTool("write_file", { TargetFile: "file://host/share/x.html", ArtifactMetadata: { UserFacing: true } });
+  assert.equal(artifactLinks([withResult(page, "", false)], ""), "");
+});
+
 test("an error is a warning note", () => {
   assert.equal(errorNote("quota\nexceeded"), "> [!WARNING]\n> quota\n> exceeded");
 });
