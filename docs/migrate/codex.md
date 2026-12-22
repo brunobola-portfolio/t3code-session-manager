@@ -15,7 +15,7 @@
   changed), converts the conversation into a Claude Code transcript in the account of its project and imports it as a
   **Claude thread**: replying to it continues the conversation in Claude Code, on the project's account, with the Codex
   conversation as its history; the Codex session itself is left as it is. Kept: the user and assistant messages T3
-  Code would show, and tool calls as one-line summaries (`[tool shell] ls -la → …`); reasoning is left out. Verified
+  Code would show, and tool calls in closed sections you can open; reasoning is left out. Verified
   with fixtures, read-only discovery of real compressed files, and one synthetic compressed session converted and
   imported live. To keep them out instead, set `"codex": { "convertCompressed": false }` in `config.json`
   ([configuration.md](../configuration.md)).

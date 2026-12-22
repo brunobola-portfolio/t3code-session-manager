@@ -10,8 +10,9 @@ Code importa. Uma sessão convertida continua no Claude (no T3 Code ou com `clau
 
 - Todas as sessões do OpenCode com pelo menos uma mensagem, de `$XDG_DATA_HOME/opencode/opencode.db` (por omissão
   `~/.local/share/opencode/opencode.db`, também no Windows).
-- O texto da conversa. Cada chamada de ferramenta passa a uma linha, `[tool <nome>] <entrada> → <saída>` (cortada aos
-  500 caracteres); os anexos passam a `[attachment: <nome>]`.
+- O texto da conversa, com o título do OpenCode. As ferramentas ficam numa secção fechada por cada série de passos:
+  abre-a para veres cada comando e o seu resultado (cada um cortado aos 500 caracteres). Uma imagem local aparece; os
+  outros anexos ficam ligados ou só com o nome.
 - Cada sessão vai para a conta do seu projeto (as regras de conta por projeto em [accounts.md](../accounts.md)), como
   `<pasta da conta>/projects/<pasta codificada>/<uuid>.jsonl`.
 

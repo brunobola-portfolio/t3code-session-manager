@@ -55,8 +55,9 @@ Problems go to the adapter's `lastErrors`, never as exceptions: one unreadable s
 Return a `CanonicalTranscript` and keep the contract documented on `SourceAdapter.read`:
 
 - messages in conversation order, roles `user` and `assistant` only, timestamps ISO-8601 UTC;
-- tool calls flattened into the text as `[tool <name>] <input> → <output>`, the part after the name at most 500
-  characters with `…` when clipped; attachments as `[attachment: <name>]`; reasoning dropped;
+- each tool call an assistant message of its own, with `tool` set by `describeTool` and `withResult`
+  (`src/sources/toolSteps.ts`) and `text` the same call on one line (`toolLine`); attachments through `mediaMarkdown`;
+  reasoning dropped. How they look in a thread: [harnesses.md](harnesses.md#tool-steps);
 - `activity` filled with the session's `updatedAt` and `messageCount` as this read saw them;
 - throw `HarnessSchemaError` when the storage no longer has what you read (the session fails with a clear reason),
   `SourceBusyError` when the source kept changing while you read it, and `SessionActiveError` when the session was

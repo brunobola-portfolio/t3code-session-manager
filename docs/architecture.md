@@ -207,8 +207,10 @@ Code's own Welcome import ignores t3sm and could pick a stale copy up later.
 
 ## Conversions
 
-Convert-mode adapters implement `read()`, returning a canonical transcript (user and assistant text, tool calls
-flattened to `[tool <name>] <input> → <output>`, attachments as names). The Claude writer turns it into records T3
+Convert-mode adapters implement `read()`, returning a canonical transcript (user and assistant text, each
+tool call as a `ToolStep`, local media shown, other attachments named). T3 Code's importer keeps only text and drops
+native tool blocks, so the writer renders each run of steps as one closed `<details>` section
+(`src/sources/toolSteps.ts`) and writes the conversation's own title as an `ai-title` record. The Claude writer turns it into records T3
 Code and `claude --resume` both accept (spike [S3](spikes/S3-conversion.md)): a hidden provenance record first, then
 the conversation, chained by `parentUuid`. The file's time is the session's last activity, but never in the future and
 never older than 20 days, so a converted file never starts inside Claude Code's cleanup zone (30 days by default); the

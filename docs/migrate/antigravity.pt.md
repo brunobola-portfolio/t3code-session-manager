@@ -12,9 +12,10 @@ Claude (no T3 Code, ou com `claude --resume <id>`), não no Antigravity. O `t3sm
 - Todas as conversas da app do Antigravity (`~/.gemini/antigravity`), do `agy` (`~/.gemini/antigravity-cli`) e do IDE
   (`~/.gemini/antigravity-ide`) que tenham transcrição e pasta. O `GEMINI_HOME` muda o `~/.gemini`; o
   `ANTIGRAVITY_DATA_DIR` acrescenta pastas (separadas por vírgulas).
-- Os teus pedidos, as respostas e cada ferramenta com o seu resultado, uma linha cada:
-  `[tool <nome>] <entrada> → <saída>` (cortada aos 500 caracteres). As imagens que anexaste ficam como
-  `[attachment: <nome>]`.
+- Os teus pedidos e as respostas. O que o agente fez pelo meio fica numa secção fechada, "Worked through 8 steps":
+  abre-a para veres a lista de tarefas e cada comando com o seu resultado (cada um cortado aos 500 caracteres).
+- Os artifacts e as imagens. Um artifact feito para ti fica ligado, com o seu resumo; as imagens, as gravações e as
+  imagens geradas aparecem na thread. Continuam na pasta do Antigravity: se as apagares lá, a ligação deixa de abrir.
 - Cada conversa vai para o projeto da sua pasta, na conta desse projeto (as regras de conta por projeto em
   [accounts.md](../accounts.md)), com o título que tinha no Antigravity.
 

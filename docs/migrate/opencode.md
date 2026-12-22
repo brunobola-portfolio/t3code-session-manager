@@ -10,8 +10,8 @@ those. A converted session continues in Claude (in T3 Code, or with `claude --re
 
 - Every OpenCode session with at least one message, from `$XDG_DATA_HOME/opencode/opencode.db` (default
   `~/.local/share/opencode/opencode.db`, also on Windows).
-- The conversation text. Tool calls become one line each, `[tool <name>] <input> → <output>` (clipped to 500
-  characters); attachments become `[attachment: <name>]`.
+- The conversation text, with OpenCode's own title. Tool calls are one closed section per run of steps: open it for each
+  command and its result (each cut to 500 characters). A local picture shows; other attachments are linked or named.
 - Each session goes to the account of its project (the project-account rules in [accounts.md](../accounts.md)), as
   `<account home>/projects/<encoded folder>/<uuid>.jsonl`.
 

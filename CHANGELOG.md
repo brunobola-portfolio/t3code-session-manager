@@ -6,8 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-Antigravity conversations can now be brought into T3 Code: t3sm converts them into Claude threads in their projects.
-Conversations Antigravity kept encrypted are counted and explained instead of silently missing.
+Antigravity conversations can now be brought into T3 Code, and every converted conversation reads like a real thread:
+the answer first, the agent's steps in a section you open. `plan` also names the projects whose account would change.
 
 ### Added
 
@@ -16,6 +16,21 @@ Conversations Antigravity kept encrypted are counted and explained instead of si
   Antigravity's folders are never written. Guide: `docs/migrate/antigravity.md`.
 - **`t3sm scan` says what it could not bring.** For example, how many Antigravity conversations are kept only in an
   encrypted file from before agy 1.0.4. These are notes, not read errors.
+
+### Changed
+
+- **Converted conversations read like threads.** The agent's steps, once raw text above the answer, are one closed
+  section with the task list, each command and its result. Applies to Antigravity, OpenCode and compressed Codex.
+- **Artifacts and pictures show in the thread.** An artifact made for you is linked with its summary, and local
+  pictures and videos are displayed instead of only named.
+- **Converted threads keep their own title.** The one Antigravity or OpenCode gave the conversation, not the start of
+  the first request.
+- **`t3sm plan` and `apply` name the projects whose account would change.** The screen shows each one, before and after;
+  until now only `plan.md` did. The result says how many changed.
+
+### Fixed
+
+- **Changing a project's account keeps its model.** Before, the project went back to the account's standard model.
 
 ## [0.9.1] - 2026-12-20
 

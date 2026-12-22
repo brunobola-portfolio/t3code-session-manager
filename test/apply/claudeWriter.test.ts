@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isConvertedTranscript, toClaudeJsonl, NO_TEXT_PLACEHOLDER } from "../../src/apply/claudeWriter.ts";
 import { uuidV5 } from "../../src/core/uuid.ts";
+import { describeTool, withResult } from "../../src/sources/toolSteps.ts";
 import type { CanonicalMessage, CanonicalTranscript } from "../../src/core/types.ts";
 
 const FIXTURE = join(import.meta.dirname, "..", "fixtures", "claude", "converted-minimal.jsonl");
@@ -16,7 +17,7 @@ type Rec = Record<string, unknown> & { message: { role: string; content: unknown
 const lines = (text: string): Rec[] => text.split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Rec);
 
 function transcript(messages: CanonicalMessage[], over: Partial<CanonicalTranscript> = {}): CanonicalTranscript {
-  return { harness: "opencode", nativeId: "ses_demo", cwd: "C:/work/demo", title: "demo", startedAt: "2026-01-01T00:00:00Z", messages, ...over };
+  return { harness: "opencode", nativeId: "ses_demo", cwd: "C:/work/demo", title: null, startedAt: "2026-01-01T00:00:00Z", messages, ...over };
 }
 
 const msg = (role: "user" | "assistant", text: string, timestamp: string): CanonicalMessage => ({ role, text, timestamp });
@@ -202,4 +203,48 @@ test("isConvertedTranscript: only a v5 id whose first record is t3sm's provenanc
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const toolMsg = (name: string, args: unknown, out: string, timestamp: string): CanonicalMessage =>
+  ({ ...msg("assistant", `[tool ${name}]`, timestamp), tool: withResult(describeTool(name, args), out, false) });
+
+test("toClaudeJsonl: a run of tool calls is one closed section and the answer stays outside it", () => {
+  const { text } = toClaudeJsonl(transcript([
+    msg("user", "Go", "2026-01-01T00:00:01Z"),
+    msg("assistant", "Let me look.", "2026-01-01T00:00:02Z"),
+    toolMsg("bash", { command: "ls" }, "a.txt", "2026-01-01T00:00:03Z"),
+    toolMsg("read", { filePath: "a.txt" }, "secret-free", "2026-01-01T00:00:04Z"),
+    msg("assistant", "One file.", "2026-01-01T00:00:05Z"),
+    toolMsg("bash", { command: "pwd" }, "/w", "2026-01-01T00:00:06Z"),
+  ]), { uuid: S, cwd: CWD });
+  const recs = lines(text);
+  assert.equal(recs.length, 3);
+  const said = (recs[2]!.message.content as { text: string }[])[0]!.text;
+  assert.ok(said.startsWith("Let me look.\n\n<details>\n<summary>Worked through 2 steps</summary>\n\n"), said);
+  assert.match(said, /<\/details>\n\nOne file\.\n\n<details>\n<summary>Worked through 1 step</);
+  assert.ok(!said.includes("[tool "));
+  assert.equal(recs[2]!.timestamp, "2026-01-01T00:00:06.000Z");
+});
+
+test("toClaudeJsonl: the conversation's own title follows the provenance, outside the chain; a placeholder title is not written", () => {
+  const m = [msg("user", "Go", "2026-01-01T00:00:01Z")];
+  const recs = lines(toClaudeJsonl(transcript(m, { title: "Matrix\n dashboard" }), { uuid: S, cwd: CWD }).text);
+  assert.deepEqual(recs[1] as unknown, { type: "ai-title", aiTitle: "Matrix dashboard", sessionId: S });
+  assert.equal(recs[2]!.parentUuid, recs[0]!.uuid);
+  for (const title of [null, "", "  ", "<command-name>/x</command-name>", "New session - 2026-01-01T00:00:00.000Z"]) {
+    assert.equal(lines(toClaudeJsonl(transcript(m, { title }), { uuid: S, cwd: CWD }).text).length, 2, String(title));
+  }
+});
+
+test("toClaudeJsonl: the title counts towards the size limit", () => {
+  const many = Array.from({ length: 60 }, (_, i) => msg(i % 2 ? "assistant" : "user", "x".repeat(200), "2026-01-01T00:00:01Z"));
+  const { text, truncated } = toClaudeJsonl(transcript(many, { title: "t".repeat(180) }), { uuid: S, cwd: CWD, maxHistoryBytes: 6000 });
+  assert.ok(truncated && Buffer.byteLength(text) <= 6000);
+});
+
+test("toClaudeJsonl: a document made for the user is linked at the end of its turn", () => {
+  const args = { Path: "/b/report.html", Content: "x", ArtifactMetadata: { Summary: "The report", UserFacing: true } };
+  const { text } = toClaudeJsonl(transcript([msg("user", "Go", "2026-01-01T00:00:01Z"), toolMsg("write_file", args, "ok", "2026-01-01T00:00:02Z"), msg("assistant", "Done.", "2026-01-01T00:00:03Z")]), { uuid: S, cwd: CWD });
+  const said = (lines(text)[2]!.message.content as { text: string }[])[0]!.text;
+  assert.ok(said.endsWith("</details>\n\nDone.\n\n**[report.html](<file:///b/report.html>)**\n\n> The report"), said);
 });

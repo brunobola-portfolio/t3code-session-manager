@@ -44,8 +44,9 @@ export interface SourceAdapter {
   /**
    * Convert-mode adapters only: the session as a CanonicalTranscript. Contract (every converter must keep it):
    * - messages in conversation order, roles `user` | `assistant` only, timestamps ISO-8601 (UTC);
-   * - tool calls flattened into the text as `[tool <name>] <input> → <output>`, the part after the name at most 500
-   *   characters (`…` appended when clipped); attachments as `[attachment: <name>]`; reasoning dropped;
+   * - each tool call an assistant message of its own with `tool` (toolSteps.ts: `describeTool`, `withResult`), its
+   *   `text` the same call as `[tool <name>] <input> → <output>`, at most 500 characters after the name; local media
+   *   shown and other attachments named (`mediaMarkdown`); reasoning dropped;
    * - `activity` = the session's updatedAt / messageCount as seen by this read (same measure as discovery);
    * - never writes the source (read a private copy if the source cannot be opened without side effects);
    * - throws HarnessSchemaError when the storage no longer has what it reads, SourceBusyError when the source kept

@@ -3,11 +3,12 @@ import { createReadStream } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { createZstdDecompress } from "node:zlib";
-import type { CanonicalMessage, CanonicalTranscript, DiscoveredSession, SessionFlag } from "../core/types.ts";
+import type { CanonicalMessage, CanonicalTranscript, DiscoveredSession, SessionFlag, ToolStep } from "../core/types.ts";
 import { isActive } from "../core/activity.ts";
 import { createNativeAdapter, type NativeAdapter, type NativeAdapterOptions, type NativeScan } from "./native.ts";
 import { LineTooLongError, entryKind, extractText, isoOrNull, listDir, obj, scanJsonlChunks, str, type ReadOptions } from "./jsonl.ts";
 import { TOOL_TEXT_MAX, cutAt, toolInput, toolLine } from "./flatten.ts";
+import { describeTool, withResult } from "./toolSteps.ts";
 import { CWD_SCAN_MAX_BYTES, CWD_SCAN_MAX_RECORDS, SessionActiveError, type Env } from "./types.ts";
 
 /** Codex home: `CODEX_HOME` from the host environment, else `~/.codex` (T3 AgentSessionScanner.ts:1416-1447). */
@@ -199,7 +200,7 @@ function rolloutChunks(path: string, readOpts: ReadOptions, maxBytes: number): A
 
 // ---------- the message rules (one implementation for discovery and conversion) ----------
 
-interface ToolCall { name: string; input: string; output: string | null }
+interface ToolCall { name: string; input: string; output: string | null; step: ToolStep }
 type SegItem =
   | { k: "event"; text: string; ts: string }
   | { k: "user"; text: string; turn: string | null; ts: string }
@@ -221,11 +222,11 @@ function toolOutput(v: unknown): string {
   return t !== "" ? t : v === undefined ? "" : JSON.stringify(v);
 }
 
-/** A function_call's `arguments` (a JSON string) as the user would recognise it. */
-function argsInput(v: unknown): string {
-  if (typeof v !== "string") return toolInput(v);
+/** A function_call's `arguments`: the value its JSON string holds, else the text as it is. */
+function parseArgs(v: unknown): unknown {
+  if (typeof v !== "string") return v;
   try {
-    return toolInput(JSON.parse(v));
+    return JSON.parse(v);
   } catch {
     return v;
   }
@@ -353,29 +354,33 @@ async function reduceRollout(chunks: AsyncIterable<Buffer>, o: { collect: boolea
         return;
       }
       if (!o.collect) return;
-      const call = (name: string, input: string): void => {
-        const tool: ToolCall = { name: name || "unknown", input: keep(input), output: null };
+      const call = (name: string, args: unknown): void => {
+        const input = typeof args === "string" ? args : toolInput(args);
+        const tool: ToolCall = { name: name || "unknown", input: keep(input), output: null, step: describeTool(name || "unknown", args) };
         const id = str(payload.call_id);
         if (id !== "") calls.set(id, tool);
         seg.push({ k: "tool", tool, ts: lastTs });
       };
       switch (payload.type) {
-        case "function_call": call(str(payload.name), argsInput(payload.arguments)); break;
-        case "custom_tool_call": call(str(payload.name), typeof payload.input === "string" ? payload.input : toolInput(payload.input)); break;
+        case "function_call": call(str(payload.name), parseArgs(payload.arguments)); break;
+        case "custom_tool_call": call(str(payload.name), payload.input); break;
         case "local_shell_call": {
           const cmd = obj(payload.action)?.command;
-          call("shell", Array.isArray(cmd) ? cmd.join(" ") : toolInput(payload.action));
+          call("shell", Array.isArray(cmd) ? cmd.join(" ") : payload.action);
           break;
         }
         case "web_search_call": {
           const q = obj(payload.action)?.query;
-          call("web_search", typeof q === "string" ? q : toolInput(payload.action));
+          call("web_search", typeof q === "string" ? q : payload.action);
           break;
         }
         case "function_call_output":
         case "custom_tool_call_output": {
           const t = calls.get(str(payload.call_id));
-          if (t) t.output = keep(toolOutput(payload.output));
+          if (!t) break;
+          const output = toolOutput(payload.output);
+          t.output = keep(output);
+          t.step = withResult(t.step, output, false);
           break;
         }
         default: break; // reasoning and everything else: dropped
@@ -393,6 +398,7 @@ async function reduceRollout(chunks: AsyncIterable<Buffer>, o: { collect: boolea
       role: m.role,
       text: "tool" in m ? toolLine(m.tool.name, m.tool.input, m.tool.output ?? "(no output)") : m.text,
       timestamp: m.ts,
+      ...("tool" in m ? { tool: m.tool.step } : {}),
     }));
   }
   return r;

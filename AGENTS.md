@@ -83,8 +83,8 @@ and the other agents' folders from the home folder, so `T3SM_HOME` alone still r
 - `src/sources/`: one adapter per agent (`claude`, `codex`, `pi` native; `opencode` convert), `types.ts`
   (`SourceAdapter`, `Env`, adapter errors), `registry.ts`, shared JSONL scanning and discovery cache (`cache.ts`: the
   50 MB ceiling, which drops the oldest entries of a cache it saves and records `evicted` for `status`),
-  `claudeUi.ts` (what a Claude user record shows, as T3 Code's importer reads it), `flatten.ts` (tool calls as text for
-  the convert readers).
+  `claudeUi.ts` (what a Claude user record shows, as T3 Code's importer reads it), `flatten.ts` (tool calls as one line of text),
+  `toolSteps.ts` (a tool call as a step, and a run of steps as the closed section a thread shows).
 - `src/plan/`: `planner.ts` (one action per session), `categories.ts` (where a session goes by its folder: import,
   skip or rehome), `ownership.ts` (which account owns a copy or a project),
   `dedupe.ts` (mirror copies), `report.ts` (`plan.md` and summaries), `html.ts` (`plan --html`, one self-contained page).

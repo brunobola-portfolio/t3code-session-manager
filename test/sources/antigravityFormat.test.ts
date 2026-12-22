@@ -113,7 +113,7 @@ test("render: an unknown type while calls wait is their result (counted); elsewh
   assert.deepEqual([...r.unknownTypes], [["BROWSER_ACTION", 1], ["NEW_THING", 1]]);
 });
 
-test("render: media -> [attachment: name]; ERROR_MESSAGE -> [error]; system, checkpoint, ephemeral and history steps dropped", () => {
+test("render: local media is shown; ERROR_MESSAGE -> a warning note; system, checkpoint, ephemeral and history steps dropped", () => {
   const out = texts(steps(
     { ...user(0, "see this"), media: [{ mimeType: "image/png", uri: "file:///C:/work/demo/shot%201.png" }] },
     { step_index: 1, source: "SYSTEM", type: "SYSTEM_MESSAGE", status: "DONE", created_at: T(1), content: "rules" },
@@ -122,7 +122,19 @@ test("render: media -> [attachment: name]; ERROR_MESSAGE -> [error]; system, che
     { step_index: 4, source: "SYSTEM", type: "CONVERSATION_HISTORY", status: "DONE", created_at: T(4), content: "replay" },
     { step_index: 5, source: "SYSTEM", type: "ERROR_MESSAGE", status: "DONE", created_at: T(5), error: "The model API is overloaded.", content: "" },
   ));
-  assert.deepEqual(out, ["user: see this\n\n[attachment: shot 1.png]", "assistant: [error] The model API is overloaded."]);
+  assert.deepEqual(out, ["user: see this\n\n![shot 1.png](<file:///C:/work/demo/shot%201.png>)", "assistant: > [!WARNING]\n> The model API is overloaded."]);
+});
+
+test("render: each call carries its step; what a step made is shown in the conversation, outside the section", () => {
+  const r = renderSteps(steps(
+    user(0, "draw"),
+    model(1, "", [{ name: "run_command", args: { CommandLine: "make" } }, { name: "generate_image", args: { ImageName: "logo" } }, { name: "view_file", args: { Path: "a.ts" } }]),
+    { ...result(2, "", "RUN_COMMAND"), status: "ERROR", error: "denied" },
+    { ...result(3, "made", "GENERATE_IMAGE"), media: [{ mimeType: "image/png", uri: "file:///C:/b/logo.png" }] },
+  ));
+  assert.deepEqual(r.messages.map((m) => [m.tool?.title ?? m.text, m.tool?.failed ?? null]), [
+    ["draw", null], ["**Ran a command**", true], ["**generate\\_image**", false], ["![logo.png](<file:///C:/b/logo.png>)", null], ["**Read** `a.ts`", false],
+  ]);
 });
 
 test("render: a tool call longer than 500 characters is clipped with …; an only-hidden conversation has no user prompt", () => {

@@ -192,7 +192,7 @@ test("opencode discover: the snapshot lives in <stateDir>/cache/opencode and is 
   assert.deepEqual(readdirSync(tmpdir()).filter(mine), temps0, "its temp snapshot is removed");
 });
 
-test("opencode read: messages in order; text parts joined; tools flattened (500 chars); reasoning, steps and synthetic text dropped; attachments noted", async () => {
+test("opencode read: every part in order, a tool call with its step (500 chars); reasoning, steps and synthetic text dropped; attachments noted", async () => {
   const c = setup();
   const by = new Map((await collect(c.adapter, c.env)).map((s) => [s.nativeId, s]));
   const t = await c.adapter.read(by.get("ses_a")!);
@@ -203,23 +203,28 @@ test("opencode read: messages in order; text parts joined; tools flattened (500 
   assert.equal(t.startedAt, new Date(T0).toISOString());
   assert.deepEqual(t.activity, { updatedAt: new Date(T0 + 40_000).toISOString(), messageCount: 4 }, "read-time activity, same measure as discovery");
   assert.deepEqual(t.messages.map((m) => [m.role, m.timestamp]), [
-    ["user", new Date(T0 + 1000).toISOString()], ["assistant", new Date(T0 + 2000).toISOString()],
-    ["user", new Date(T0 + 30_000).toISOString()], ["assistant", new Date(T0 + 40_000).toISOString()],
+    ["user", new Date(T0 + 1000).toISOString()], ["user", new Date(T0 + 1000).toISOString()],
+    ["assistant", new Date(T0 + 2000).toISOString()], ["assistant", new Date(T0 + 2000).toISOString()],
+    ["user", new Date(T0 + 30_000).toISOString()],
+    ["assistant", new Date(T0 + 40_000).toISOString()], ["assistant", new Date(T0 + 40_000).toISOString()],
   ]);
-  assert.equal(t.messages[0]!.text, "List the files, please.\n\n[attachment: notes.txt]");
-  const [tool, answer] = t.messages[1]!.text.split("\n\n");
+  assert.deepEqual(t.messages.slice(0, 2).map((m) => m.text), ["List the files, please.", "[notes.txt](<file:///C:/work/demo/notes.txt>)"]);
+  const [tool, answer] = [t.messages[2]!.text, t.messages[3]!.text];
   const body = `ls -la → ${TOOL_OUTPUT}`;
   assert.equal(tool, `[tool bash] ${body.slice(0, 500)}…`);
   assert.equal(answer, "There is one file: notas.txt.");
-  assert.ok(!t.messages[1]!.text.includes("I should run ls"), "reasoning dropped");
-  assert.equal(t.messages[2]!.text, "Thanks!", "synthetic text dropped");
-  assert.equal(t.messages[3]!.text, `[tool grep] {"pattern":"TODO","include":"*.ts"} → error: No files found\n\nYou're welcome.`);
+  assert.equal(t.messages[2]!.tool?.code?.text, "ls -la");
+  assert.ok(!t.messages.some((m) => m.text.includes("I should run ls")), "reasoning dropped");
+  assert.equal(t.messages[4]!.text, "Thanks!", "synthetic text dropped");
+  assert.equal(t.messages[5]!.text, `[tool grep] {"pattern":"TODO","include":"*.ts"} → error: No files found`);
+  assert.equal(t.messages[5]!.tool?.failed, true);
+  assert.equal(t.messages[6]!.text, "You're welcome.");
 
   const b = await c.adapter.read(by.get("ses_b")!);
   assert.deepEqual(b.messages.map((m) => m.text), ["Olá: ação, coração, pão 🍞✅", "Tudo certo — ação concluída."]);
 
   const jsonl = toClaudeJsonl(t, { uuid: "00000000-0000-4000-8000-000000000001", cwd: "C:\\work\\demo" });
-  assert.equal(jsonl.text.split("\n").filter(Boolean).length, 5, "converts: provenance + 4 records");
+  assert.equal(jsonl.text.split("\n").filter(Boolean).length, 6, "converts: provenance, title + 4 records");
 });
 
 test("opencode: schema drift -> HarnessSchemaError in lastErrors (never a crash); read() throws it", async () => {

@@ -267,7 +267,7 @@ test("live convert: a synthetic Antigravity conversation (temp root) is discover
     assert.equal(r1.converted, 1);
     assert.equal(r1.imported, 1);
     const text = readFileSync(target, "utf8");
-    assert.ok(text.includes("[tool list_dir] C:/work/demo → notas.txt"), "the tool call and its result are in the converted file");
+    assert.ok(text.includes("**Listed** `C:/work/demo`") && text.includes("Worked through 1 step") && text.includes("notas.txt"), "the tool call and its result are in the converted file");
     assert.ok(text.includes("ação concluída ✅"), "accents and emoji kept");
     assert.ok(!text.includes("hidden reasoning") && !text.includes("ADDITIONAL_METADATA"), "reasoning and injected metadata dropped");
     const check = await connectT3(home, { allowUntested: false });
@@ -449,7 +449,7 @@ test("live convert: a synthetic COMPRESSED Codex rollout (temp CODEX_HOME) is di
     assert.equal(counts.scan, 1, "one wave");
     const first = JSON.parse(readFileSync(target, "utf8").split("\n")[0]!) as { message: { content: string } };
     assert.match(first.message.content, new RegExp(`^Imported from codex session ${id} `));
-    assert.match(readFileSync(target, "utf8"), /\[tool shell\] ls -la → total 8/);
+    assert.match(readFileSync(target, "utf8"), /\*\*Ran a command\*\*[^"]*ls -la[^"]*total 8/);
     assert.doesNotMatch(readFileSync(target, "utf8"), /synthetic reasoning/);
     assert.equal(await sha256File(zst), zstSha, "the compressed rollout is never modified");
 

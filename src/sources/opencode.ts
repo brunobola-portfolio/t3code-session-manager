@@ -36,7 +36,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { CanonicalMessage, CanonicalTranscript, DiscoveredSession, SessionFlag, SourceFile } from "../core/types.ts";
+import type { CanonicalMessage, CanonicalTranscript, DiscoveredSession, SessionFlag, SourceFile, ToolStep } from "../core/types.ts";
 import { publishNoClobber, statSafe } from "../core/fsutil.ts";
 import { stateDir } from "../core/paths.ts";
 import { isActive } from "../core/activity.ts";
@@ -45,6 +45,7 @@ import {
   HarnessSchemaError, SessionActiveError, SourceBusyError, type Availability, type Env, type SourceAdapter,
 } from "./types.ts";
 import { TOOL_TEXT_MAX, clip, toolInput, toolLine } from "./flatten.ts";
+import { describeTool, mediaMarkdown, withResult } from "./toolSteps.ts";
 
 /** Tables and columns read here (OpenCode 1.19.5). Anything missing is schema drift; nothing else is ever copied. */
 export const OPENCODE_REQUIRED: Readonly<Record<"session" | "message" | "part", readonly string[]>> = {
@@ -233,8 +234,8 @@ const isTime = (v: unknown): v is number => typeof v === "number" && Number.isFi
 type Part = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
-/** One part as text, or null when it carries nothing worth keeping (reasoning, step markers, snapshots, ...). */
-function renderPart(p: Part): string | null {
+/** One part as text (a tool call with its step), or null when it carries nothing worth keeping (reasoning, snapshots, ...). */
+function renderPart(p: Part): string | { text: string; tool: ToolStep } | null {
   switch (p.type) {
     case "text":
       if (p.synthetic === true || p.ignored === true) return null;
@@ -244,12 +245,13 @@ function renderPart(p: Part): string | null {
       const output = state.status === "completed" ? str(state.output) ?? ""
         : state.status === "error" ? `error: ${str(state.error) ?? "unknown"}`
         : `(${str(state.status) ?? "unknown"})`;
-      return toolLine(str(p.tool) ?? "unknown", toolInput(state.input), output);
+      const name = str(p.tool) ?? "unknown";
+      return { text: toolLine(name, toolInput(state.input), output), tool: withResult(describeTool(name, state.input), output, state.status === "error") };
     }
     case "file": {
       const url = str(p.url);
       const name = str(p.filename) ?? (url && !url.startsWith("data:") ? basename(url) : null) ?? str(p.mime) ?? "file";
-      return `[attachment: ${name}]`;
+      return url !== null && /^file:/i.test(url) ? mediaMarkdown(url) : `[attachment: ${name}]`;
     }
     case "subtask":
       return `[subtask ${str(p.agent) ?? "agent"}] ${clip(str(p.description) ?? str(p.prompt) ?? "", TOOL_TEXT_MAX)}`;
@@ -273,12 +275,13 @@ function readTranscript(db: DatabaseSync, id: string, now: number): CanonicalTra
   if (!s) throw new Error(`opencode session ${id} not found`);
   if (!isTime(s.time_created) || !isTime(s.time_updated)) throw new HarnessSchemaError("opencode", `opencode: session ${id} has a time that is not a number (OpenCode schema changed; tested with 1.19.5)`);
   if (isActive(s.time_updated, now)) throw new SessionActiveError(`opencode session ${id} was updated ${Math.max(0, Math.round((now - s.time_updated) / 1000))} s ago; it may be in use`);
-  const parts = new Map<string, string[]>();
+  const parts = new Map<string, { text: string; tool?: ToolStep }[]>();
   for (const r of db.prepare(PARTS_OF_SESSION_SQL).all(id) as { message_id: string; data: string }[]) {
     const p = parse(r.data);
-    const text = p ? renderPart(p) : null;
-    if (text === null || text.trim() === "") continue;
-    (parts.get(r.message_id) ?? parts.set(r.message_id, []).get(r.message_id)!).push(text);
+    const x = p ? renderPart(p) : null;
+    const part = typeof x === "string" ? { text: x } : x;
+    if (part === null || part.text.trim() === "") continue;
+    (parts.get(r.message_id) ?? parts.set(r.message_id, []).get(r.message_id)!).push(part);
   }
   const messages: CanonicalMessage[] = [];
   const rows = db.prepare(MESSAGES_OF_SESSION_SQL).all(id) as { id: string; time_created: number; data: string }[];
@@ -288,7 +291,7 @@ function readTranscript(db: DatabaseSync, id: string, now: number): CanonicalTra
     const texts = parts.get(m.id);
     if (!texts) continue; // nothing renderable (a reasoning-only step): no empty bubble
     if (!isTime(m.time_created)) throw new HarnessSchemaError("opencode", `opencode: message ${m.id} of session ${id} has a time that is not a number (OpenCode schema changed; tested with 1.19.5)`);
-    messages.push({ role, text: texts.join("\n\n"), timestamp: iso(m.time_created) });
+    for (const x of texts) messages.push({ role, ...x, timestamp: iso(m.time_created) }); // the writer joins a turn's parts
   }
   return {
     harness: "opencode", nativeId: s.id, cwd: s.directory ?? "", title: s.title, startedAt: iso(s.time_created), messages,

@@ -12,9 +12,10 @@ T3 Code, or with `claude --resume <id>`), not in Antigravity. `t3sm` is the comm
 - Every conversation of the Antigravity desktop app (`~/.gemini/antigravity`), the `agy` CLI
   (`~/.gemini/antigravity-cli`) and the IDE (`~/.gemini/antigravity-ide`) that has a transcript and a folder.
   `GEMINI_HOME` moves `~/.gemini`; `ANTIGRAVITY_DATA_DIR` adds folders (comma-separated).
-- Your requests, the answers, and each tool call with its result, one line each:
-  `[tool <name>] <input> → <output>` (clipped to 500 characters). Pictures you attached become
-  `[attachment: <name>]`.
+- Your requests and the answers. What the agent did between them is one closed section, "Worked through 8 steps": open
+  it for the task list and each command with its result (each cut to 500 characters).
+- Artifacts and pictures. An artifact made for you is linked with its summary, and pictures, recordings and generated
+  images show in the thread. They stay in Antigravity's folder: delete them there and the link stops working.
 - Each conversation goes to the project of its folder, in that project's account (the project-account rules in
   [accounts.md](../accounts.md)), titled as in Antigravity.
 

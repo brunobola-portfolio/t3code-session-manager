@@ -69,7 +69,7 @@ exists but cannot be read counts as installed, so it is reported instead of "not
     session converted earlier and seen later as a plain `.jsonl` is not imported again as a Codex thread. `plan.md`
     lists each one ("already in T3 Code as a Codex thread" / "as a converted Claude thread").
   - What is kept: user and assistant messages, chosen exactly as T3 Code would (its `turn_id` rule for duplicated user
-    messages); tool calls as `[tool <name>] <input> → <output>`, at most 500 characters after the name. Reasoning and
+    messages); tool calls as closed sections ([tool steps](#tool-steps)). Reasoning and
     every other record are left out. The same code reads plain and compressed rollouts.
   - Discovery reads each compressed file once and caches the result (path, size and time); a sub-agent rollout stops
     at its first record. A file larger than 512 MiB once decompressed, or with a single line over 64 MiB, is skipped
@@ -168,8 +168,8 @@ time; no database is committed).
 | part `type` | becomes |
 |---|---|
 | `text` | its `text`; parts with `synthetic: true` (content OpenCode injects, such as file contents) or `ignored: true` are dropped |
-| `tool` | `[tool <tool>] <input> → <output>`, the part after the tool name clipped to 500 characters (`…` appended). `<input>` is the only string argument when there is one (`ls -la`), else compact JSON. `<output>`: `state.output` when completed, `error: <state.error>` on error, `(<status>)` otherwise |
-| `file` | `[attachment: <filename>]` (else the URL's last segment, else the MIME type); the file content is not copied |
+| `tool` | a [tool step](#tool-steps): `state.input`, then `state.output` when completed, `error: <state.error>` on error (a failed step), `(<status>)` otherwise |
+| `file` | a `file:` URL: shown (picture, video) or linked; else `[attachment: <filename>]` (else the URL's last segment, else the MIME type); the file content is not copied |
 | `subtask` | `[subtask <agent>] <description>` (clipped to 500) |
 | `reasoning`, `step-start`, `step-finish`, `snapshot`, `patch`, `compaction`, `retry`, `agent`, unknown | dropped |
 
@@ -245,13 +245,13 @@ a native session with no folder is skipped as `no-cwd`.
 |---|---|
 | `USER_INPUT` | a user message: the text inside `<USER_REQUEST>…</USER_REQUEST>` (the whole content when the tag is missing), without the `<ADDITIONAL_METADATA>` and `<USER_SETTINGS_CHANGE>` blocks |
 | `PLANNER_RESPONSE` (from `MODEL`) | an assistant message: its `content`; `thinking` dropped; each of its `tool_calls` (`[{name, args}]`, no ids) waits for its result |
-| `RUN_COMMAND`, `VIEW_FILE`, `LIST_DIRECTORY`, `GREP_SEARCH`, `SEARCH_WEB`, `CODE_ACTION`, `GENERATE_IMAGE`, `INVOKE_SUBAGENT`, `ASK_QUESTION`, `GENERIC` | the result of the oldest waiting call: `[tool <name>] <args> → <content>` (clipped to 500), `<error>` when `status` is `ERROR`; `Created At:` / `Completed At:` lines removed. With no waiting call: `[tool <type in lower case>] → <content>` |
-| `ERROR_MESSAGE` | an assistant line `[error] <error or content>` |
-| `media` on any step | `[attachment: <file name>]` |
+| `RUN_COMMAND`, `VIEW_FILE`, `LIST_DIRECTORY`, `GREP_SEARCH`, `SEARCH_WEB`, `CODE_ACTION`, `GENERATE_IMAGE`, `INVOKE_SUBAGENT`, `ASK_QUESTION`, `GENERIC` | the result of the oldest waiting call, together a [tool step](#tool-steps); `<error>` when `status` is `ERROR` (a failed step); `Created At:` / `Completed At:` lines removed. With no waiting call: a step named after the type |
+| `ERROR_MESSAGE` | a warning note with the error (or the content) |
+| `media` on any step | a local picture or video is shown and another local file linked, outside the section; anything else is `[attachment: <file name>]` |
 | `CHECKPOINT`, `EPHEMERAL_MESSAGE`, `SYSTEM_MESSAGE`, `CONVERSATION_HISTORY` | dropped |
 | any other type | taken as the result of a waiting call, else dropped; counted and reported once |
 
-A user prompt, a checkpoint or an error ends the wait: calls still without a result are written without `→`.
+A user prompt, a checkpoint or an error ends the wait: calls still without a result are steps without an output.
 
 ### Discovery
 
@@ -267,6 +267,22 @@ A user prompt, a checkpoint or an error ends the wait: calls still without a res
 
 As for OpenCode: `uuid = uuidV5("antigravity:<conversation id>")` in the project's account, then the usual import waves.
 
+## Tool steps
+
+T3 Code's importer keeps only the text of a message: a native `tool_use` block is dropped (`AgentSessionScanner.ts`,
+`isTextContentBlock`, read on `0.1.17-nightly.20261216.6339`). It renders that text as Markdown, so
+`src/sources/toolSteps.ts` writes each run of consecutive tool calls as one closed `<details>` section:
+
+- the summary counts the steps, and those that failed (`Worked through 8 steps · 1 failed`);
+- the task list once, in its last state, as a checklist;
+- one line per step in plain words (Ran a command, Read, Listed, Searched, Wrote, Edited, else the tool's own name), then
+  its input and its output in code blocks, each cut to 500 characters. A file that was read or written is named, never
+  copied; an edit is a diff;
+- a document the agent marked as made for the user (Antigravity's `UserFacing` artifacts) is linked with its summary at
+  the end of its turn, unless the answer already links it.
+
+The words are English in every language: a second conversion of the same conversation must give the same bytes.
+
 ## Adding a convert harness
 
 The full guide, with the `SourceAdapter` interface, fixture rules and a worked example, is
@@ -277,15 +293,15 @@ implementation):
    (`src/sources/registry.ts`). Planner and apply decide convert vs native per session through
    `isConvertSession(s)`: the session's own `mode` when it has one (Codex compressed rollouts carry `mode: "convert"`
    from a native adapter that also has `read()`), else `isConvertHarness(id)`. Add the id to `HarnessId` in
-   `src/core/types.ts`. Tool calls are flattened with `src/sources/flatten.ts`.
+   `src/core/types.ts`. Tool calls are described with `src/sources/toolSteps.ts`.
 2. **Never write the source.** If it cannot be read without side effects (SQLite in WAL mode, lock files), read a
    private copy that keeps only what you read, owner-only, cleaned in `finally` and swept on entry.
 3. **`discover`**: one `DiscoveredSession` per conversation with `cwd`, `startedAt`/`updatedAt` (per-session activity),
    `messageCount` (the same measure `read()` reports), flags `subagent` / `no-cwd` / `only-hidden` / `active`; problems
    go to `lastErrors`, never thrown. Sessions with nothing to convert are not listed.
 4. **`read`** honours the contract documented on `SourceAdapter.read` (`src/sources/types.ts`): conversation order,
-   roles `user` | `assistant`, ISO-8601 timestamps, tools flattened `[tool <name>] <input> → <output>` (≤ 500 chars),
-   attachments `[attachment: <name>]`, reasoning dropped, `activity` filled, `HarnessSchemaError` on drift,
+   roles `user` | `assistant`, ISO-8601 timestamps, each tool call with its `tool` step,
+   media through `mediaMarkdown`, reasoning dropped, `activity` filled, `HarnessSchemaError` on drift,
    `SourceBusyError` / `SessionActiveError` to defer.
 5. **`availability`** (`absent` / `ok` / `{drift}` / `{unreadable}`) so `doctor` can warn; read-only envs leave no
    persistent state.

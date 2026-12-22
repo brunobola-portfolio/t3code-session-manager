@@ -15,13 +15,18 @@
 // - Consecutive same-role messages are MERGED into one record (blank line between). S3 shows consecutive user records
 //   work (the loader joins them, §4), but consecutive assistant records were never tested; merging keeps the
 //   user/assistant alternation the API expects for both roles and costs nothing in T3 (one bubble per turn).
-// - Tool calls and attachments arrive already flattened into text by the source adapter.
+// - Runs of tool calls (`CanonicalMessage.tool`) are one closed section (src/sources/toolSteps.ts); other text and
+//   attachments arrive as text from the source adapter.
+// - After the provenance, an `ai-title` record (Claude Code's own, no uuid, outside the chain) when the conversation has
+//   a title of its own: T3 Code names the thread with it instead of the first prompt.
 
 import { open } from "node:fs/promises";
-import type { CanonicalMessage, CanonicalTranscript, HarnessId } from "../core/types.ts";
+import type { CanonicalTranscript, HarnessId, ToolStep } from "../core/types.ts";
 import { isUuid, uuidV5 } from "../core/uuid.ts";
 import { hasConverter } from "../sources/registry.ts";
 import { cutAt } from "../sources/flatten.ts";
+import { artifactLinks, renderToolSteps } from "../sources/toolSteps.ts";
+import { isTechnicalTitle } from "../organize/titles.ts";
 
 /** Default history budget: the size above which a native transcript is flagged `over-32mib` (truncated-over-32mib). */
 export const DEFAULT_MAX_HISTORY_BYTES = 32 * 1024 * 1024;
@@ -39,7 +44,7 @@ export interface ClaudeJsonlOptions {
   maxHistoryBytes?: number;
 }
 
-interface Turn { role: "user" | "assistant"; text: string; ms: number }
+interface Turn { role: "user" | "assistant"; text: string; ms: number; steps?: ToolStep[] }
 
 function provenanceText(t: CanonicalTranscript, omitted: number): string {
   const base = `Imported from ${t.harness} session ${t.nativeId} (started ${t.startedAt}) by t3code-session-manager.`;
@@ -49,16 +54,38 @@ function provenanceText(t: CanonicalTranscript, omitted: number): string {
 /** Each message's time in ms: its own timestamp, or startedAt + index ms when it is not a valid date. */
 function turns(t: CanonicalTranscript, base: number): Turn[] {
   const out: Turn[] = [];
-  t.messages.forEach((m: CanonicalMessage, i) => {
+  // Runs of tool calls first: each becomes one message, at the time of its last call.
+  const parts: Turn[] = [];
+  let run: ToolStep[] = [];
+  const endRun = (): void => {
+    if (run.length > 0) Object.assign(parts[parts.length - 1]!, { text: renderToolSteps(run), steps: run });
+    run = [];
+  };
+  t.messages.forEach((m, i) => {
     const own = Date.parse(m.timestamp);
     const ms = Number.isFinite(own) ? own : base + i;
+    if (m.tool && run.length > 0) parts[parts.length - 1]!.ms = Math.max(parts[parts.length - 1]!.ms, ms);
+    else {
+      endRun();
+      parts.push({ role: m.role, text: m.text, ms });
+    }
+    if (m.tool) run.push(m.tool);
+  });
+  endRun();
+  for (const m of parts) {
+    const ms = m.ms;
     const text = m.text.trim() === "" ? "" : m.text;
     const prev = out[out.length - 1];
     if (prev && prev.role === m.role) {
       prev.text = [prev.text, text].filter((x) => x !== "").join("\n\n");
       prev.ms = Math.max(prev.ms, ms);
-    } else out.push({ role: m.role, text, ms });
-  });
+      prev.steps = [...(prev.steps ?? []), ...(m.steps ?? [])];
+    } else out.push({ role: m.role, text, ms, steps: m.steps ?? [] });
+  }
+  for (const x of out) {
+    const made = artifactLinks(x.steps ?? [], x.text);
+    if (made !== "") x.text += `\n\n${made}`;
+  }
   return out;
 }
 
@@ -72,6 +99,16 @@ function record(
     ? { parentUuid: parent, type: role, isMeta: true, message, uuid, timestamp: new Date(ms).toISOString(), cwd: o.cwd, sessionId: o.uuid }
     : { parentUuid: parent, type: role, message, uuid, timestamp: new Date(ms).toISOString(), cwd: o.cwd, sessionId: o.uuid };
   return { line: JSON.stringify(r) + "\n", uuid };
+}
+
+/** The names OpenCode gives a session before it has one. */
+const PLACEHOLDER_TITLE_RE = /^(?:New|Child) session - \d{4}-/;
+
+/** The `ai-title` line, or "" when the conversation has no title worth showing. */
+function titleLine(title: string | null, sessionId: string): string {
+  const aiTitle = (title ?? "").replace(/\s+/g, " ").trim();
+  if (isTechnicalTitle(aiTitle) || PLACEHOLDER_TITLE_RE.test(aiTitle)) return "";
+  return JSON.stringify({ type: "ai-title", aiTitle: cutAt(aiTitle, 200), sessionId }) + "\n";
 }
 
 /**
@@ -89,12 +126,14 @@ export function toClaudeJsonl(t: CanonicalTranscript, o: ClaudeJsonlOptions): { 
   const all = turns(t, base);
   const provMs = all.length > 0 ? Math.min(base, all[0]!.ms) : base;
 
+  const named = titleLine(t.title, o.uuid);
+
   const render = (kept: Turn[], omitted: number): string => {
     let parent: string | null = null;
     let last = provMs;
     let out = "";
     const p = record(0, null, "user", provenanceText(t, omitted), provMs, o, true);
-    out += p.line;
+    out += p.line + named;
     parent = p.uuid;
     kept.forEach((m, k) => {
       last = Math.max(m.ms, last + 1);
@@ -114,7 +153,7 @@ export function toClaudeJsonl(t: CanonicalTranscript, o: ClaudeJsonlOptions): { 
   const firstUser = all.findIndex((m) => m.role === "user");
   const head = firstUser >= 0 ? [{ ...all[firstUser]! }] : [];
   // The provenance's length depends on the omitted count; reserve the longest it can be.
-  let budget = max - Buffer.byteLength(record(0, null, "user", provenanceText(t, all.length), provMs, o, true).line, "utf8");
+  let budget = max - Buffer.byteLength(record(0, null, "user", provenanceText(t, all.length), provMs, o, true).line + named, "utf8");
   if (head.length > 0 && size(head[0]!, 0) > budget) {
     // The first user message alone does not fit: keep the longest prefix that does, marked as clipped.
     const full = head[0]!.text;

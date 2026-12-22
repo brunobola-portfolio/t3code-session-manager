@@ -6,7 +6,9 @@
 // order, so both are merged by `step_index`: the full file wins, and inside one file the last line of an index wins.
 
 import type { CanonicalMessage } from "../core/types.ts";
+import type { ToolStep } from "../core/types.ts";
 import { TOOL_TEXT_MAX, clip, toolInput, toolLine } from "./flatten.ts";
+import { describeTool, errorNote, mediaMarkdown, withResult } from "./toolSteps.ts";
 
 export interface AgStep {
   /** `step_index`, or -1 when the line has none (kept after the indexed steps, in file order). */
@@ -161,15 +163,6 @@ function stripTimes(text: string): string {
   return text.replace(/^(?:(?:Created|Completed) At:[^\n]*\n?)+/, "").trim();
 }
 
-const attachmentName = (uri: string): string => {
-  const last = uri.split(/[/\\]/).filter(Boolean).pop() ?? uri;
-  try {
-    return decodeURIComponent(last);
-  } catch {
-    return last;
-  }
-};
-
 export interface Rendered {
   messages: CanonicalMessage[];
   /** User prompts with text after unwrapping (0: an only-hidden conversation). */
@@ -191,25 +184,29 @@ export function renderSteps(steps: readonly AgStep[], fallbackTime: string = new
   const unknownTypes = new Map<string, number>();
   let userPrompts = 0;
   let orphanResults = 0;
-  let pending: { name: string; input: string; at: string }[] = [];
+  let pending: { name: string; input: string; step: ToolStep; at: string }[] = [];
 
   const push = (role: CanonicalMessage["role"], text: string, at: string): void => {
     if (text.trim() !== "") messages.push({ role, text, timestamp: at });
   };
+  const pushTool = (text: string, tool: ToolStep, at: string): void => void messages.push({ role: "assistant", text, timestamp: at, tool });
   const flush = (): void => {
-    for (const c of pending) push("assistant", `[tool ${c.name}] ${clip(c.input, TOOL_TEXT_MAX)}`.trimEnd(), c.at);
+    for (const c of pending) pushTool(`[tool ${c.name}] ${clip(c.input, TOOL_TEXT_MAX)}`.trimEnd(), c.step, c.at);
     pending = [];
   };
   const withMedia = (text: string, s: AgStep): string =>
-    [text, ...s.media.map((u) => `[attachment: ${attachmentName(u)}]`)].filter((t) => t !== "").join("\n\n");
+    [text, ...s.media.map(mediaMarkdown)].filter((t) => t !== "").join("\n\n");
   const result = (s: AgStep, at: string): void => {
-    const out = s.status === "ERROR" ? (s.error ?? "").trim() || stripTimes(s.content ?? "") : stripTimes(s.content ?? "");
+    const failed = s.status === "ERROR";
+    const out = failed ? (s.error ?? "").trim() || stripTimes(s.content ?? "") : stripTimes(s.content ?? "");
     const call = pending.shift();
-    if (call) push("assistant", withMedia(toolLine(call.name, call.input, out), s), at);
+    if (call) pushTool(toolLine(call.name, call.input, out), withResult(call.step, out, failed), at);
     else {
       orphanResults++;
-      push("assistant", withMedia(`[tool ${s.type.toLowerCase()}] ${clip(`→ ${out}`, TOOL_TEXT_MAX)}`, s), at);
+      const name = s.type.toLowerCase();
+      pushTool(`[tool ${name}] ${clip(`→ ${out}`, TOOL_TEXT_MAX)}`, withResult(describeTool(name, {}), out, failed), at);
     }
+    push("assistant", withMedia("", s), at); // what the step made is shown in the conversation, not inside the section
   };
 
   for (const s of steps) {
@@ -224,13 +221,13 @@ export function renderSteps(steps: readonly AgStep[], fallbackTime: string = new
       if (s.source !== "MODEL") continue;
       flush();
       push("assistant", withMedia((s.content ?? "").trim(), s), at);
-      pending = s.toolCalls.map((c) => ({ name: c.name, input: toolInput(c.args), at }));
+      pending = s.toolCalls.map((c) => ({ name: c.name, input: toolInput(c.args), step: describeTool(c.name, c.args), at }));
     } else if (TOOL_RESULT_TYPES.has(s.type)) {
       result(s, at);
     } else if (s.type === "ERROR_MESSAGE") {
       flush();
       const text = (s.error ?? "").trim() || (s.content ?? "").trim();
-      if (text !== "") push("assistant", `[error] ${text}`, at);
+      if (text !== "") push("assistant", errorNote(text), at);
     } else if (s.type === "CHECKPOINT") {
       flush();
     } else if (DROPPED_TYPES.has(s.type)) {

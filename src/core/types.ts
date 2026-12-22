@@ -40,7 +40,27 @@ export interface DiscoveredSession {
   /** Claude only: the T3 thread id from the `Thread: <uuid>` handoff message T3 writes into sessions it starts. */
   t3ThreadId?: string;
 }
-export interface CanonicalMessage { role: "user" | "assistant"; text: string; timestamp: string }
+/** One tool call as a thread shows it (src/sources/toolSteps.ts describes and renders it). */
+export interface ToolStep {
+  /** The step's line, already Markdown. */
+  title: string;
+  code: { lang: string; text: string } | null;
+  output: string | null;
+  failed: boolean;
+  /** The output says nothing the line does not (a file's text, "OK"): shown only when the step failed. */
+  quiet: boolean;
+  /** Not a step: the task list as it was then. */
+  tasks?: { title: string; done: boolean }[];
+  /** Not a step: what the agent said it was doing. */
+  focus?: string;
+  /** A document made for the user. */
+  artifact?: { name: string; url: string; summary: string };
+}
+export interface CanonicalMessage {
+  role: "user" | "assistant"; text: string; timestamp: string;
+  /** A tool call: the writer renders runs of these as one section; `text` is then the same call on one plain line. */
+  tool?: ToolStep;
+}
 export interface CanonicalTranscript {
   harness: HarnessId; nativeId: string; cwd: string; title: string | null;
   startedAt: string; messages: CanonicalMessage[];
@@ -105,7 +125,8 @@ export interface Plan {
   version: 1; runId: string; createdAt: string; t3Version: string;
   instancesToCreate: InstanceSpec[]; projectsToCreate: ProjectSpec[];
   projectAccounts: { root: string; accountId: string; source: AccountSource }[];
-  projectDefaults: { root: string; instanceId: string }[];
+  /** `from`: a project T3 Code already has, and the account it opened new threads with (null: none was set). */
+  projectDefaults: { root: string; instanceId: string; from?: string | null }[];
   mirrorCopies: { path: string; nativeId: string; keptPath: string; relation: "identical" | "prefix" }[];
   items: PlanItem[];
   /** Human-readable warnings for the report (archived project reused, per-source T3 cap exceeded, instance id clash). */

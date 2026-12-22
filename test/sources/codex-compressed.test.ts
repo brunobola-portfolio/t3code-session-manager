@@ -110,6 +110,7 @@ test("read(): canonical transcript with T3's message rules, tool calls flattened
   const shell = t.messages[2]!.text;
   assert.equal(shell.length, "[tool shell] ".length + 500 + 1, "the part after the name is clipped to 500 characters, … appended");
   assert.ok(shell.endsWith("…"));
+  assert.deepEqual(t.messages.map((m) => m.tool?.title ?? null), [null, "**Edited files**", "**Ran a command**", null, null, null]);
   assert.ok(!t.messages.some((m) => m.text.includes("secret reasoning")));
   assert.ok(!t.messages.some((m) => m.text.includes("environment_context") || m.text.includes("synthetic rules")));
 });

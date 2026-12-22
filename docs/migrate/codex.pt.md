@@ -17,7 +17,7 @@
   Codex nunca são alterados), converte a conversa num transcript do Claude Code na conta do respetivo projeto e
   importa-a como uma **thread do Claude**: responder-lhe continua a conversa no Claude Code, na conta do projeto, com a
   conversa do Codex como histórico; a sessão do Codex fica como está. Fica: as mensagens do utilizador e do
-  assistente que o T3 Code mostraria, e as chamadas a ferramentas como resumos de uma linha (`[tool shell] ls -la → …`);
+  assistente que o T3 Code mostraria, e as chamadas a ferramentas em secções fechadas que podes abrir;
   o raciocínio fica de fora. Verificado com fixtures, descoberta só em leitura de ficheiros comprimidos reais e uma
   sessão comprimida sintética convertida e importada ao vivo. Para as deixar de fora, põe
   `"codex": { "convertCompressed": false }` no `config.json` ([configuration.md](../configuration.md)).

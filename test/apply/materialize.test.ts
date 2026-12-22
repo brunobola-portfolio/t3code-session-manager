@@ -458,7 +458,7 @@ test("integration: a compressed Codex rollout is discovered, planned convert-imp
   assert.deepEqual(r.written, [it.action.targetFile]);
   const lines = readFileSync(it.action.targetFile, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { message: { content: unknown } });
   assert.match(lines[0]!.message.content as string, new RegExp(`^Imported from codex session ${id} `));
-  assert.deepEqual(lines.slice(1).map((l) => l.message.content), ["synthetic question", [{ type: "text", text: "[tool shell] ls → a.txt\n\none file" }]]);
+  assert.deepEqual(lines.slice(1).map((l) => l.message.content), ["synthetic question", [{ type: "text", text: "<details>\n<summary>Worked through 1 step</summary>\n\n**Ran a command**\n\n```sh\nls\n```\n\n```text\na.txt\n```\n\n</details>\n\none file" }]]);
   assert.deepEqual(readFileSync(zst), zstBefore, "the Codex file is never modified");
   assert.ok(Math.abs(statSync(zst).mtimeMs - old * 1000) <= 2, "nor its time");
 
