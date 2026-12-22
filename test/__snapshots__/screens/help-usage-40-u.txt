@@ -45,8 +45,8 @@ Keep in sync
     Bring sessions continued in a
     terminal into T3 Code
   t3sm recover <id>
-    Bring back a conversation started in
-    T3 Code whose thread is gone
+    Bring back a conversation whose
+    thread is gone or was undone
   t3sm recover --deleted
     List the conversations you started
     in T3 Code and deleted (read-only)

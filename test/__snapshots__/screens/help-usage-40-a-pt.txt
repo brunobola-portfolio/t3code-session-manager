@@ -45,8 +45,8 @@ Manter sincronizado
     Traz para o T3 Code as sessões
     continuadas num terminal
   t3sm recover <id>
-    Traz de volta uma conversa começada
-    no T3 Code cuja thread desapareceu
+    Traz de volta uma conversa apagada
+    ou desfeita
   t3sm recover --deleted
     Lista as conversas que começaste no
     T3 Code e apagaste (só leitura)
