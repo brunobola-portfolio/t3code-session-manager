@@ -2,7 +2,8 @@
 
 ## O que quer dizer
 
-O T3 Code não consegue ler algumas sessões tal como estão: as do OpenCode e as do Codex que o Codex comprimiu. O t3sm
+O T3 Code não consegue ler algumas sessões tal como estão: as do OpenCode, as do Antigravity e as do Codex que o
+Codex comprimiu. O t3sm
 escreve uma cópia de cada uma como conversa do Claude, ao lado das outras da conta, e o T3 Code importa essa cópia.
 Os teus ficheiros originais nunca mudam.
 
@@ -14,6 +15,13 @@ Os teus ficheiros originais nunca mudam.
 - A cópia não pôde ser escrita (disco cheio, sem permissão), ou já lá está um ficheiro com o mesmo nome: liberta
   espaço, ou tira esse ficheiro de lá.
 - A pasta de destino não pode ser usada (uma pasta temporária ou do sistema): escolhe uma no `t3sm start`.
+
+## Conversas do Antigravity que não aparecem
+
+- As conversas de antes do agy 1.0.4 (junho de 2026) só existem num ficheiro `.pb` cifrado. Ninguém fora da Google as
+  consegue ler, por isso o t3sm conta-as e deixa-as de fora (o `t3sm scan` mostra quantas são).
+- Uma conversa sem pasta (o índice do Antigravity falta ou não tem pasta para ela) fica de fora como `no-cwd`. Abre-a
+  uma vez num Antigravity atual, com uma pasta, e faz o plano outra vez.
 
 ## O que fazer
 

@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="t3sm: every agent session, in T3 Code, under the right Claude subscription">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="340" viewBox="0 0 1280 340" role="img" aria-label="t3sm: every agent session, in T3 Code, under the right Claude subscription">
   <title>t3sm: every agent session, in T3 Code, under the right Claude subscription</title>
-  <rect width="1280" height="320" rx="14" fill="#11151C"/>
-  <rect x="0.5" y="0.5" width="1279" height="319" rx="14" fill="none" stroke="#283140"/>
+  <rect width="1280" height="340" rx="14" fill="#11151C"/>
+  <rect x="0.5" y="0.5" width="1279" height="339" rx="14" fill="none" stroke="#283140"/>
   <text x="64" y="98" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="76" font-weight="800" fill="#E8EBF1" letter-spacing="-2">t3sm</text>
   <text x="66" y="128" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="17" fill="#8D96A9">t3code-session-manager</text>
   <text x="66" y="174" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="25" fill="#9CA5B7">Every agent session, in T3 Code,</text>
@@ -17,26 +17,30 @@
   <text x="398" y="263.76" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="16" font-weight="600" fill="#0E1220">t3sm apply</text>
   <text x="66" y="302" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" fill="#8D96A9">Reviewed before it writes. Journaled. Reversible.</text>
   <path d="M794,52 C838,52 824,113 862,113" fill="none" stroke="#EFA25A" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
-  <path d="M794,104 C838,104 824,139 862,139" fill="none" stroke="#AC8BF5" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
-  <path d="M794,156 C838,156 824,191 862,191" fill="none" stroke="#4CC3D1" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
-  <path d="M794,208 C838,208 824,217 862,217" fill="none" stroke="#E7799D" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
-  <path d="M794,260 C838,260 824,243 862,243" fill="none" stroke="#7FA5F5" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+  <path d="M794,100 C838,100 824,139 862,139" fill="none" stroke="#AC8BF5" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+  <path d="M794,148 C838,148 824,191 862,191" fill="none" stroke="#4CC3D1" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+  <path d="M794,196 C838,196 824,217 862,217" fill="none" stroke="#E7799D" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+  <path d="M794,244 C838,244 824,243 862,243" fill="none" stroke="#7FA5F5" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+  <path d="M794,292 C838,292 824,283 862,283" fill="none" stroke="#AFD46A" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
   <rect x="588" y="34" width="206" height="36" rx="18" fill="#181E28" stroke="#283140"/>
   <circle cx="608" cy="52" r="5" fill="#EFA25A"/>
   <text x="622" y="57.4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="#E8EBF1">Claude Code · Personal</text>
-  <rect x="588" y="86" width="206" height="36" rx="18" fill="#181E28" stroke="#283140"/>
-  <circle cx="608" cy="104" r="5" fill="#AC8BF5"/>
-  <text x="622" y="109.4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="#E8EBF1">Claude Code · Work</text>
-  <rect x="588" y="138" width="206" height="36" rx="18" fill="#181E28" stroke="#283140"/>
-  <circle cx="608" cy="156" r="5" fill="#4CC3D1"/>
-  <text x="622" y="161.4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="#E8EBF1">Codex CLI</text>
-  <rect x="588" y="190" width="206" height="36" rx="18" fill="#181E28" stroke="#283140"/>
-  <circle cx="608" cy="208" r="5" fill="#E7799D"/>
-  <text x="622" y="213.4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="#E8EBF1">Pi</text>
-  <rect x="588" y="242" width="206" height="36" rx="18" fill="#181E28" stroke="#283140"/>
-  <circle cx="608" cy="260" r="5" fill="#7FA5F5"/>
-  <text x="622" y="265.4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="#E8EBF1">OpenCode</text>
-  <rect x="868" y="24" width="356" height="258" rx="12" fill="#181E28" stroke="#283140"/>
+  <rect x="588" y="82" width="206" height="36" rx="18" fill="#181E28" stroke="#283140"/>
+  <circle cx="608" cy="100" r="5" fill="#AC8BF5"/>
+  <text x="622" y="105.4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="#E8EBF1">Claude Code · Work</text>
+  <rect x="588" y="130" width="206" height="36" rx="18" fill="#181E28" stroke="#283140"/>
+  <circle cx="608" cy="148" r="5" fill="#4CC3D1"/>
+  <text x="622" y="153.4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="#E8EBF1">Codex CLI</text>
+  <rect x="588" y="178" width="206" height="36" rx="18" fill="#181E28" stroke="#283140"/>
+  <circle cx="608" cy="196" r="5" fill="#E7799D"/>
+  <text x="622" y="201.4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="#E8EBF1">Pi</text>
+  <rect x="588" y="226" width="206" height="36" rx="18" fill="#181E28" stroke="#283140"/>
+  <circle cx="608" cy="244" r="5" fill="#7FA5F5"/>
+  <text x="622" y="249.4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="#E8EBF1">OpenCode</text>
+  <rect x="588" y="274" width="206" height="36" rx="18" fill="#181E28" stroke="#283140"/>
+  <circle cx="608" cy="292" r="5" fill="#AFD46A"/>
+  <text x="622" y="297.4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="#E8EBF1">Antigravity</text>
+  <rect x="868" y="24" width="356" height="298" rx="12" fill="#181E28" stroke="#283140"/>
   <path d="M868,60 h356" stroke="#283140"/>
   <circle cx="886" cy="42" r="5" fill="#283140"/><circle cx="902" cy="42" r="5" fill="#283140"/><circle cx="918" cy="42" r="5" fill="#283140"/>
   <text x="1046" y="47" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="middle" fill="#8D96A9">T3 Code</text>
@@ -60,4 +64,8 @@
   <rect x="1165" y="232" width="45" height="22" rx="11" fill="#2C2347"/>
   <text x="1187.5" y="247.32" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="700" text-anchor="middle" fill="#AC8BF5">Work</text>
   <text x="910" y="264.03999999999996" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#8D96A9">from OpenCode</text>
+  <text x="910" y="288.04" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" fill="#E8EBF1">Port the release script</text>
+  <rect x="1165" y="272" width="45" height="22" rx="11" fill="#2C2347"/>
+  <text x="1187.5" y="287.32" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="700" text-anchor="middle" fill="#AC8BF5">Work</text>
+  <text x="910" y="304.04" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#8D96A9">from Antigravity</text>
 </svg>

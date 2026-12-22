@@ -2,7 +2,8 @@
 
 ## What it means
 
-T3 Code cannot read some sessions as they are: OpenCode sessions, and Codex sessions that Codex compressed. t3sm
+T3 Code cannot read some sessions as they are: OpenCode and Antigravity sessions, and Codex sessions that Codex
+compressed. t3sm
 writes a copy of each as a Claude conversation next to the account's other ones, then T3 Code imports that copy. Your
 original files are never changed.
 
@@ -13,6 +14,13 @@ original files are never changed.
 - The copy could not be written (disk full, no permission), or a file with the same name is already there: free some
   space, or move that file away.
 - The destination folder cannot be used (a temporary or system folder): pick one in `t3sm start`.
+
+## Antigravity conversations that are not listed
+
+- Conversations from before agy 1.0.4 (June 2026) are kept only in an encrypted `.pb` file. Nobody outside Google can
+  read them, so t3sm counts them and leaves them out (`t3sm scan` shows the count).
+- A conversation with no folder (Antigravity's index is missing or has none for it) is skipped as `no-cwd`. Open it
+  once in a current Antigravity with a folder, then plan again.
 
 ## What to do
 

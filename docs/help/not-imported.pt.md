@@ -41,7 +41,7 @@ O `t3sm status` indica-o em Bom saber, com cada cópia pela sua pasta e pela ses
 em `refusedCopies`.
 
 - **O que conta.** Uma cópia que o t3sm escreveu nos últimos 30 dias e para a qual o T3 Code não tem nenhuma
-  conversa: uma sessão de outro agente convertida para o T3 Code (do OpenCode, ou uma sessão comprimida do Codex),
+  conversa: uma sessão de outro agente convertida para o T3 Code (do OpenCode, do Antigravity, ou uma sessão comprimida do Codex),
   uma cópia de uma conversa de uma pasta que o T3 Code recusa, ou uma cópia de uma conversa que começaste no T3 Code
   e lá apagaste, trazida de volta depois do teu sim (`t3sm help orphaned`). Uma cópia que o t3sm escreveu mas que
   nunca pediu ao T3 Code para importar (uma execução que parou a meio) também aparece; o `t3sm apply` volta a

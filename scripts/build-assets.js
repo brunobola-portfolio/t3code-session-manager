@@ -28,7 +28,7 @@ const THEMES = {
     bg: "#F7F7F4", panel: "#FFFFFF", line: "#E1E4EA", ink: "#161B26", muted: "#565E71", dim: "#646C80", faint: "#A6ADBB",
     accent: "#3451D1", accentSoft: "#E9EDFD", accentInk: "#FFFFFF",
     personal: "#B8641A", personalSoft: "#FBEEDF", work: "#6A42C9", workSoft: "#EFE8FC",
-    src3: "#1B8796", src4: "#B23A62", src5: "#3D6FD9",
+    src3: "#1B8796", src4: "#B23A62", src5: "#3D6FD9", src6: "#5E7A16",
     ok: "#23875A", warn: "#A87300", err: "#C23B3B",
     term: "#FFFFFF", termBar: "#EEF0F4", termInk: "#1D2433", termDim: "#6A7285", termPrompt: "#3451D1", termGood: "#23875A",
   },
@@ -36,7 +36,7 @@ const THEMES = {
     bg: "#11151C", panel: "#181E28", line: "#283140", ink: "#E8EBF1", muted: "#9CA5B7", dim: "#8D96A9", faint: "#566079",
     accent: "#7D94FF", accentSoft: "#202A47", accentInk: "#0E1220",
     personal: "#EFA25A", personalSoft: "#3A2918", work: "#AC8BF5", workSoft: "#2C2347",
-    src3: "#4CC3D1", src4: "#E7799D", src5: "#7FA5F5",
+    src3: "#4CC3D1", src4: "#E7799D", src5: "#7FA5F5", src6: "#AFD46A",
     ok: "#5CCB8F", warn: "#F0C25A", err: "#F07B7B",
     term: "#0C1016", termBar: "#161C26", termInk: "#E3E7EE", termDim: "#8B94A7", termPrompt: "#8EA2FF", termGood: "#6BD69B",
   },
@@ -82,10 +82,11 @@ const SOURCES = [
   { label: "Codex CLI", color: "src3" },
   { label: "Pi", color: "src4" },
   { label: "OpenCode", color: "src5" },
+  { label: "Antigravity", color: "src6" },
 ];
 const THREADS = [
   { project: "demo", rows: [["Add a dark mode toggle", "personal"], ["Fix the missing icon warning", "personal"]] },
-  { project: "api", rows: [["Fix the flaky export test", "work"], ["Rotate the staging signing key", "work"], ["Refactor the CLI parser", "work", "from OpenCode"]] },
+  { project: "api", rows: [["Fix the flaky export test", "work"], ["Rotate the staging signing key", "work"], ["Refactor the CLI parser", "work", "from OpenCode"], ["Port the release script", "work", "from Antigravity"]] },
 ];
 const ACCOUNT_LABEL = { personal: "Personal", work: "Work" };
 
@@ -170,11 +171,11 @@ const PITCH = ["Every agent session, in T3 Code,", "under the right Claude subsc
 
 /** Compact, so the README's Quick start stays on the first screen. */
 function hero(t) {
-  const W = 1280; const H = 320;
+  const W = 1280; const H = 340;
   const chipX = 588; const chipW = 206; const winX = 868; const winW = 356; const winY = 24;
-  const ys = SOURCES.map((_, i) => 34 + i * 52);
+  const ys = SOURCES.map((_, i) => 34 + i * 48);
   const win = t3Window(t, winX, winY, winW, { rowH: 26, headH: 26 });
-  const targets = [113, 139, 191, 217, 243]; // the five thread rows of the window above
+  const targets = [113, 139, 191, 217, 243, 283]; // the six thread rows of the window above
   let chips = "";
   let curves = "";
   SOURCES.forEach((s, i) => {
@@ -485,7 +486,7 @@ const STATUS = [
 
 function social(t) {
   const W = 1280; const H = 640;
-  const win = t3Window(t, 820, 120, 400, { size: 16, rowH: 38, headH: 36 });
+  const win = t3Window(t, 820, 56, 400, { size: 16, rowH: 38, headH: 36 });
   let x = 64;
   const chips = STATUS.map(([name, state, c]) => {
     const label = `${name} · ${state}`;

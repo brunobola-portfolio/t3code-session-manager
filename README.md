@@ -2,7 +2,7 @@
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="docs/assets/hero-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
-  <img alt="t3sm: five sources (Claude Code with a Personal and a Work account, Codex CLI, Pi, OpenCode) flow into a T3 Code window whose threads are grouped by project and tagged Personal or Work. Under the title: t3sm doctor, then t3sm plan, then t3sm apply; reviewed before it writes, journaled, reversible." src="docs/assets/hero-light.svg" width="100%">
+  <img alt="t3sm: six sources (Claude Code with a Personal and a Work account, Codex CLI, Pi, OpenCode, Antigravity) flow into a T3 Code window whose threads are grouped by project and tagged Personal or Work. Under the title: t3sm doctor, then t3sm plan, then t3sm apply; reviewed before it writes, journaled, reversible." src="docs/assets/hero-light.svg" width="100%">
 </picture>
 
 <p align="center">
@@ -185,7 +185,7 @@ imported history looks there.
   old sessions by file time, so a parked file must never look old. A project with a
   session in use waits for the next run, and a batch interrupted by sleep stops and is
   retried.
-- **Other agents are converted.** OpenCode sessions are written as Claude Code
+- **Other agents are converted.** OpenCode and Antigravity sessions are written as Claude Code
   transcripts in the project's account, then imported like any Claude session. They
   resume in T3 Code and in `claude --resume`.
 - **Everything is reviewable and reversible.** `plan` writes a report (and, on its
@@ -592,9 +592,10 @@ What t3sm reads and writes, and where: [SECURITY.md](SECURITY.md).
 | :-- | :-- | :-- | :-- |
 | **Claude Code**, one or more accounts | ✅ verified live | T3 Code's importer | Two accounts discovered and planned live on a real machine; import, merge and rollback run live on synthetic sessions |
 | **OpenCode** 1.19.5 | ✅ verified live | converted to Claude Code | Conversion and import run live on a synthetic session; real database discovery verified read-only |
+| **Antigravity** (desktop app and `agy`) | 🟡 verified with fixtures | converted to Claude Code | Every case covered by fixtures; not run live yet. Conversations from before agy 1.0.4 (June 2026) are encrypted and cannot be read: t3sm counts them. [Guide](docs/migrate/antigravity.md) |
 | **Codex CLI** | 🟡 verified with fixtures | T3 Code's importer; compressed sessions converted to Claude Code | Plus discovery on real files; no live native import yet. Codex 0.167+ compresses older sessions (`.jsonl.zst`), which T3 Code cannot read: t3sm converts them into Claude threads (conversion and import run live on a synthetic compressed session; 108 real compressed files discovered read-only) |
 | **Pi** | 🟡 verified with fixtures | T3 Code's importer | Plus discovery on real files; imported only when T3 Code has a Pi instance (enable Pi in T3 Code's settings, under providers; see [T3 Code's docs](https://github.com/pingdotgg/t3code/tree/main/docs/user)); not run live |
-| Gemini CLI, Cursor, Copilot CLI, Cline, Crush, goose, Amp, Grok Build, Qwen Code, Kilo, Antigravity | ⏳ planned | conversion | [Help add one](docs/adding-a-harness.md) |
+| Gemini CLI, Cursor, Copilot CLI, Cline, Crush, goose, Amp, Grok Build, Qwen Code, Kilo | ⏳ planned | conversion | [Help add one](docs/adding-a-harness.md) |
 
 Tested: T3 Code `0.1.8-nightly.20261105.4218` (from reading its source), and live on Windows 11
 `0.1.9-nightly.20261110.4465`, `0.1.10-nightly.20261113.4630`, `0.1.12-nightly.20261122.5111`,

@@ -2,7 +2,7 @@
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/hero-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="docs/assets/hero-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
-  <img alt="t3sm: cinco origens (Claude Code com uma conta Personal e uma Work, Codex CLI, Pi, OpenCode) convergem numa janela do T3 Code cujas threads estão agrupadas por projeto e marcadas Personal ou Work. Por baixo do título: t3sm doctor, depois t3sm plan, depois t3sm apply; revisto antes de escrever, registado num journal, reversível." src="docs/assets/hero-light.svg" width="100%">
+  <img alt="t3sm: seis origens (Claude Code com uma conta Personal e uma Work, Codex CLI, Pi, OpenCode, Antigravity) convergem numa janela do T3 Code cujas threads estão agrupadas por projeto e marcadas Personal ou Work. Por baixo do título: t3sm doctor, depois t3sm plan, depois t3sm apply; revisto antes de escrever, registado num journal, reversível." src="docs/assets/hero-light.svg" width="100%">
 </picture>
 
 <p align="center">
@@ -177,7 +177,7 @@ no terminal, e pode arrumar o aspeto do histórico importado lá dentro.
   pondo-lhes a data 7 dias **à frente**: o Claude Code apaga sessões antigas pela data do ficheiro, por isso um
   ficheiro estacionado nunca pode parecer antigo. Um projeto com uma sessão em uso espera pela execução seguinte, e um
   lote interrompido por uma suspensão para e é repetido.
-- **Os outros agentes são convertidos.** As sessões do OpenCode são escritas como transcrições do Claude Code na conta
+- **Os outros agentes são convertidos.** As sessões do OpenCode e do Antigravity são escritas como transcrições do Claude Code na conta
   do projeto e depois importadas como qualquer sessão Claude. Retomam-se no T3 Code e com `claude --resume`.
 - **Tudo é revisível e reversível.** O `plan` escreve um relatório (e, na primeira vez, o `config.json`) na pasta do
   próprio t3sm e mais nada. O `apply` pergunta primeiro. O `t3sm rollback` desfaz uma execução. Pormenores:
@@ -557,9 +557,10 @@ O que o t3sm lê e escreve, e onde: [SECURITY.md](SECURITY.md) (em inglês).
 | :-- | :-- | :-- | :-- |
 | **Claude Code**, uma ou mais contas | ✅ verificado ao vivo | importador do T3 Code | Duas contas descobertas e planeadas ao vivo numa máquina real; importação, merge e rollback corridos ao vivo com sessões sintéticas |
 | **OpenCode** 1.19.5 | ✅ verificado ao vivo | convertido para Claude Code | Conversão e importação corridas ao vivo com uma sessão sintética; descoberta numa base de dados real verificada só em leitura |
+| **Antigravity** (app e `agy`) | 🟡 verificado com fixtures | convertido para Claude Code | Todos os casos cobertos por fixtures; ainda não corrido ao vivo. As conversas de antes do agy 1.0.4 (junho de 2026) estão cifradas e não se conseguem ler: o t3sm conta-as. [Guia](docs/migrate/antigravity.pt.md) |
 | **Codex CLI** | 🟡 verificado com fixtures | importador do T3 Code; sessões comprimidas convertidas para Claude Code | Mais a descoberta em ficheiros reais; ainda sem importação nativa ao vivo. O Codex 0.167+ comprime as sessões mais antigas (`.jsonl.zst`), que o T3 Code não consegue ler: o t3sm converte-as em threads do Claude (conversão e importação corridas ao vivo com uma sessão comprimida sintética; 108 ficheiros comprimidos reais descobertos só em leitura) |
 | **Pi** | 🟡 verificado com fixtures | importador do T3 Code | Mais a descoberta em ficheiros reais; só é importado quando o T3 Code tem uma instância Pi (ativa o Pi nas definições do T3 Code, nos fornecedores; vê a [documentação do T3 Code](https://github.com/pingdotgg/t3code/tree/main/docs/user)); não corrido ao vivo |
-| Gemini CLI, Cursor, Copilot CLI, Cline, Crush, goose, Amp, Grok Build, Qwen Code, Kilo, Antigravity | ⏳ planeado | conversão | [Ajuda a acrescentar um](docs/adding-a-harness.md) |
+| Gemini CLI, Cursor, Copilot CLI, Cline, Crush, goose, Amp, Grok Build, Qwen Code, Kilo | ⏳ planeado | conversão | [Ajuda a acrescentar um](docs/adding-a-harness.md) |
 
 Testado: T3 Code `0.1.8-nightly.20261105.4218` (a partir da leitura do código-fonte) e, ao vivo no Windows 11,
 `0.1.9-nightly.20261110.4465`, `0.1.10-nightly.20261113.4630`, `0.1.12-nightly.20261122.5111`,

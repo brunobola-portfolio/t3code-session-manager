@@ -41,7 +41,7 @@ reads the list from the last `t3sm plan` or sync cycle, so it can lag until the 
 `refusedCopies`.
 
 - **What counts.** A copy t3sm wrote in the last 30 days that T3 Code has no conversation for: a session of another
-  agent converted for T3 Code (OpenCode, or a compressed Codex session), a copy of a conversation from a folder T3
+  agent converted for T3 Code (OpenCode, Antigravity, or a compressed Codex session), a copy of a conversation from a folder T3
   Code refuses, or a copy of a conversation you started in T3 Code and deleted there, brought back after your yes
   (`t3sm help orphaned`). A copy t3sm wrote but never asked T3 Code to import (a run that stopped early) is listed
   too; `t3sm apply` plans it again.

@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+Antigravity conversations can now be brought into T3 Code: t3sm converts them into Claude threads in their projects.
+Conversations Antigravity kept encrypted are counted and explained instead of silently missing.
+
+### Added
+
+- **Antigravity conversations in T3 Code.** t3sm finds the conversations of the Antigravity desktop app, `agy` and
+  the IDE, and converts each one with its requests, answers and tool results. Antigravity's folders are never
+  written. Guide: `docs/migrate/antigravity.md`.
+- **`t3sm scan` says what it could not bring.** For example, how many Antigravity conversations are kept only in an
+  encrypted file from before agy 1.0.4. These are notes, not read errors.
+
 ## [0.9.1] - 2026-12-20
 
 A conversation kept in two Claude accounts is no longer offered for merging when neither copy changed. T3 Code
