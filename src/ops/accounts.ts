@@ -148,7 +148,14 @@ export async function applyProjectDefaults(
   for (const d of defaults) {
     const p = projects.find((x) => x.id === d.projectId);
     if (p && p.defaultModelSelection?.instanceId === d.instanceId) { res.unchanged.push(d.projectId); continue; }
-    const { previous } = await api.setProjectDefault(d.projectId, d.instanceId);
+    // Another account of the same agent offers the same models: the one the project had is kept.
+    const had = p?.defaultModelSelection ?? null;
+    let model: string | undefined;
+    if (typeof had?.model === "string" && typeof had.instanceId === "string") {
+      const driver = new Map((await api.providerInstances()).map((i) => [i.instanceId, i.driver] as const));
+      if (driver.has(had.instanceId) && driver.get(had.instanceId) === driver.get(d.instanceId)) model = had.model;
+    }
+    const { previous } = await api.setProjectDefault(d.projectId, d.instanceId, model);
     res.set.push(d.projectId);
     await j.append({ t: "project-default-set", runId, projectId: d.projectId, previous, next: { instanceId: d.instanceId } });
   }

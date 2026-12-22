@@ -729,7 +729,7 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
     if (existing) {
       if (existing.archived && importRoots.has(k)) warnings.push(`project "${existing.title}" is archived in T3; sessions are imported into it anyway (unarchive it to see them)`);
       const cur = existing.defaultModelSelection?.["instanceId"];
-      if (inst !== null && cur !== inst) projectDefaults.push({ root, instanceId: inst });
+      if (inst !== null && cur !== inst) projectDefaults.push({ root, instanceId: inst, from: typeof cur === "string" ? cur : null });
     } else if (importRoots.has(k)) {
       // The General folder (rehomed sessions with no project of their own) has a fixed title.
       const title = k === generalKey ? (lang === "pt" ? "Geral" : "General") : projectTitle(root, takenTitles, { maxLength: nameLimit, platform });

@@ -95,6 +95,7 @@ function resultRows(ui: CliUi, r: ResultCounts): [string, string][] {
   const rows: [string, number, string | null][] = [[t("apply.label.imported"), r.imported, null]];
   if (r.failed) rows.push([t("apply.label.failed"), r.failed, null]);
   if (r.converted) rows.push([t("apply.label.converted"), r.converted, null]);
+  if (r.defaultsChanged) rows.push([t("apply.label.defaults"), r.defaultsChanged, null]);
   if (r.unverified) rows.push([t("apply.label.unverified"), r.unverified, null]);
   if (r.alreadyInT3) rows.push([t("apply.label.already"), r.alreadyInT3, null]);
   if (r.deferred) rows.push([t("apply.label.deferred"), r.deferred, "apply.value.deferred"]);
@@ -106,7 +107,7 @@ function resultRows(ui: CliUi, r: ResultCounts): [string, string][] {
   });
   if (r.runId) {
     out.push([t("apply.label.run"), t("apply.value.run", { runId: shownText(r.runId, 60) })]);
-    if (r.imported > 0 || r.converted > 0) out.push([t("apply.label.undo"), s("key", `t3sm rollback --run ${shownText(r.runId, 60)} --archive-threads`)]);
+    if (r.imported > 0 || r.converted > 0 || (r.defaultsChanged ?? 0) > 0) out.push([t("apply.label.undo"), s("key", `t3sm rollback --run ${shownText(r.runId, 60)} --archive-threads`)]);
   }
   return out;
 }
@@ -114,6 +115,8 @@ function resultRows(ui: CliUi, r: ResultCounts): [string, string][] {
 export interface ResultCounts {
   status: "ok" | "partial" | "aborted" | "noop";
   imported: number; failed: number; converted: number; unverified: number; alreadyInT3: number;
+  /** Projects that already existed whose default account changed. */
+  defaultsChanged?: number;
   /** Deferred for another reason than a project in use (next run). */
   deferred: number;
   /** Held because a conversation of their project is in use. */
@@ -144,7 +147,7 @@ export function resultPanel(ui: CliUi, c: ResultCounts, width: number = ui.width
 export function renderApplyResult(ui: CliUi, r: ApplyResult, width: number = ui.width): string[] {
   const status = r.status === "aborted" ? "aborted" : r.status === "partial" ? "partial" : "ok";
   const out = resultPanel(ui, {
-    status, imported: r.imported, failed: r.failed, converted: r.converted, unverified: r.unverified, alreadyInT3: r.alreadyInT3,
+    status, imported: r.imported, failed: r.failed, converted: r.converted, defaultsChanged: r.defaultsChanged, unverified: r.unverified, alreadyInT3: r.alreadyInT3,
     deferred: r.deferred - r.deferredInUse, held: r.deferredInUse, heldNamed: r.heldRoots.length > 0, runId: r.runId,
   }, width);
   // Each held project once, with why: the conversation in use, else (a file stayed locked) the project alone.

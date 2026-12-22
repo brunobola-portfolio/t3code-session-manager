@@ -221,6 +221,9 @@ export function planWarnings(plan: Plan, sum: PlanSummary = summarize(plan)): st
   return warn;
 }
 
+/** Projects whose account changes, named on the plan's screen; the rest are counted (plan.md lists them all). */
+const DEFAULTS_SHOWN = 8;
+
 export function renderPlanMarkdown(plan: Plan, opts: RenderOptions = {}): string {
   const limit = opts.listLimit ?? 20;
   // Account names are masked at this sink too (an account named after its email), whatever the caller passed.
@@ -278,7 +281,7 @@ export function renderPlanMarkdown(plan: Plan, opts: RenderOptions = {}): string
 
   L.push("## Project defaults to set", "");
   if (plan.projectDefaults.length === 0) L.push("None.", "");
-  else L.push(...table(["Project root", "Default instance"], plan.projectDefaults.map((p) => [code(p.root), nm(p.instanceId)]), false), "");
+  else L.push(...table(["Project root", "Now", "Default instance"], plan.projectDefaults.map((p) => [code(p.root), p.from === undefined ? "new project" : p.from === null ? "none" : nm(p.from), nm(p.instanceId)]), false), "");
 
   L.push("## Duplicates across accounts", "");
   const rel = (r: "identical" | "prefix") => plan.mirrorCopies.filter((m) => m.relation === r).length;
@@ -392,6 +395,16 @@ export function renderTerminalSummary(plan: Plan, opts: TerminalSummaryOptions):
   notes.push(...rehomeLines(plan, (r) => shownText(r, 80), ui.lang, (x) => shownText(x, 80)));
   notes.push(...worktreeLines(plan, (r) => shownText(r, 80), ui.lang, (x) => shownText(x, 80)));
   if (plan.pinDefault) notes.push(t("plan.pin", { instance: shownText(plan.pinDefault.instanceId, 40), home: shownText(plan.pinDefault.homePath, 120) }));
+  // Accounts of projects the user already has: named here, not only in plan.md, because apply changes them.
+  const moved = plan.projectDefaults.filter((d) => d.from !== undefined);
+  if (moved.length > 0) {
+    const nm = (id: string): string => shownText(names[id] ?? id, 60);
+    notes.push(t("plan.defaults", { n: moved.length }));
+    for (const d of moved.slice(0, DEFAULTS_SHOWN)) {
+      notes.push(`${shownText(folderName(d.root), 60)}: ${d.from ? nm(d.from) : t("plan.defaultNone")} ${s.sym.arrow} ${nm(d.instanceId)}`);
+    }
+    if (moved.length > DEFAULTS_SHOWN) notes.push(t("plan.defaultsMore", { n: moved.length - DEFAULTS_SHOWN }));
+  }
   if (notes.length > 0) out.push("");
   for (const n of notes) out.push(...fitLine(`${s("accent", s.sym.sep)} ${n}`, width, 2));
   const pending = plan.decisionsPending ?? [];

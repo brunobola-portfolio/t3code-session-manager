@@ -373,3 +373,22 @@ test("an account named after its email is masked in plan.md and on the plan's sc
   assert.match(byCaller, /d\*\*\*@example\.com/, "a name the caller passes is masked at the sink too");
   for (const out of [md, screen, byCaller, renderPlanMarkdown(fixedPlan(), { names: { "claude-org": "demouser@example.com" } })]) assert.doesNotMatch(out, /demouser/);
 });
+
+test("terminal summary: an existing project whose account changes is named with before and after; a new project is not", () => {
+  const p = fixedPlan();
+  p.projectDefaults = [
+    { root: "C:/work/new", instanceId: "claude-org" },
+    { root: "C:/work/billing", instanceId: "claudeAgent", from: "claude-org" },
+    { root: "C:/work/site", instanceId: "claude-org", from: null },
+  ];
+  const text = renderTerminalSummary(p, { color: false, planPath: "p", names: { claudeAgent: "Personal", "claude-org": "Work" } });
+  assert.match(text, /New threads in 2 existing projects/);
+  assert.match(text, /billing: Work \S+ Personal/);
+  assert.match(text, /site: none \S+ Work/);
+  assert.ok(!text.includes("new:"));
+  assert.match(renderPlanMarkdown(p), /\| `C:\/work\/billing` \| .*\| .*\|/);
+  p.projectDefaults = Array.from({ length: 11 }, (_, i) => ({ root: `C:/work/p${i}`, instanceId: "claude-org", from: null }));
+  assert.match(renderTerminalSummary(p, { color: false, planPath: "p" }), /and 3 more/);
+  p.projectDefaults = [{ root: "C:/work/new", instanceId: "claude-org" }];
+  assert.ok(!renderTerminalSummary(p, { color: false, planPath: "p" }).includes("existing project"));
+});

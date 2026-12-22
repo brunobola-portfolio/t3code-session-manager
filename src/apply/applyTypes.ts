@@ -199,6 +199,8 @@ export interface ApplyResult {
   failures: ImportFailure[];
   /** Converted transcripts written this run (convert-import items; files already in place are not counted). */
   converted: number;
+  /** Projects that already existed whose default account this run changed. */
+  defaultsChanged?: number;
   /** In use / changed / gone since planning (or, for conversions, the source busy / the session in use when read): left alone, the next run retries. */
   deferred: number;
   /** Of `deferred`: held because another transcript of their project is in use (T3 would import it now). */

@@ -422,7 +422,7 @@ test("buildPlan: projectDefaults only where the existing default differs", async
       project("pb", "C:/work/b", { defaultModelSelection: { instanceId: "claude-org", model: "m" } }),
     ],
   });
-  assert.deepEqual(out.projectDefaults, [{ root: "C:/work/b", instanceId: "claudeAgent" }]);
+  assert.deepEqual(out.projectDefaults, [{ root: "C:/work/b", instanceId: "claudeAgent", from: "claude-org" }]);
 });
 
 // ---------- dedupe notes ----------

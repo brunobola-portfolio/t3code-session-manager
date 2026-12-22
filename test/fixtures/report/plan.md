@@ -43,9 +43,9 @@ Which subscription each project opens by default. Review this table: it decides 
 
 ## Project defaults to set
 
-| Project root | Default instance |
-| --- | --- |
-| `C:/work/demo` | Claude · Org (claude-org) |
+| Project root | Now | Default instance |
+| --- | --- | --- |
+| `C:/work/demo` | new project | Claude · Org (claude-org) |
 
 ## Duplicates across accounts
 

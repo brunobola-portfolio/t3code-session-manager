@@ -169,6 +169,16 @@ test("applyProjectDefaults journals previous, skips equal, second run is a no-op
   assert.equal(f.calls.length, 1);
 });
 
+test("applyProjectDefaults keeps the project's model when only the account changes, never across agents", async () => {
+  const had = (id: string) => ({ id, defaultModelSelection: { instanceId: "claude-org", model: "opus" } });
+  const f = fake([inst("claude-org", O), inst("claudeAgent", P), inst("codex", null, { driver: "codex" })], [], [had("p1"), had("p2")]);
+  const models: unknown[] = [];
+  const real = f.api.setProjectDefault;
+  f.api.setProjectDefault = async (id, i, model) => { models.push(model); return real(id, i, model); };
+  await applyProjectDefaults(f.api, [{ projectId: "p1", instanceId: "claudeAgent" }, { projectId: "p2", instanceId: "codex" }], journal().j, "r1");
+  assert.deepEqual(models, ["opus", undefined]);
+});
+
 // ---- CLI ----
 function setup(opts: { tty?: boolean; answer?: string } = {}) {
   const dir = tempDir("t3sm-acccli-");

@@ -68,7 +68,7 @@ export async function applyPlan(planSource: Plan | (() => Promise<Plan>), deps: 
   const notice = deps.onNotice ?? (() => {});
   const tr = (k: CliKey, v: Record<string, string | number> = {}): string => cliT(deps.lang ?? "en", k, v);
   const result: ApplyResult = {
-    status: "ok", runId: null, imported: 0, failed: 0, failures: [], converted: 0, deferred: 0, deferredInUse: 0, heldRoots: [], held: [], alreadyInT3: 0, restoreErrors: [], unverified: 0, parked: 0, recovered: null,
+    status: "ok", runId: null, imported: 0, failed: 0, failures: [], converted: 0, defaultsChanged: 0, deferred: 0, deferredInUse: 0, heldRoots: [], held: [], alreadyInT3: 0, restoreErrors: [], unverified: 0, parked: 0, recovered: null,
   };
 
   // A dry run takes the lock too (it reads a consistent state), but never creates the state folder for it.
@@ -317,7 +317,10 @@ export async function applyPlan(planSource: Plan | (() => Promise<Plan>), deps: 
           const p = projectOf.get(rootKey(d.root, platform));
           if (p) defaults.push({ projectId: p.id, instanceId: d.instanceId });
         }
-        if (defaults.length > 0) await applyProjectDefaults(api, defaults, journal, runId);
+        if (defaults.length > 0) {
+          const { set } = await applyProjectDefaults(api, defaults, journal, runId);
+          result.defaultsChanged = set.filter((id) => projects.some((p) => p.id === id)).length;
+        }
 
         if (toImport.length > 0 && !abort) {
           const batch = deps.batch ?? DEFAULT_BATCH;
