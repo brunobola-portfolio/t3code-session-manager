@@ -27,3 +27,7 @@ Os teus ficheiros originais nunca mudam.
 
 Corre `t3sm apply` outra vez depois de resolver a causa. O `t3sm rollback --run <id> --dry-run` mostra as cópias que
 uma execução escreveu; um rollback apaga-as, a menos que as tenhas editado.
+
+Para converter outra vez uma conversa depois de um rollback, arquiva também a thread antiga (`t3sm rollback --run <id>
+--archive-threads`) e corre `t3sm recover <id da conversa>`. Volta como uma conversa nova. O T3 Code guarda a thread
+antiga e nunca volta a importar para ela, por isso o `plan` e o `sync` deixam a conversa de fora até a pedires.

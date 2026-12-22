@@ -92,6 +92,8 @@ export type Action =
   | { kind: "convert-import"; projectRoot: string; instanceId: string; expectedThreadId: string; uuid: string; targetFile: string;
     /** "faithful": a Claude transcript copied record by record (only `cwd` and `sessionId` change), not converted. */
     copy?: "faithful";
+    /** `t3sm recover` of a conversion the user undid: a new id, since T3 Code never takes the old thread's id again. */
+    again?: true;
     /** A rehomed session (spec §4.3): its own folder, which T3 Code refuses; `projectRoot` is where the copy goes. */
     rehomeFrom?: string;
     /** Set when `projectRoot` was inferred from the transcript (spec 4.3): hits of total absolute paths in that root. */

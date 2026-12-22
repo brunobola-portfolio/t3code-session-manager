@@ -183,6 +183,7 @@ names no thread gets one of three results:
   itself. `t3sm status` names it under Worth knowing, and `t3sm recover --deleted` lists every one with its title,
   folder and id (read-only); `t3sm recover <session id>` brings one back, after `--dry-run` and the user's yes. Say
   that if a thread t3sm cannot see still holds it, this makes a duplicate;
+- another agent's conversation whose conversion was undone with `rollback --archive-threads`: `recover` converts it again.
 - unknown (t3sm found no thread that names it): left out, and still in Claude Code. Do not suggest `recover` for it:
   the thread may still exist, and `recover` would then make a second copy.
 

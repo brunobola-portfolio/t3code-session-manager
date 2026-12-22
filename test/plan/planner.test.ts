@@ -22,6 +22,7 @@ interface Over {
   folderEnv?: FolderEnv; lang?: "en" | "pt";
   /** Session ids proven deleted in T3 Code (heldThreads' `deleted`). */
   deleted?: ReadonlySet<string>;
+  recover?: PlanInput["recover"];
   /** T3 Code's version (default 0.1.9). */
   t3Version?: string;
   /** Linked git worktree folder -> its main checkout. */
@@ -54,7 +55,7 @@ function input(o: Over): PlanInput {
     },
     labelRecords: async (p) => new Set(o.labels?.[p] ?? []),
     worktreeMainOf: async (d) => Object.entries(o.worktrees ?? {}).find(([w]) => w.toLowerCase() === d.toLowerCase())?.[1] ?? null,
-    platform: "win32", home: HOME, folderEnv: o.folderEnv ?? FENV, ...(o.lang ? { lang: o.lang } : {}),
+    platform: "win32", home: HOME, folderEnv: o.folderEnv ?? FENV, ...(o.lang ? { lang: o.lang } : {}), ...(o.recover ? { recover: o.recover } : {}),
   };
 }
 const plan = (o: Over): Promise<Plan> => buildPlan(input(o));
@@ -205,9 +206,10 @@ test("E3: a converted compressed session later seen as a plain .jsonl is not imp
 
 test("dual forms: only harnesses with both a native driver and a converter have two forms (OpenCode and Pi do not)", async () => {
   const { sessionForms } = await import("../../src/plan/planner.ts");
+  const { againUuids } = await import("../../src/sources/registry.ts");
   const { uuidV5 } = await import("../../src/core/uuid.ts");
-  assert.deepEqual(sessionForms("codex", "x"), ["x", uuidV5("codex:x")]);
-  assert.deepEqual(sessionForms("opencode", "x"), [uuidV5("opencode:x")]);
+  assert.deepEqual(sessionForms("codex", "x"), ["x", uuidV5("codex:x"), ...againUuids("codex", "x")]);
+  assert.deepEqual(sessionForms("opencode", "x"), [uuidV5("opencode:x"), ...againUuids("opencode", "x")]);
   assert.deepEqual(sessionForms("pi", "x"), ["x"]);
   assert.deepEqual(sessionForms("claude", "x"), ["x"]);
 });
@@ -315,6 +317,36 @@ test("buildPlan: a converted session (shared source db) is continued-outside-t3 
   assert.deepEqual(moreMessages.notes, ["continued-outside-t3"]);
   const later = only(await plan({ sessions: [s], threads: [thread(tid)], journal: written({ updatedAt: new Date(Date.parse(s.updatedAt) - DAY).toISOString() }) }));
   assert.deepEqual(later.notes, ["continued-outside-t3"]);
+});
+
+test("buildPlan: recover names a conversion the user undid -> converted again under a new id; unnamed, never", async () => {
+  const s = sess({ harness: "opencode", nativeId: "ses_again1", accountId: null });
+  const named = { recover: { has: (id: string) => id === s.nativeId } };
+  const first = only(await plan({ sessions: [s] })).action;
+  if (first.kind !== "convert-import") throw new Error("expected convert-import");
+  const wrote = (runId: string, a: typeof first): JournalEntry[] => [{ t: "file-written", runId, path: a.targetFile, sha256: "0".repeat(64), source: { harness: "opencode", nativeId: s.nativeId, updatedAt: s.updatedAt, messageCount: s.messageCount } }];
+  const undone = (runId: string): JournalEntry => ({ t: "rolled-back", runId: `${runId}-rb`, targetRunId: runId, at: "" });
+  const old = thread(first.expectedThreadId, { archived: true });
+  const journal = [...wrote("r0", first), undone("r0")];
+  const skip = { kind: "skip", reason: "already-in-t3" };
+  assert.deepEqual(only(await plan({ sessions: [s], threads: [old], journal })).action, skip, "a plan or a sync never brings it back");
+  const again = only(await plan({ sessions: [s], threads: [old], journal, ...named })).action;
+  if (again.kind !== "convert-import") throw new Error("expected convert-import");
+  assert.equal(again.again, true);
+  assert.notEqual(again.uuid, first.uuid);
+  assert.equal(again.expectedThreadId, `import:${again.instanceId}:${again.uuid}`);
+  // Refused: not undone, the undone thread reopened, or the file still there.
+  assert.deepEqual(only(await plan({ sessions: [s], threads: [old], journal: wrote("r0", first), ...named })).action, skip);
+  assert.deepEqual(only(await plan({ sessions: [s], threads: [thread(first.expectedThreadId)], journal, ...named })).action, skip);
+  assert.deepEqual((await plan({ sessions: [s, sess({ nativeId: first.uuid })], threads: [old], journal, ...named })).items.find((i) => i.session === s)!.action, skip);
+  // Back in T3 Code: planned as there, whichever thread is left.
+  const back = thread(again.expectedThreadId);
+  const both = [...journal, ...wrote("r1", again)];
+  assert.deepEqual(only(await plan({ sessions: [s], threads: [old, back], journal: both, ...named })).action, skip);
+  assert.deepEqual(only(await plan({ sessions: [s], threads: [back], journal: both })).action, skip, "the archived thread deleted by the user");
+  // Undone a second time: a third id.
+  const third = only(await plan({ sessions: [s], threads: [old, { ...back, archived: true }], journal: [...both, undone("r1")], ...named })).action;
+  assert.ok(third.kind === "convert-import" && third.uuid !== first.uuid && third.uuid !== again.uuid);
 });
 
 test("buildPlan: re-planning with every expected thread present yields zero import items", async () => {

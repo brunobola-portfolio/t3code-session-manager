@@ -41,14 +41,26 @@ export function isConvertSession(s: Pick<DiscoveredSession, "harness" | "mode">,
  * started inside T3) and/or the uuid of its converted Claude transcript (`uuidV5("<harness>:<nativeId>")`). A
  * convert-mode harness has only the uuid; a native one without a reader only the native id; a native harness that also
  * converts some sessions (Codex: compressed rollouts) has both, and they are ONE session: a thread under either form
- * means it is already in T3. Order: native id first.
+ * means it is already in T3. Order: native id first, then the converted id, then the ids `t3sm recover` gives one
+ * brought back after a rollback (`againUuids`).
  */
 export function sessionForms(harness: HarnessId, nativeId: string): string[] {
   const a = allAdapters().find((x) => x.id === harness);
-  const converted = uuidV5(`${harness}:${nativeId}`);
   if (!a) return [nativeId];
-  if (a.mode === "convert") return [converted];
-  return typeof a.read === "function" ? [nativeId, converted] : [nativeId];
+  const converted = (): string[] => [uuidV5(`${harness}:${nativeId}`), ...againUuids(harness, nativeId)];
+  if (a.mode === "convert") return converted();
+  return typeof a.read === "function" ? [nativeId, ...converted()] : [nativeId];
+}
+
+/** How many times one conversation can be brought back after its conversion was undone. */
+export const AGAIN_MAX = 8;
+
+/**
+ * The ids a converted session takes when `t3sm recover` brings it back after a rollback, in order. T3 Code keeps the
+ * undone thread (archived) under the first id and never imports into it again.
+ */
+export function againUuids(harness: HarnessId, nativeId: string): string[] {
+  return Array.from({ length: AGAIN_MAX }, (_, i) => uuidV5(`${harness}:${nativeId}:again-${i + 1}`));
 }
 
 /**

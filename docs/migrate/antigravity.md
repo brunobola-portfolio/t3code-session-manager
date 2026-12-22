@@ -49,3 +49,6 @@ In T3 Code the conversations are Claude threads in their projects. In a terminal
 
 `t3sm rollback --run <id>` deletes the converted files that are unchanged since (one you continued is kept and
 listed) and lists the imported threads. Antigravity's own data was never touched.
+
+Changed your mind? Add `--archive-threads` to that rollback, then `t3sm recover <conversation id>` converts the
+conversation again, as a new one.

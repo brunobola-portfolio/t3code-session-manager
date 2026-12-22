@@ -172,6 +172,8 @@ export function inT3ThreadIds(items: PlanItem[], threads: { id: string; nativeSe
   for (const i of items) {
     if (i.action.kind === "skip") continue;
     const own = i.action.kind === "convert-import" ? i.action.uuid : i.session.nativeId;
+    // Brought back after a rollback (`t3sm recover`): its undone thread is still in T3 Code under another form.
+    if (i.action.kind === "convert-import" && i.action.again === true) continue;
     const others = otherForms(i.session, own);
     if (!sessionIds.has(own) && others.some((f) => sessionIds.has(f))) out.add(i.action.expectedThreadId);
     else if ([i.session.nativeId, own, ...others].some((f) => remembered.has(f))) out.add(i.action.expectedThreadId);

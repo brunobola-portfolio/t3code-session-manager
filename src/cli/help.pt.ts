@@ -33,7 +33,7 @@ Manter sincronizado
   t3sm sync              Importa o que é novo desde a última vez (--watch continua a vigiar)
   t3sm schedule          Sincroniza em segundo plano: install [--watch], remove, restart, status
   t3sm merge             Traz para o T3 Code as sessões continuadas num terminal
-  t3sm recover <id>      Traz de volta uma conversa começada no T3 Code cuja thread desapareceu
+  t3sm recover <id>      Traz de volta uma conversa: a thread desapareceu, ou desfizeste a conversão
   t3sm recover --deleted  Lista as conversas que começaste no T3 Code e apagaste (só leitura)
   t3sm cloud             Traz para este PC sessões do Claude Code da cloud (pull <id>, --all)
 
@@ -213,6 +213,10 @@ T3 Code por ler, porque uma delas a pode ter. A conversa volta como cópia fiel 
 para o seu projeto (fica no diário; desfaz-se com \`t3sm rollback --run <id> --archive-threads\`). O ficheiro original
 fica como está. Se a thread ainda existir no T3 Code, isto cria um duplicado. Num terminal mostra o que vai fazer e
 pergunta primeiro.
+
+Também traz de volta uma conversa de outro agente (Antigravity, OpenCode, Codex) cuja importação desfizeste com
+\`t3sm rollback --archive-threads\`: é convertida outra vez, como uma conversa nova. Um plano ou uma sincronização
+nunca o fazem sozinhos.
 
 Com --deleted lista as conversas começadas no T3 Code que o t3sm viu apagadas lá, da mais recente para a mais antiga:
 o título, a pasta, a conta e a última atividade de cada uma, e o comando que a traz de volta. Não muda nada. Enquanto

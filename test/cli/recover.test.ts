@@ -21,6 +21,9 @@ import { Journal } from "../../src/core/journal.ts";
 import { encodeClaudeProjectDir, normalizeCwd, tildePath } from "../../src/core/paths.ts";
 import { uuidV5 } from "../../src/core/uuid.ts";
 import type { SignalSource } from "../../src/apply/apply.ts";
+import { applyCommand } from "../../src/cli/commands/apply.ts";
+import { againUuids } from "../../src/sources/registry.ts";
+import { buildAntigravityRoot, modelStep, userStep } from "../fixtures/antigravity/build.ts";
 import { DAY, fakeT3, inst, tempHome, type FakeT3 } from "../apply/fake-t3.ts";
 
 const NATIVE = "4a1b2c3d-1111-4222-8333-444444444444";
@@ -146,10 +149,51 @@ test("recover --yes writes the faithful copy with a new id and imports it (journ
   assert.equal(w.f.threads.get(`import:claudeAgent:${w.copyId}`)!.archived, true);
 });
 
+test("a converted conversation comes back after its import was undone: a new id, the old thread stays archived, no account changes", async () => {
+  const w = world();
+  // The test's own folders are under the system's temp folder: a decided category, so the plan imports from them.
+  const cfgFile = join(w.state, "config.json");
+  writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(readFileSync(cfgFile, "utf8")) as object, organize: { folders: { temp: "import" }, decided: ["temp"] } }));
+  const id = "7d1e2f3a-1111-4222-8333-444444444444";
+  buildAntigravityRoot(join(w.home, ".gemini", "antigravity"), [{ id, cwd: w.demo, title: "Status page", mtimeMs: Date.now() - 2 * DAY, full: [userStep(0, "Build a status page"), modelStep(1, "Done.")] }]);
+  const run = async (args: string[]): Promise<{ code: number; out: string; err: string }> => {
+    const c = io(w.state);
+    const code = await recoverCommand(args, c.io, w.deps);
+    return { code, out: c.out(), err: c.err() };
+  };
+  const dir = join(w.home, ".claude", "projects", encodeClaudeProjectDir(w.demo));
+  const ids = [uuidV5(`antigravity:${id}`), ...againUuids("antigravity", id)];
+  const threads = ids.map((u) => `import:claudeAgent:${u}`);
+  for (const [i, u] of ids.slice(0, 2).entries()) w.f.files.push({ path: join(dir, `${u}.jsonl`), root: w.demo, threadId: threads[i]! });
+  const before = await run([id, "--yes"]);
+  assert.equal(before.code, 2);
+  assert.match(before.err, /demo \(antigravity 7d1e2f3a\) has no undone import to bring back/);
+
+  const ap = io(w.state);
+  assert.equal(await planCommand([], ap.io, w.deps), 0, ap.err());
+  assert.equal(await applyCommand(["--yes"], ap.io, w.deps), 0, ap.err() + ap.out());
+  assert.equal(w.f.threads.get(threads[0]!)?.archived, false, ap.out() + ap.err());
+  const runId = (await journal(w.state)).find((e) => e.t === "file-written")!.runId;
+  assert.equal(await rollbackCommand(["--yes", "--run", runId, "--archive-threads"], io(w.state).io, { home: w.home, connect: async () => w.f.api }), 0);
+  w.f.projects[0]!.defaultModelSelection = { instanceId: "someone-elses", model: "m" };
+
+  const dry = await run([id.slice(0, 8), "--dry-run"]);
+  assert.equal(dry.code, 0, dry.err);
+  assert.match(dry.out, new RegExp(`New id +${ids[1]}`));
+  assert.match(dry.out, /The thread you undid stays archived in T3 Code/);
+  assert.doesNotMatch(dry.out, /duplicate/);
+  const done = await run([id, "--yes"]);
+  assert.equal(done.code, 0, done.err + done.out);
+  assert.ok(existsSync(join(dir, `${ids[1]}.jsonl`)) && !existsSync(join(dir, `${ids[0]}.jsonl`)));
+  assert.deepEqual(threads.slice(0, 2).map((t) => w.f.threads.get(t)?.archived), [true, false]);
+  assert.deepEqual(w.f.projects[0]!.defaultModelSelection, { instanceId: "someone-elses", model: "m" });
+  assert.equal((await run([id, "--yes"])).code, 2, "already back");
+});
+
 test("recover refuses, with nothing written: an unknown id, a conversation not started in T3 Code, one T3 Code still holds, a bad id", async () => {
   const w = world();
   for (const [args, re] of [
-    [["9f9f9f9f", "--yes"], /No Claude Code conversation on this computer has an id starting with 9f9f9f9f\./],
+    [["9f9f9f9f", "--yes"], /No conversation on this computer has an id starting with 9f9f9f9f\./],
     [[OTHER, "--yes"], /demo \(claude 5b2c3d4e\) is not a T3 Code conversation; t3sm plan says what happens to it\./],
     [[LIVE, "--yes"], /T3 Code still has demo \(claude 6c3d4e5f\): its thread, or a copy t3sm brought back, is there\./],
   ] as const) {

@@ -49,3 +49,6 @@ No T3 Code, as conversas aparecem como threads do Claude nos seus projetos. Num 
 
 O `t3sm rollback --run <id>` apaga os ficheiros convertidos que não mudaram desde então (um que continuaste fica e
 aparece na lista) e lista as threads importadas. Os dados do Antigravity nunca foram tocados.
+
+Mudaste de ideias? Junta `--archive-threads` a esse rollback e depois o `t3sm recover <id da conversa>` converte a
+conversa outra vez, como uma nova.

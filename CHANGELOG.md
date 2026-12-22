@@ -17,6 +17,9 @@ the answer first, the agent's steps in a section you open. `plan` also names the
 - **`t3sm scan` says what it could not bring.** For example, how many Antigravity conversations are kept only in an
   encrypted file from before agy 1.0.4. These are notes, not read errors.
 
+- **`t3sm recover <id>` brings back a converted conversation you undid.** After `t3sm rollback --archive-threads`, it is
+  converted again as a new conversation. `plan` and `sync` never do that by themselves.
+
 ### Changed
 
 - **Converted conversations read like threads.** The agent's steps, once raw text above the answer, are one closed
@@ -30,6 +33,8 @@ the answer first, the agent's steps in a section you open. `plan` also names the
 
 ### Fixed
 
+- **A converted conversation never loads a picture from another computer.** A picture or video on a network path is
+  named, not shown.
 - **Changing a project's account keeps its model.** Before, the project went back to the account's standard model.
 
 ## [0.9.1] - 2026-12-20

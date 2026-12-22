@@ -26,3 +26,7 @@ original files are never changed.
 
 Run `t3sm apply` again once the cause is fixed. `t3sm rollback --run <id> --dry-run` shows the copies a run wrote;
 a rollback deletes them unless you edited them.
+
+To convert a conversation again after a rollback, archive its old thread too (`t3sm rollback --run <id>
+--archive-threads`), then run `t3sm recover <conversation id>`. It comes back as a new conversation. T3 Code keeps the
+old thread and never imports into it again, so `plan` and `sync` leave the conversation out until you ask.

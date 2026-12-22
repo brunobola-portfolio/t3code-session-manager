@@ -20,7 +20,9 @@ import { revisionUuid, uuidV5 } from "../core/uuid.ts";
 import type { T3Project, T3Thread } from "../t3/api.ts";
 import { compareCopies as realCompare, labelRecords as realLabels, projectAccount, readVscodePin as realReadPin, type CopyRelation } from "./ownership.ts";
 import { pickWinners, type Loser } from "./dedupe.ts";
-import { hasConverter as registryHasConverter, isConvertHarness as registryIsConvert, isConvertSession, otherForms } from "../sources/registry.ts";
+import {
+  againUuids, hasConverter as registryHasConverter, isConvertHarness as registryIsConvert, isConvertSession, otherForms, sessionForms, sessionIdsInT3,
+} from "../sources/registry.ts";
 export { sessionForms } from "../sources/registry.ts";
 import { isConvertedTranscript as realIsConverted } from "../apply/claudeWriter.ts";
 import { mainCheckoutOf } from "../core/worktree.ts";
@@ -86,6 +88,7 @@ export interface PlanInput {
   /**
    * Claude session ids `t3sm recover` brings back: a session started in T3 Code whose thread t3sm cannot find (no thread id
    * in its transcript, `t3-native-unknown`) is planned as an orphan's faithful copy, without the orphaned question.
+   * Another agent's session it names, whose conversion the user undid, is converted again under a new id.
    */
   recover?: { has(nativeId: string): boolean };
   /** Language of the General folder's default path and title ("T3 General" / "T3 Geral"); default "en". */
@@ -115,6 +118,22 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
   const { config, t3, now } = input;
   /** A Claude session `t3sm recover` names: brought back as an orphan's faithful copy when T3 Code holds no thread of it. */
   const recovering = (s: DiscoveredSession): boolean => s.harness === "claude" && input.recover?.has(s.nativeId) === true;
+  /**
+   * The new id of another agent's session `t3sm recover` names, or null: every conversion t3sm wrote of it was rolled
+   * back, none is on disk, and no thread that is not archived holds it. An id written before is never used again.
+   */
+  const againUuid = (s: DiscoveredSession): string | null => {
+    if (s.harness === "claude" || input.recover?.has(s.nativeId) !== true) return null;
+    const undone = new Set(input.journal.flatMap((e) => (e.t === "rolled-back" ? [e.targetRunId] : [])));
+    const writes = effectiveWrites(input.journal).filter((e) => !e.revisionOf && e.source?.harness === s.harness && e.source.nativeId === s.nativeId);
+    if (writes.length === 0 || !writes.every((e) => undone.has(e.runId))) return null;
+    const forms = new Set(sessionForms(s.harness, s.nativeId));
+    if (input.sessions.some((x) => x.harness === "claude" && forms.has(x.nativeId))) return null;
+    if ([...sessionIdsInT3(t3.threads.filter((x) => !x.archived))].some((id) => forms.has(id))) return null;
+    const used = sessionIdsInT3(t3.threads);
+    for (const e of writes) used.add(/([^/\\]+)\.jsonl$/.exec(e.path)?.[1] ?? "");
+    return againUuids(s.harness, s.nativeId).find((u) => !used.has(u)) ?? null;
+  };
   const platform = input.platform ?? process.platform;
   const home = input.home ?? homedir();
   const rootKey = (p: string): string => pathKeyOf(p, platform);
@@ -570,7 +589,8 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
     const mainRoot = rehome ? null : await worktreeRootOf(where);
     const asCopy = convert || rehome || orphan;
     /** The id of the copy (convert-mode, rehomed or orphaned session). */
-    const copyUuid = orphan ? orphanUuid(s.nativeId) : uuidV5(`${s.harness}:${s.nativeId}`);
+    const again = convert ? againUuid(s) : null;
+    const copyUuid = orphan ? orphanUuid(s.nativeId) : again ?? uuidV5(`${s.harness}:${s.nativeId}`);
     // Where the session goes. A rehomed Claude transcript's project is inferred by reading the whole transcript
     // (rehomeTarget), so it is resolved only for a session that will be imported; one already in T3 (or skipped below)
     // is never read for it.
@@ -611,7 +631,7 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
     // One session, two forms (Codex: its native id and its converted uuid). Already in T3 under the other form (any
     // instance) and not under this one: it is in T3; importing this form would make a second thread of one session.
     const own = asCopy ? copyUuid : s.nativeId;
-    if (!instancesOfSession.has(own) && otherForms(s, own).some((f) => instancesOfSession.has(f))) {
+    if (again === null && !instancesOfSession.has(own) && otherForms(s, own).some((f) => instancesOfSession.has(f))) {
       await useRootInT3(own);
       note(s, "in-t3-as-other-form");
       if (continuedSinceOtherForm(s, asCopy)) note(s, "continued-outside-t3");
@@ -680,7 +700,7 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
     // new id) it could come back unasked. `t3sm recover <id>` still names it. After a T3 Code reset no refusal exists
     // yet, so it is imported.
     const goneThread = refusedAgain.get(`${s.harness}:${s.nativeId}`);
-    if (goneThread !== undefined && !threadById.has(goneThread) && !recovering(s)) return skip("removed-in-t3");
+    if (again === null && goneThread !== undefined && !threadById.has(goneThread) && !recovering(s)) return skip("removed-in-t3");
     const hold = orphanHold ?? (route.kind === "skip" ? route : null);
     if (hold !== null) {
       if (hold.badTarget !== undefined) warnings.push(`organize.overrides: rehome:${hold.badTarget} is not a folder T3 Code can hold a project in (refused, temporary or system); its sessions are skipped`);
@@ -705,6 +725,7 @@ export async function buildPlan(input: PlanInput): Promise<Plan> {
       const action: Action = { kind: "convert-import", projectRoot: root, instanceId, expectedThreadId, uuid: uuid!, targetFile, ...(mainRoot !== null ? { worktree: ownRoot } : {}) };
       if (rehome) Object.assign(action, s.harness === "claude" ? { copy: "faithful", rehomeFrom: where } : { rehomeFrom: where }, share ? { rehomeShare: share } : {});
       else if (orphan) Object.assign(action, { copy: "faithful" });
+      if (again !== null) Object.assign(action, { again: true });
       return action;
     }
     return { kind: "import", projectRoot: root, instanceId, expectedThreadId, ...(mainRoot !== null ? { worktree: ownRoot } : {}) };

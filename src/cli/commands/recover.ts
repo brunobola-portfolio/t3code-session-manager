@@ -10,6 +10,10 @@
 // thread t3sm saw and has since been deleted (skipped `deleted-in-t3`) comes back the same way. While some T3 Code
 // thread is unread, the screen also says that t3sm cannot be sure none holds the conversation.
 //
+// Another agent's conversation t3sm converted comes back too, once the user undid that import (`t3sm rollback`): T3 Code
+// keeps the old thread and never imports into its id again, so it is converted again under a new id (planner againUuid).
+// Only by name: a plan or a sync never brings back what the user undid.
+//
 // Writes ask (invariant 12): without a terminal it needs --yes, and --dry-run writes nothing. The real run plans under
 // the lock, after the recovery of pending file times, before it contacts T3 Code (applyPlan's loader: invariant 3).
 
@@ -55,7 +59,7 @@ export interface RecoverDeps {
 
 const FLAGS = new Set<string>(FLAG_SPECS.recover.bool);
 /** A session id, or the start of one (at least 8 characters, as `t3sm status` shows them). */
-const ID_RE = /^[0-9A-Fa-f-]{8,36}$/;
+const ID_RE = /^(?:[0-9A-Fa-f-]{8,36}|ses_[0-9A-Za-z]{4,60})$/;
 
 type CopyItem = PlanItem & { action: Extract<Action, { kind: "convert-import" }> };
 export type RecoverPick =
@@ -65,7 +69,7 @@ export type RecoverPick =
 /** "demo (claude 1a2b3c4d)": the project folder's name and the short id, as `t3sm status` names a session. */
 function sessionName(i: PlanItem): string {
   const s = i.session;
-  const id = `claude ${shownText(s.nativeId.slice(0, 8), 8)}`;
+  const id = `${s.harness} ${shownText(s.nativeId.slice(0, 8), 8)}`;
   return s.cwd ? `${shownText(folderName(s.cwd), 60)} (${id})` : id;
 }
 
@@ -76,11 +80,20 @@ function sessionName(i: PlanItem): string {
  */
 export function pickRecover(plan: Plan, id: string): RecoverPick {
   const want = id.toLowerCase();
-  const items = plan.items.filter((i) => i.session.harness === "claude" && i.session.nativeId.toLowerCase().startsWith(want));
+  const named = plan.items.filter((i) => i.session.nativeId.toLowerCase().startsWith(want));
+  const claude = named.filter((i) => i.session.harness === "claude");
+  const items = claude.length > 0 ? claude : named;
   const ids = new Set(items.map((i) => i.session.nativeId));
   if (ids.size === 0) return { ok: false, key: "recover.notFound", vars: { id: shownText(id, 40) } };
   if (ids.size > 1) return { ok: false, key: "recover.ambiguous", vars: { id: shownText(id, 40), n: ids.size } };
   const nativeId = [...ids][0]!;
+  if (claude.length === 0) {
+    const item = items.find((i): i is CopyItem => i.action.kind === "convert-import" && i.action.again === true);
+    const name = sessionName(item ?? items[0]!);
+    if (item === undefined) return { ok: false, key: "recover.notUndone", vars: { name } };
+    if (plan.instancesToCreate.some((x) => x.id === item.action.instanceId)) return { ok: false, key: "recover.needsInstance", vars: { name } };
+    return { ok: true, item, name };
+  }
   // A fork kept in two accounts plans a copy from each: the newest comes back, the one `recover --deleted` lists.
   const copy = newestItem(items.filter((i): i is CopyItem => i.action.kind === "convert-import" && i.action.uuid === orphanUuid(nativeId)));
   const name = sessionName(copy ?? items[0]!);
@@ -126,7 +139,7 @@ function willLines(ui: CliUi, p: Extract<RecoverPick, { ok: true }>, home: strin
   const title = t("recover.title");
   return [
     ...panel(s, { title, body }, snugWidth(title, body, width)), "",
-    ...noteLines(s, "warn", t("recover.duplicate"), width),
+    ...(p.item.action.again === true ? noteLines(s, "info", t("recover.again"), width) : noteLines(s, "warn", t("recover.duplicate"), width)),
     ...(unread > 0 ? noteLines(s, "warn", t("recover.unread", { n: unread }), width) : []),
   ];
 }
@@ -209,7 +222,7 @@ export async function recoverCommand(args: string[], io: Io, deps: RecoverDeps =
   let r: ApplyResult;
   try {
     r = await applyPlan(build, {
-      stateDir: dir, home, now, platform, signals: deps.signals, allowUntested, batch: config?.batch,
+      stateDir: dir, home, now, ...(deps.adapters ? { adapters: deps.adapters } : {}), platform, signals: deps.signals, allowUntested, batch: config?.batch,
       connect: async () => new Proxy(api!, { get: (t, k) => (k === "close" ? async () => {} : Reflect.get(t, k)) }),
       // The journal names the whole id the plan found (read when the run starts, after the loader).
       get command() { return `recover ${picked?.item.session.nativeId ?? id}`; },

@@ -38,7 +38,7 @@ Keep in sync
   t3sm sync              Import what is new since the last run (--watch keeps going)
   t3sm schedule          Run sync in the background: install [--watch], remove, restart, status
   t3sm merge             Bring sessions continued in a terminal into T3 Code
-  t3sm recover <id>      Bring back a conversation started in T3 Code whose thread is gone
+  t3sm recover <id>      Bring back a conversation: its T3 Code thread is gone, or you undid its conversion
   t3sm recover --deleted  List the conversations you started in T3 Code and deleted (read-only)
   t3sm cloud             Bring Claude Code sessions from the cloud to this PC (pull <id>, --all)
 
@@ -209,6 +209,10 @@ in T3 Code and no T3 Code thread t3sm can see holds it, and says so when some T3
 one of them may hold it. The conversation comes back as a faithful copy with a new session id, imported into its
 project (journaled; undo with \`t3sm rollback --run <id> --archive-threads\`). The original file stays as it is. If the
 thread still exists in T3 Code, this makes a duplicate. On a terminal it shows what it will do and asks first.
+
+It also brings back a conversation of another agent (Antigravity, OpenCode, Codex) whose import you undid with
+\`t3sm rollback --archive-threads\`: it is converted again, as a new conversation. A plan or a sync never does that by
+itself.
 
 With --deleted it lists the conversations started in T3 Code that t3sm saw deleted there, newest first: the title,
 folder, account and last activity of each, and the command that brings it back. It changes nothing. While some T3 Code
