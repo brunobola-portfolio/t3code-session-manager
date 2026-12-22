@@ -1,6 +1,7 @@
 # From Antigravity
 
-[Português](antigravity.pt.md) · Status: 🟡 verified with fixtures ([harnesses.md](../harnesses.md#antigravity-convert-mode))
+[Português](antigravity.pt.md) · Status: ✅ verified live with the desktop app 2.42.0 on Windows
+([harnesses.md](../harnesses.md#antigravity-convert-mode))
 
 T3 Code runs Antigravity as a provider but cannot import its history, so t3sm **converts** each Antigravity
 conversation into a Claude Code session and T3 Code imports that. A converted conversation continues in Claude (in

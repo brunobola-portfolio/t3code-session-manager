@@ -16,7 +16,6 @@ the answer first, the agent's steps in a section you open. `plan` also names the
   Antigravity's folders are never written. Guide: `docs/migrate/antigravity.md`.
 - **`t3sm scan` says what it could not bring.** For example, how many Antigravity conversations are kept only in an
   encrypted file from before agy 1.0.4. These are notes, not read errors.
-
 - **`t3sm recover <id>` brings back a converted conversation you undid.** After `t3sm rollback --archive-threads`, it is
   converted again as a new conversation. `plan` and `sync` never do that by themselves.
 
